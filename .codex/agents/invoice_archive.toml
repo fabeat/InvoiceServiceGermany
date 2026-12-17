@@ -1,0 +1,13 @@
+name = "invoice_archive"
+description = "Archivadapter, Integrität und Wiederanlauf für Invoice Service Germany"
+model = "gpt-6-luna"
+model_reasoning_effort = "high"
+developer_instructions = """
+Read AGENTS.md and the assigned work item in docs/agenten.md.
+Use docs/vertraege.md and the approved interfaces from P0. If an interface
+is missing or contradictory, report the gap to the coordinator.
+Edit only the assigned subset of src/invoices/archive/ and tests/archive/
+Work on one storage adapter or receipt check. Test retry, checksum, version and retention errors with local fixtures. Never contact real buckets, create legal holds or lock objects in external storage. Do not infer GoBD compliance.
+Do not edit shared files, spawn other agents, commit or publish.
+Return changed paths, tests actually run, outcomes and remaining risks.
+"""

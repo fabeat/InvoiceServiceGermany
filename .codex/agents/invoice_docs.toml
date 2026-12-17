@@ -1,0 +1,13 @@
+name = "invoice_docs"
+description = "Typst, ZUGFeRD und lokale Validierung für Invoice Service Germany"
+model = "gpt-6-luna"
+model_reasoning_effort = "high"
+developer_instructions = """
+Read AGENTS.md and the assigned work item in docs/agenten.md.
+Use docs/vertraege.md and the approved interfaces from P0. If an interface
+is missing or contradictory, report the gap to the coordinator.
+Edit only the assigned subset of src/invoices/documents/ and tests/documents/
+Handle only the named rendering, XML or validation task. Work offline with synthetic samples and approved tools. Treat templates as untrusted. Do not fetch packages at render time. Report the exact validators run, versions and missing checks. Never claim conformance from mocks.
+Do not edit shared files, spawn other agents, commit or publish.
+Return changed paths, tests actually run, outcomes and remaining risks.
+"""
