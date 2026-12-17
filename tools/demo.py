@@ -1,0 +1,63 @@
+import json
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from invoices.api import create_app
+from invoices.contracts import Issuer
+from invoices.database import engine_for, issue_key, migrate
+from invoices.documents.validation import embedded_xml
+from invoices.persistence import create_issuer
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+
+
+def run(directory: Path, small: bool) -> None:
+    engine = engine_for(f"sqlite:///{directory / 'demo.db'}")
+    migrate(engine)
+    profile = json.loads((EXAMPLES / "issuer.json").read_text())
+    payload = json.loads((EXAMPLES / "invoice.json").read_text())
+    if small:
+        profile["tax_category"] = "small_business"
+        payload["lines"][0]["tax_category"] = "small_business"
+    with Session(engine) as session, session.begin():
+        issuer = create_issuer(session, Issuer.model_validate(profile))
+        key = issue_key(
+            session, issuer.issuer_id, ("invoice:issue", "invoice:cancel", "invoice:read")
+        )
+    with TestClient(create_app(engine, archive_root=directory / "archive")) as client:
+        client.headers.update({"X-API-Key": key})
+        path = "/v1/invoices"
+        for name in ("rechnung", "storno"):
+            result = client.post(path, json=payload, headers={"Idempotency-Key": name})
+            result.raise_for_status()
+            info = result.json()
+            if info["status"] != "issued":
+                raise ValueError(f"Unexpected issuance status {info['status']} ({info['error']})")
+            detail = result.headers["location"]
+            pdf = client.get(detail + "/pdf")
+            pdf.raise_for_status()
+            xml = client.get(detail + "/xml")
+            xml.raise_for_status()
+            if (
+                sha256(pdf.content).hexdigest() != info["sha256"]
+                or embedded_xml(pdf.content) != xml.content
+            ):
+                raise ValueError("Invalid archive response")
+            output = ROOT / "data/demo" / profile["tax_category"] / (name + ".pdf")
+            output.parent.mkdir(exist_ok=True, parents=True)
+            output.write_bytes(pdf.content)
+            print("PASS", output.relative_to(ROOT), info["gross_cents"], "ct")
+            path = detail + "/cancellations"
+            payload = json.loads((EXAMPLES / "cancellation.json").read_text())
+    engine.dispose()
+
+
+if __name__ == "__main__":
+    for small_business in (False, True):
+        with TemporaryDirectory() as work:
+            run(Path(work).resolve(), small_business)

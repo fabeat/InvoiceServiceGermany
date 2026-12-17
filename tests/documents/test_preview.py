@@ -2,23 +2,34 @@
 
 from datetime import date
 from io import BytesIO
+from typing import cast
 from uuid import UUID
 
 import pytest
+import typst
 from PIL import Image
 from pypdf import PdfReader
+from pypdf.generic import DictionaryObject, StreamObject
 
 from invoices.contracts import (
     CalculatedInvoice,
     Customer,
     InvoiceLine,
     InvoiceRequest,
+    IssuanceSnapshot,
     Issuer,
     IssuerSnapshot,
+    OriginalReference,
     Preview,
     ServicePeriod,
 )
-from invoices.documents import DocumentRenderError, render_preview
+from invoices.documents import (
+    DocumentRenderError,
+    UnsupportedGlyph,
+    assert_supported,
+    render_invoice,
+    render_preview,
+)
 
 
 @pytest.fixture
@@ -188,3 +199,90 @@ def test_sehr_lange_woerter_und_grosse_betraege_bleiben_lesbar(vorschau: Preview
     assert "999999,9999 Stk." in text
     assert "9.999.999,99 €" in text
     assert "9.999.999.989.000,00 €" in text
+
+
+def test_ausgestellte_rechnung_traegt_nummer_und_pdfa_kennung(vorschau: Preview) -> None:
+    snapshot = IssuanceSnapshot(**vorschau.model_dump(), number="RE-2026-001")
+    reader = PdfReader(BytesIO(render_invoice(snapshot)))
+    text = "\n".join(page.extract_text() for page in reader.pages)
+    assert "ENTWURF" not in text
+    assert "Rechnungsvorschau" not in text
+    assert "Rechnungsnummer · RE-2026-001" in text
+    assert "17.12.2026" in text
+    assert "Zahlbar bis 31.12.2026" in text
+    assert "3.808,00 €" in text
+    root = cast(DictionaryObject, reader.trailer["/Root"])
+    metadata = cast(StreamObject, root["/Metadata"]).get_data()
+    assert b"<pdfaid:part>3</pdfaid:part>" in metadata
+    assert b"<pdfaid:conformance>B</pdfaid:conformance>" in metadata
+    assert root["/OutputIntents"]
+
+
+def test_stornorechnung_zeigt_positive_betraege_mit_mindernder_wirkung(vorschau: Preview) -> None:
+    issuer = vorschau.issuer.profile.model_copy(update={"iban": "DE36000000000000000000"})
+    snapshot = IssuanceSnapshot(
+        **vorschau.model_copy(
+            update={"issuer": vorschau.issuer.model_copy(update={"profile": issuer})}
+        ).model_dump(),
+        number="ST-2026-002",
+        original=OriginalReference(
+            number="RE-2026-001", issue_date=date(2026, 12, 16), reason="Falscher Leistungszeitraum"
+        ),
+    )
+    text = "\n".join(
+        page.extract_text() for page in PdfReader(BytesIO(render_invoice(snapshot))).pages
+    )
+    for expected in (
+        "Stornorechnung",
+        "ST-2026-002",
+        "Stornorechnung (381)",
+        "RE-2026-001 vom 16.12.2026",
+        "Falscher Leistungszeitraum",
+        "3.808,00 €",
+        "vermindern die Forderung",
+        "keine Zahlung",
+    ):
+        assert expected in text
+    for absent in ("ENTWURF", "Zahlbar bis", "31.12.2026", "IBAN"):
+        assert absent not in text
+
+
+def test_nicht_darstellbare_zeichen_werden_vor_ausstellung_abgewiesen(vorschau: Preview) -> None:
+    issuer = vorschau.issuer.profile.model_copy(update={"name": "李明 GmbH"})
+    preview = vorschau.model_copy(
+        update={"issuer": vorschau.issuer.model_copy(update={"profile": issuer})}
+    )
+    snapshot = IssuanceSnapshot(**preview.model_dump(), number="RE-2026-001")
+    for render in (assert_supported, render_preview, render_invoice):
+        with pytest.raises(UnsupportedGlyph) as error:
+            render(snapshot)
+        assert "李" not in str(error.value)
+    with pytest.raises(UnsupportedGlyph):
+        render_preview(preview)
+    assert assert_supported(vorschau) is None
+
+
+def test_stornogrund_wird_ebenfalls_auf_zeichen_geprueft(vorschau: Preview) -> None:
+    snapshot = IssuanceSnapshot(
+        **vorschau.model_dump(),
+        number="ST-2026-002",
+        original=OriginalReference(
+            number="RE-2026-001", issue_date=date(2026, 12, 16), reason="理由"
+        ),
+    )
+    with pytest.raises(UnsupportedGlyph):
+        assert_supported(snapshot)
+    with pytest.raises(UnsupportedGlyph):
+        render_invoice(snapshot)
+
+
+def test_technischer_fehler_verraet_keine_belegdaten(
+    vorschau: Preview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fehler(*args: object, **kwargs: object) -> bytes:
+        raise RuntimeError("Vertraulicher Beispielwert")
+
+    monkeypatch.setattr(typst, "compile", fehler)
+    with pytest.raises(DocumentRenderError) as error:
+        render_preview(vorschau)
+    assert "Vertraulicher Beispielwert" not in str(error.value)

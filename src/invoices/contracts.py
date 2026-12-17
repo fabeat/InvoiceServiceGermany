@@ -1,5 +1,3 @@
-"""Versioned input types and immutable values shared by adapters."""
-
 import re
 from datetime import date
 from typing import Annotated, Literal, Self
@@ -24,7 +22,14 @@ type Label = Annotated[
     ),
 ]
 type TaxCategory = Literal["standard", "small_business"]
-type Scope = Literal["issuer:read", "issuer:write", "invoice:preview"]
+type Scope = Literal[
+    "issuer:read",
+    "issuer:write",
+    "invoice:preview",
+    "invoice:issue",
+    "invoice:cancel",
+    "invoice:read",
+]
 
 
 class Record(BaseModel):
@@ -116,7 +121,7 @@ class CalculatedInvoice(Record):
     net_cents: int
     tax_cents: int
     gross_cents: int
-    tax_rate_percent: Literal[0, 19]
+    tax_rate_percent: Literal[0, 16, 19]
 
 
 class Preview(Record):
@@ -125,3 +130,44 @@ class Preview(Record):
     totals: CalculatedInvoice
     issue_date: date
     due_date: date
+
+
+class OriginalReference(Record):
+    number: str
+    issue_date: date
+    reason: Label
+
+
+class IssuanceSnapshot(Preview):
+    number: str
+    original: OriginalReference | None = None
+
+
+class IssueRequest(InvoiceRequest):
+    replaces_invoice_id: UUID | None = Field(default=None, strict=False)
+
+
+class Cancellation(Record):
+    reason: Label
+
+
+class InvoiceView(Record):
+    id: UUID
+    number: str
+    status: str
+    issue_date: date
+    reference: str | None
+    original_id: UUID | None
+    cancellation_id: UUID | None
+    replaces_invoice_id: UUID | None
+    net_cents: int
+    tax_cents: int
+    gross_cents: int
+    sha256: str | None
+    error: str | None
+    rules: str
+
+
+class InvoicePage(Record):
+    items: list[InvoiceView]
+    next_cursor: int | None

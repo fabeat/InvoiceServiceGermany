@@ -5,13 +5,18 @@
 #let muted = rgb("#526675")
 #let pale = rgb("#e9f1f0")
 
-#set document(title: "Rechnungsvorschau", author: "Rechnungsdienst")
+#let issued = data.number != none
+#let cancellation = data.original != none
+#let title = if cancellation { "Stornorechnung" } else if issued { "Rechnung" } else { "Rechnungsvorschau" }
+#set document(title: title, author: "Rechnungsdienst")
 #set text(font: "Libertinus Serif", lang: "de", size: 10.5pt, fill: ink)
 #set page(
   paper: "a4",
   margin: (top: 27mm, bottom: 23mm, x: 23mm),
   header: [
-    #align(right)[#text(font: "Libertinus Sans", size: 10pt, weight: "bold", fill: accent)[ENTWURF]]
+    #if not issued [
+      #align(right)[#text(size: 10pt, weight: "bold", fill: accent)[ENTWURF]]
+    ]
     #v(2mm)
     #line(length: 100%, stroke: 0.6pt + accent)
   ],
@@ -46,13 +51,25 @@
 #linebreak()
 #text(data.customer.city + ", Deutschland")
 #v(8mm)
-#text(size: 19pt, weight: "bold", fill: ink)[Rechnungsvorschau]
+#text(size: 19pt, weight: "bold", fill: ink, title)
 #v(2mm)
-#text(fill: muted)[Rechnungsnummer · wird bei Ausstellung vergeben]
+#if issued [
+  #text(fill: muted)[Rechnungsnummer · #text(data.number)]
+] else [
+  #text(fill: muted)[Rechnungsnummer · wird bei Ausstellung vergeben]
+]
 #linebreak()
 #text[Ausstellungsdatum · #text(data.issue_date)]
 #linebreak()
 #text[Leistungszeitraum · #text(data.period_start) bis #text(data.period_end)]
+#if cancellation [
+  #linebreak()
+  #text[Belegart · Stornorechnung (381)]
+  #linebreak()
+  #text[Originalrechnung · #text(data.original.number) vom #text(data.original.issue_date)]
+  #linebreak()
+  #text[Stornogrund · #text(data.original.reason)]
+]
 #if data.reference != none [
   #linebreak()
   #text[Referenz · #text(data.reference)]
@@ -62,7 +79,7 @@
 #let wide-values = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)
 #let value-size = if wide-values { 8pt } else { 10.5pt }
 #let cells = data.lines.map(item => (
-  [#text(item.description)],
+  table.cell(breakable: false)[#text(item.description)],
   [#text(size: value-size, item.quantity)],
   [#text(size: value-size, item.unit_price)],
   [#text(size: value-size, item.net)],
@@ -94,10 +111,14 @@
   #text[Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.]
 ]
 #v(5mm)
-#text[Zahlbar bis #text(data.due_date).]
-#if data.issuer.iban != none [
-  #linebreak()
-  #text[IBAN · #text(data.issuer.iban)]
+#if cancellation [
+  #text[Die angegebenen Beträge vermindern die Forderung aus der Originalrechnung. Es ist keine Zahlung erforderlich.]
+] else [
+  #text[Zahlbar bis #text(data.due_date).]
+  #if data.issuer.iban != none [
+    #linebreak()
+    #text[IBAN · #text(data.issuer.iban)]
+  ]
 ]
 #linebreak()
 #text(fill: muted)[Steuernummer · #text(data.issuer.tax_number)]

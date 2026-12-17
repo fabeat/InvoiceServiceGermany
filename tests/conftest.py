@@ -5,11 +5,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, inspect
+from sqlalchemy import Engine, inspect, update
 from sqlalchemy.engine import make_url
 
 from invoices.database import engine_for, migrate
-from invoices.persistence import Base
+from invoices.persistence import Base, Invoice
 
 
 @pytest.fixture(scope="session")
@@ -36,6 +36,7 @@ def database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Engine]:
 def engine(database: Engine) -> Iterator[Engine]:
     yield database
     with database.begin() as connection:
+        connection.execute(update(Invoice).values(original_id=None, replaces_id=None))
         for table in reversed(Base.metadata.sorted_tables):
             connection.execute(table.delete())
 

@@ -1,5 +1,3 @@
-"""Database tables for issuer profiles and their immutable versions."""
-
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, Integer, LargeBinary, Text, Uuid
@@ -9,7 +7,7 @@ MAX_LOGO_BYTES = 60 * 1024
 
 
 class Base(DeclarativeBase):
-    """Base for all application database tables."""
+    pass
 
 
 class IssuerRecord(Base):

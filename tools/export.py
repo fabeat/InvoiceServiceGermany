@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from invoices.api import create_app
-from invoices.contracts import InvoiceRequest, Issuer
+from invoices.contracts import Cancellation, InvoiceRequest, Issuer, IssueRequest
 from invoices.database import engine_for
 
 
@@ -13,6 +13,8 @@ def main() -> None:
     root.mkdir(exist_ok=True)
     contracts = {
         "invoice.v1": InvoiceRequest.model_json_schema(),
+        "issue.v1": IssueRequest.model_json_schema(),
+        "cancellation.v1": Cancellation.model_json_schema(),
         "issuer.v1": Issuer.model_json_schema(),
         "openapi.v1": create_app(engine_for("sqlite://")).openapi(),
     }

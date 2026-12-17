@@ -1,30 +1,46 @@
-"""Calculate invoice amounts from validated quantities and issuer tax settings."""
-
+from datetime import date
 from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import Literal
 
 from invoices.contracts import CalculatedInvoice, InvoiceRequest, Issuer
 
 
+class InvalidLines(ValueError):
+    pass
+
+
+class UnsupportedPeriod(ValueError):
+    pass
+
+
+def _standard_rate(request: InvoiceRequest) -> Literal[16, 19]:
+    period = request.service_period
+    if period.start < date(2007, 1, 1):
+        raise UnsupportedPeriod("No rate configured before 2007")
+    for boundary in (date(2020, 7, 1), date(2021, 1, 1)):
+        if period.start < boundary <= period.end:
+            raise UnsupportedPeriod("Check the performance date across VAT changes")
+    return 16 if date(2020, 7, 1) <= period.start < date(2021, 1, 1) else 19
+
+
 def calculate(request: InvoiceRequest, issuer: Issuer) -> CalculatedInvoice:
     """Round line amounts and then tax once per supported issuer tax group."""
     if issuer.tax_category == "standard":
-        rate: Literal[0, 19] = 19
+        rate: Literal[0, 16, 19] = _standard_rate(request)
     elif issuer.tax_category == "small_business":
         rate = 0
     else:
-        raise ValueError("Unsupported issuer tax category")
+        raise InvalidLines("Unsupported issuer tax category")
 
     line_amounts: list[int] = []
-    # The validated quantity, price and line-count limits fit comfortably in 40 digits.
     # An explicit context keeps callers' decimal settings from changing invoice amounts.
     with localcontext(Context(prec=40, rounding=ROUND_HALF_UP)):
         for line in request.lines:
             if line.tax_category != issuer.tax_category:
-                raise ValueError("Line tax category does not match issuer tax category")
+                raise InvalidLines("Line tax category does not match issuer tax category")
             amount = (Decimal(line.quantity) * line.unit_net_cents).quantize(Decimal(1))
             if amount <= 0:
-                raise ValueError("Rounded line net amount must be positive")
+                raise InvalidLines("Rounded line net amount must be positive")
             line_amounts.append(int(amount))
 
         net = sum(line_amounts)

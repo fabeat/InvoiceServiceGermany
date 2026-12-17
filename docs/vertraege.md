@@ -1,7 +1,6 @@
-# Vertragsentwurf für die erste Version
+# Schnittstellen der ersten Version
 
-Die folgenden Namen sind ein Vorschlag für P0. Erst nach der gemeinsamen
-Festlegung werden die unabhängigen Pakete verteilt.
+Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten Stand.
 
 ## Beispielauftrag für Vorschau und Ausstellung
 
@@ -41,7 +40,7 @@ Für den synthetischen Testfall mit 19 % gelten 320000 Cent netto, 60800 Cent
 Steuer und 380800 Cent brutto. Unbekannte Felder und nicht unterstützte Fälle
 scheitern eindeutig. Auch bei einer einzelnen Position keine Gleitkommazahlen.
 
-## API-Entwurf
+## API
 
 Alle Routen unter `/v1`. Ein API-Schlüssel gehört genau einem Aussteller und
 erhält explizite Rechte. Verwaltung von Mandanten und Schlüsseln zuerst per
@@ -50,17 +49,16 @@ lokaler Betreiber-CLI. Kein mandantenübergreifender API-Hauptschlüssel.
 | Methode und Pfad | Recht | Ergebnis |
 | --- | --- | --- |
 | `GET /issuer`, `PATCH /issuer` | `issuer:read`, `issuer:write` | Aktuelle Stammdaten bzw. neue Version mit Versionsprüfung |
-| `PUT /issuer/logo`, `POST /templates` | `issuer:write` | Geprüfte, versionierte Ressource des Ausstellers |
+| `PUT /issuer/logo` | `issuer:write` | Geprüfte, versionierte Ressource des Ausstellers |
 | `POST /invoices/preview` | `invoice:preview` | Flüchtige PDF-Vorschau mit Entwurfsvermerk und Prüffingerabdruck im Header |
 | `POST /invoices` | `invoice:issue` | Auftrag mit `Idempotency-Key`, bei laufender Arbeit 202 und Status-URL |
 | `GET /invoices` | `invoice:read` | Stabile Cursor-Paginierung mit Zeitraum, Nummer, Status und Referenzfilter |
 | `GET /invoices/{id}` | `invoice:read` | Status, Summen, Ausstellungsdaten, Bezüge, Prüf- und Archivstatus |
 | `GET /invoices/{id}/pdf`, `GET /invoices/{id}/xml` | `invoice:read` | Bestätigtes Original bzw. exakt eingebettetes XML |
 | `POST /invoices/{id}/cancellations` | `invoice:cancel` | Separater Stornobeleg mit Grund und Originalbezug, eigener Idempotenzschlüssel |
-| `GET /exports` | `archive:export` | Prüfungsdaten je Aussteller und Zeitraum |
 
 Für eine Korrektur nach Vollstorno referenziert ein neuer Auftrag über
-`replaces_invoice_id` den ursprünglichen Beleg. Für übergebene eigene Vorlagen
+`replaces_invoice_id` den ursprünglichen Beleg. Für die später geplanten eigenen Vorlagen
 zunächst einen separaten Upload und anschließend eine Referenz auf die geprüfte
 Version verwenden. Der eigentliche Rechnungsauftrag bleibt reines JSON.
 
@@ -73,14 +71,14 @@ Version verwenden. Der eigentliche Rechnungsauftrag bleibt reines JSON.
   Browser und LLM-Client senden den Fingerabdruck bei Freigabe zurück.
   Bei Änderung vor Ausstellung HTTP 409 und erneute Vorschau. Direkte API-Aufträge
   ohne Vorschau bleiben möglich.
-- Derselbe Idempotenzschlüssel im selben Aussteller- und Operationskontext mit
+- Derselbe Idempotenzschlüssel beim selben Aussteller mit
   identischem Request liefert stets denselben Auftrag, auch nach Änderungen der
   Stammdaten. Vor einer erneuten Prüfung der aktuellen Konfiguration auf Wiederholung
   prüfen. Abweichender Inhalt oder anderes Ziel unter demselben Schlüssel ergibt 409.
 - Fehler mit stabilem Code, verständlichem deutschem Text, Feldpfad und Vorgangs-ID
   ausgeben. 401 bei fehlender Authentifizierung, 403 bei fehlendem Recht,
   404 bei fremden oder unbekannten Belegen, 422 bei inhaltlich ungültiger Eingabe.
-- Statusfolge `reserved → validated → archive_pending → issued`.
+- Statusfolge `reserved → archive_pending → issued`. Die erfolgreiche Prüfung wird als Ereignis `validated` protokolliert.
   Gescheiterte Schritte behalten Ursache und Wiederaufnahmepunkt. Ein Storno
   durchläuft dieselbe Folge als neuer Beleg. Die Sicht auf den Originalbeleg
   zeigt den Bezug, seine Datei bleibt identisch. Kein DELETE für ausgestellte Belege.
@@ -93,9 +91,4 @@ Version verwenden. Der eigentliche Rechnungsauftrag bleibt reines JSON.
 | `IssuerSnapshot` | Stammdaten | Versionsgebundener Aussteller, Referenzen auf gesicherte Assets und Steuerprofil |
 | `CalculatedInvoice` | Fachkern | Positionen, Steuergruppen und Endbeträge in Cent |
 | `IssuanceSnapshot` | Anwendungsfall | Zusammengeführte Ausgabe mit Datum, Nummer, Typ, Vorlage und Referenzen |
-| `ValidatedDocument` | Dokumente | Endgültige Bytes, extrahiertes XML, SHA-256, Bericht und Regelversion |
-| `ArchiveReceipt` | Archiv | Speicherort, Versionskennung, Hash, Sperrfrist und Prüfergebnis |
-
-Die konkreten Klassen und Protokolle verantwortet die koordinierende Instanz in
-P0. Vor dem ersten parallelen Auftrag zu jeder Übergabe mindestens ein gültiges
-und ein fehlerhaftes Beispiel bereitstellen. Testdaten ausschließlich synthetisch.
+| `InvoiceView` | API | Bezüge, Summen, Bearbeitungsstatus und SHA-256 |

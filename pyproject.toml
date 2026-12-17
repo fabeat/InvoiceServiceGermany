@@ -6,6 +6,7 @@ dependencies = [
   "fastapi>=0.120,<1", "pydantic>=2.12,<3", "uvicorn>=0.38,<1",
   "sqlalchemy>=2.0.44,<2.1", "alembic>=1.17,<2", "pymysql[rsa]>=1.1.2,<2",
   "typst>=0.14,<0.16", "pillow>=12,<14",
+  "pypdf>=6", "factur-x==7.10", "saxonche>=12.9",
 ]
 
 [project.scripts]
@@ -14,7 +15,7 @@ invoices = "invoices.cli:main"
 [dependency-groups]
 dev = [
   "pytest>=9", "pytest-cov>=7", "ruff>=0.14", "pyright>=1.1.407", "httpx2",
-  "pypdf>=6", "factur-x==7.10", "saxonche>=12.9", "jsonschema>=4.25",
+  "jsonschema>=4.25",
 ]
 
 [build-system]

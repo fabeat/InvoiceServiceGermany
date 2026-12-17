@@ -417,10 +417,13 @@ version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
+    { name = "factur-x" },
     { name = "fastapi" },
     { name = "pillow" },
     { name = "pydantic" },
     { name = "pymysql", extra = ["rsa"] },
+    { name = "pypdf" },
+    { name = "saxonche" },
     { name = "sqlalchemy" },
     { name = "typst" },
     { name = "uvicorn" },
@@ -428,24 +431,24 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "factur-x" },
     { name = "httpx2" },
     { name = "jsonschema" },
-    { name = "pypdf" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
-    { name = "saxonche" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.17,<2" },
+    { name = "factur-x", specifier = "==7.10" },
     { name = "fastapi", specifier = ">=0.120,<1" },
     { name = "pillow", specifier = ">=12,<14" },
     { name = "pydantic", specifier = ">=2.12,<3" },
     { name = "pymysql", extras = ["rsa"], specifier = ">=1.1.2,<2" },
+    { name = "pypdf", specifier = ">=6" },
+    { name = "saxonche", specifier = ">=12.9" },
     { name = "sqlalchemy", specifier = ">=2.0.44,<2.1" },
     { name = "typst", specifier = ">=0.14,<0.16" },
     { name = "uvicorn", specifier = ">=0.38,<1" },
@@ -453,15 +456,12 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "factur-x", specifier = "==7.10" },
     { name = "httpx2" },
     { name = "jsonschema", specifier = ">=4.25" },
-    { name = "pypdf", specifier = ">=6" },
     { name = "pyright", specifier = ">=1.1.407" },
     { name = "pytest", specifier = ">=9" },
     { name = "pytest-cov", specifier = ">=7" },
     { name = "ruff", specifier = ">=0.14" },
-    { name = "saxonche", specifier = ">=12.9" },
 ]
 
 [[package]]

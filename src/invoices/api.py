@@ -1,12 +1,12 @@
-"""HTTP adapter. The credential, never a request field, selects the issuer."""
-
+import asyncio
+import logging
+import os
 import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from fastapi import Body, Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -14,10 +14,13 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import ValidationError
 from sqlalchemy import Engine
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Message, Receive, Send
 from starlette.types import Scope as ASGIScope
 
+from invoices import jobs, ledger
+from invoices.archive import ArchiveError, LocalArchive
 from invoices.contracts import (
     InvoiceRequest,
     Issuer,
@@ -28,17 +31,12 @@ from invoices.contracts import (
     TaxCategory,
 )
 from invoices.database import ApiKey, database_url, engine_for, key_digest
-from invoices.documents import DocumentRenderError, render_preview
+from invoices.documents import DocumentRenderError, UnsupportedGlyph, render_preview
+from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
+from invoices.errors import Problem
 from invoices.persistence import Conflict, get_issuer, update_issuer
+from invoices.routes import Digest, berlin_today, billing_routes
 from invoices.service import fingerprint, normalize_logo, prepare_preview
-
-
-class Problem(Exception):
-    def __init__(self, status: int, code: str, message: str, field: str | None = None):
-        self.status = status
-        self.code = code
-        self.message = message
-        self.field = field
 
 
 class Error(Record):
@@ -117,19 +115,33 @@ def view(snapshot: IssuerSnapshot) -> IssuerView:
 
 credential = APIKeyHeader(name="X-API-Key", auto_error=False)
 type Version = Annotated[int, Header(alias="X-Issuer-Version", ge=1)]
-type Digest = Annotated[
-    str | None, Header(alias="X-Preview-Fingerprint", pattern=r"^[a-f0-9]{64}$")
-]
 
 
-def create_app(engine: Engine | None = None) -> FastAPI:
+def create_app(engine: Engine | None = None, *, archive_root: Path | None = None) -> FastAPI:
     db = engine if engine is not None else engine_for(database_url())
+
+    archive = LocalArchive(archive_root or Path(os.environ.get("ARCHIVE_ROOT", "data/archive")))
+
+    async def retry_jobs(stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            try:
+                await asyncio.to_thread(jobs.recover, db, archive)
+            except SQLAlchemyError:
+                logging.getLogger(__name__).error("Invoice recovery database unavailable")
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=15)
+            except TimeoutError:
+                continue
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        stop = asyncio.Event()
+        task = asyncio.create_task(retry_jobs(stop))
         try:
             yield
         finally:
+            stop.set()
+            await task
             if engine is None:
                 db.dispose()
 
@@ -139,9 +151,68 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
-        responses={status: {"model": Error} for status in (401, 403, 409, 413, 422)},
+        responses={status: {"model": Error} for status in (401, 403, 404, 409, 413, 422, 500, 503)},
     )
     app.add_middleware(BodyLimit)
+
+    @app.exception_handler(InvalidLines)
+    async def invalid_lines(_: Request, exc: InvalidLines) -> JSONResponse:
+        return error_response(
+            Problem(
+                422, "invalid_lines", "Bitte prüfen Sie Steuerkategorie und Nettobeträge.", "lines"
+            )
+        )
+
+    @app.exception_handler(UnsupportedPeriod)
+    async def period_error(_: Request, exc: UnsupportedPeriod) -> JSONResponse:
+        return error_response(
+            Problem(
+                422,
+                "unsupported_period",
+                "Bitte klären Sie den Steuersatz für diesen Leistungszeitraum.",
+                "service_period",
+            )
+        )
+
+    @app.exception_handler(UnsupportedGlyph)
+    async def glyph_error(_: Request, exc: UnsupportedGlyph) -> JSONResponse:
+        return error_response(
+            Problem(422, "unsupported_glyph", "Die Vorlage kann einzelne Zeichen nicht darstellen.")
+        )
+
+    @app.exception_handler(ledger.MissingInvoice)
+    async def invoice_missing(_: Request, exc: ledger.MissingInvoice) -> JSONResponse:
+        return error_response(Problem(404, "invoice_missing", "Die Rechnung wurde nicht gefunden."))
+
+    @app.exception_handler(ledger.BillingConflict)
+    async def invoice_conflict(_: Request, exc: ledger.BillingConflict) -> JSONResponse:
+        return error_response(
+            Problem(
+                409,
+                "invoice_conflict",
+                "Bitte prüfen Sie den Belegstatus, den Auftrag und die Vorschau.",
+            )
+        )
+
+    @app.exception_handler(OperationalError)
+    async def database_error(_: Request, exc: OperationalError) -> JSONResponse:
+        response = error_response(
+            Problem(503, "database_unavailable", "Die Datenbank ist derzeit nicht verfügbar.")
+        )
+        response.headers["Retry-After"] = "5"
+        return response
+
+    @app.exception_handler(ArchiveError)
+    async def archive_error(_: Request, exc: ArchiveError) -> JSONResponse:
+        return error_response(
+            Problem(503, "archive_unavailable", "Das Original ist derzeit nicht abrufbar.")
+        )
+
+    @app.exception_handler(DocumentRenderError)
+    async def render_error(_: Request, exc: DocumentRenderError) -> JSONResponse:
+        return error_response(
+            Problem(500, "preview_failed", "Die Vorschau konnte nicht erstellt werden.")
+        )
 
     @app.exception_handler(Problem)
     async def problem_handler(_: Request, exc: Problem) -> JSONResponse:
@@ -157,7 +228,9 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         )
 
     def authorize(required: Scope) -> Callable[..., IssuerSnapshot]:
-        def current(token: Annotated[str | None, Depends(credential)]) -> IssuerSnapshot:
+        def current(
+            request: Request, token: Annotated[str | None, Depends(credential)]
+        ) -> IssuerSnapshot:
             with Session(db) as session:
                 key = session.get(ApiKey, key_digest(token)) if token else None
                 if key is None:
@@ -166,6 +239,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                     )
                 if required not in key.scopes.split():
                     raise Problem(403, "forbidden", "Die Berechtigung fehlt.")
+                request.state.actor = key.digest
                 return get_issuer(session, key.issuer_id)
 
         return current
@@ -239,14 +313,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         current: Annotated[IssuerSnapshot, Depends(authorize("invoice:preview"))],
         expected: Digest = None,
     ) -> Response:
-        try:
-            prepared = prepare_preview(
-                payload, current, datetime.now(ZoneInfo("Europe/Berlin")).date()
-            )
-        except ValueError:
-            raise Problem(
-                422, "invalid_lines", "Bitte prüfen Sie Steuerkategorie und Nettobeträge.", "lines"
-            ) from None
+        prepared = prepare_preview(payload, current, berlin_today())
         digest = fingerprint(prepared)
         if expected and not secrets.compare_digest(expected, digest):
             raise Problem(
@@ -254,12 +321,7 @@ def create_app(engine: Engine | None = None) -> FastAPI:
                 "preview_changed",
                 "Die Daten haben sich geändert. Bitte erstellen Sie eine neue Vorschau.",
             )
-        try:
-            pdf = render_preview(prepared)
-        except DocumentRenderError:
-            raise Problem(
-                500, "preview_failed", "Die Vorschau konnte nicht erstellt werden."
-            ) from None
+        pdf = render_preview(prepared)
         return Response(
             pdf,
             media_type="application/pdf",
@@ -270,4 +332,5 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             },
         )
 
+    app.include_router(billing_routes(db, archive, authorize))
     return app

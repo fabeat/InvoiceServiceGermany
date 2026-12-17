@@ -6,17 +6,26 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from invoices.api import create_app
-from invoices.contracts import InvoiceRequest, Issuer
+from invoices.contracts import Cancellation, InvoiceRequest, Issuer, IssueRequest
 from invoices.database import engine_for
 
 
 def test_published_contracts(examples: Path) -> None:
     path = examples.parent / "schemas"
-    for model, name in [(Issuer, "issuer"), (InvoiceRequest, "invoice")]:
+    for model, name in [
+        (Issuer, "issuer"),
+        (InvoiceRequest, "invoice"),
+        (IssueRequest, "issue"),
+        (Cancellation, "cancellation"),
+    ]:
         schema = json.loads((path / f"{name}.v1.json").read_text())
         assert schema == model.model_json_schema()
         Draft202012Validator.check_schema(schema)
-        Draft202012Validator(schema).validate(json.loads((examples / f"{name}.json").read_text()))
+        Draft202012Validator(schema).validate(
+            json.loads(
+                (examples / ("invoice.json" if name == "issue" else f"{name}.json")).read_text()
+            )
+        )
     assert create_app(engine_for("sqlite://")).openapi() == json.loads(
         (path / "openapi.v1.json").read_text()
     )

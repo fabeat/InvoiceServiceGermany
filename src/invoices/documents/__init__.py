@@ -1,22 +1,32 @@
-"""Local document rendering for invoice previews."""
-
 import json
 import re
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import typst
 
-from invoices.contracts import Preview
+from invoices.contracts import IssuanceSnapshot, Preview
 
-__all__ = ["DocumentRenderError", "render_preview"]
+__all__ = [
+    "DocumentRenderError",
+    "UnsupportedGlyph",
+    "assert_supported",
+    "render_invoice",
+    "render_preview",
+]
 
 _CLASSIC_TEMPLATE = Path(__file__).with_name("classic.typ")
+TEMPLATE_HASH = sha256(_CLASSIC_TEMPLATE.read_bytes()).hexdigest()
 
 
 class DocumentRenderError(RuntimeError):
-    """The local document renderer could not produce a preview."""
+    pass
+
+
+class UnsupportedGlyph(ValueError):
+    pass
 
 
 def _money(cents: int) -> str:
@@ -45,7 +55,17 @@ def _payload(preview: Preview) -> dict[str, Any]:
     customer = preview.request.customer
     period = preview.request.service_period
     logo = preview.issuer.logo
+    issued = preview if isinstance(preview, IssuanceSnapshot) else None
+    original = issued.original if issued else None
     return {
+        "number": _breakable(issued.number) if issued else None,
+        "original": {
+            "number": _breakable(original.number),
+            "issue_date": _date(original.issue_date),
+            "reason": _breakable(original.reason),
+        }
+        if original
+        else None,
         "issuer": {
             "name": _breakable(issuer.name),
             "street": _breakable(issuer.street),
@@ -84,8 +104,7 @@ def _payload(preview: Preview) -> dict[str, Any]:
     }
 
 
-def render_preview(preview: Preview) -> bytes:
-    """Render a transient PDF using only the bundled, fixed Typst template."""
+def _render(preview: Preview) -> bytes:
     payload = json.dumps(_payload(preview), ensure_ascii=False, separators=(",", ":"))
     try:
         return typst.compile(
@@ -93,7 +112,25 @@ def render_preview(preview: Preview) -> bytes:
             root=_CLASSIC_TEMPLATE.parent,
             sys_inputs={"payload": payload},
             ignore_system_fonts=True,
+            pdf_standards=["a-3b"],
         )
-    except Exception:
+    except typst.TypstError as error:
+        # PDF/A compilation rejects text that cannot be represented by the fonts.
+        if "could not be displayed with font" in str(error):
+            raise UnsupportedGlyph("The document contains unsupported characters") from None
         # Typst diagnostics may include document data.
-        raise DocumentRenderError("The invoice preview could not be rendered") from None
+        raise DocumentRenderError("The invoice could not be rendered") from None
+    except Exception:
+        raise DocumentRenderError("The invoice could not be rendered") from None
+
+
+def assert_supported(preview: Preview) -> None:
+    _render(preview)
+
+
+def render_preview(preview: Preview) -> bytes:
+    return _render(preview)
+
+
+def render_invoice(snapshot: IssuanceSnapshot) -> bytes:
+    return _render(snapshot)

@@ -2,19 +2,23 @@
 
 Ein eigenständiger Python-Dienst mit FastAPI für Rechnungsprozesse in Deutschland.
 
-**Stand P0/P1 · Entwicklungsfassung.** Der Server erzeugt flüchtige deutsche
-PDF-Vorschauen für mehrere Aussteller. Eine synthetische ZUGFeRD-Referenz wird
-separat validiert. Der Server stellt noch keine verbindlichen Rechnungen aus.
-Nummerierung, Archiv, Storno und die optionale Oberfläche sind spätere Schritte.
+**Stand P2 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
+Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Die Oberfläche,
+weitere Vorlagen, S3 Object Lock und der Prüfungsexport sind noch offen.
+Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
 
 ## Lokal ausprobieren
 
-Voraussetzungen sind uv und Python 3.14. uv kann Python bereitstellen. Alle
+Voraussetzungen sind uv, Python 3.14 und ein POSIX-Dateisystem. Für die
+Ausstellung außerdem Java und [veraPDF](docs/entwicklung.md) im Suchpfad. uv kann Python bereitstellen. Alle
 Kommandos im Projektverzeichnis ausführen. Die folgenden Beispiele nutzen
 synthetische Daten und eine lokale SQLite-Datei unter `data/`.
 
 ```bash
 uv sync --locked
+bash tools/install-verapdf.sh "$PWD/.venv/vera"
+export PATH="$PWD/.venv/vera:$PATH"
 uv run invoices migrate
 uv run invoices create-issuer examples/issuer.json
 ```
@@ -23,7 +27,8 @@ Die zurückgegebene UUID als `ISSUER_ID` setzen. Der folgende Befehl zeigt
 den Schlüssel einmalig und liefert den Hash zum späteren Widerruf.
 
 ```bash
-uv run invoices create-key "$ISSUER_ID" --scope invoice:preview --scope issuer:read
+uv run invoices create-key "$ISSUER_ID" --scope invoice:preview --scope issuer:read \
+  --scope invoice:issue --scope invoice:read --scope invoice:cancel
 uv run uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080
 ```
 
@@ -41,6 +46,38 @@ Der Entwurf zeigt 32 Stunden zu 100,00 € netto, 608,00 € Umsatzsteuer und
 3.808,00 € brutto. Nur der Client speichert die PDF-Datei. Der Dienst legt
 weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
 
+## Ausstellung ausprobieren
+
+Mit `just proof` lassen sich vier Testbelege unter `data/demo/` erzeugen.
+Der Nachweis verwendet eigene temporäre Datenbanken, für die keine
+Zugangsdaten erforderlich sind. Alternativ am laufenden Dienst ausstellen.
+
+```bash
+url=http://127.0.0.1:8080/v1/invoices
+curl -fsS -H "X-API-Key: $INVOICE_KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: demo-rechnung-1" --data-binary @examples/invoice.json "$url"
+```
+
+Die zurückgegebene `id` als `INVOICE_ID` setzen. Bei HTTP 202 dem Header
+`Location` folgen und `Retry-After` beachten. Erst im Zustand `issued`
+sind PDF und XML abrufbar. So lässt sich das Original prüfen und stornieren.
+
+```bash
+curl -fsS -H "X-API-Key: $INVOICE_KEY" "$url/$INVOICE_ID"
+curl -fsS -H "X-API-Key: $INVOICE_KEY" "$url/$INVOICE_ID/pdf" --output data/rechnung.pdf
+curl -fsS -H "X-API-Key: $INVOICE_KEY" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: demo-storno-1" --data-binary @examples/cancellation.json \
+  "$url/$INVOICE_ID/cancellations"
+```
+
+Pro Aussteller und neuem Auftrag einen eindeutigen `Idempotency-Key`
+wählen. Bei Zeitüberschreitung denselben Schlüssel, Inhalt, Zielbeleg und
+ggf. Vorschau-Fingerabdruck erneut senden. Eine abweichende Wiederholung
+ergibt HTTP 409. Ein Vollstorno erhält eine eigene Nummer und verweist auf
+das Original. Die API weist die Gegenbuchung mit negativen Summen aus.
+Der Beleg verwendet positive Beträge mit CII-Typ 381. Für eine korrigierte
+Neuausstellung `replaces_invoice_id` auf die ID der stornierten Rechnung setzen.
+
 ## Schnittstelle
 
 Der Schlüssel im Header `X-API-Key` legt den Aussteller fest. Für Änderungen
@@ -55,20 +92,26 @@ Widerruf über `uv run invoices revoke-key "$DIGEST"`.
 | `PATCH /v1/issuer` | `issuer:write` | Geänderte Felder als JSON, z. B. `{"payment_terms_days": 30}` |
 | `PUT /v1/issuer/logo` | `issuer:write` | Einzelnes PNG als Binärdaten, maximal 1024 × 1024 Pixel und nach Normalisierung 60 KiB |
 | `POST /v1/invoices/preview` | `invoice:preview` | [JSON-Beispiel](examples/invoice.json) als PDF mit Entwurfsvermerk |
+| `POST /v1/invoices` | `invoice:issue` | [Ausstellen](schemas/issue.v1.json) und archivieren |
+| `GET /v1/invoices` | `invoice:read` | Liste mit `cursor`, `limit`, `start`, `end`, `number`, `reference` und `status` |
+| `GET /v1/invoices/{id}` | `invoice:read` | Status, Summen, Bezüge und SHA-256 |
+| `GET /v1/invoices/{id}/pdf` oder `/xml` | `invoice:read` | Gesichertes Original bzw. eingebettetes XML |
+| `POST /v1/invoices/{id}/cancellations` | `invoice:cancel` | [Vollstorno mit Grund](schemas/cancellation.v1.json) |
 
-Schreibvorgänge erwarten die aktuelle Nummer im Header `X-Issuer-Version`.
+Änderungen an Profil und Logo erwarten die aktuelle Nummer im Header `X-Issuer-Version`.
 Veraltete Versionen ergeben HTTP 409. Eine Vorschau liefert
 `X-Preview-Fingerprint`. Wird dieser Header erneut gesendet, erkennt der Dienst
 Änderungen an Auftrag, Ausstellerfassung, Logo, Datum oder Beträgen und meldet
 409. Der Fingerabdruck ist kein Berechtigungsnachweis. Das Datum richtet sich
 nach Europe/Berlin. Anfragen sind auf 256 KiB begrenzt.
 
-Die erste Vorschau unterstützt inländische EUR-Leistungen mit Nettopreisen in
+Der Dienst unterstützt inländische EUR-Leistungen mit Nettopreisen in
 Cent, Stunden oder Stück und bis zu vier Nachkommastellen der Menge. Die
 Steuerkategorie ist für alle Positionen identisch zum Aussteller. `standard`
-rechnet mit 19 %, `small_business` mit dem Hinweis auf § 19 UStG. Keine
-automatische Prüfung des Steuerstatus oder historischer Steuersätze. Den Dienst
-bis zur Produktionsfreigabe nur lokal mit Testdaten verwenden.
+rechnet ab 2007 mit 19 %, im zweiten Halbjahr 2020 mit 16 %. Zeiträume über
+diese Satzwechsel oder vor 2007 werden bei Regelbesteuerung zurückgewiesen.
+`small_business` verwendet den Hinweis auf § 19 UStG. Der Dienst prüft die
+Berechtigung zur Steuerbefreiung und den Leistungszeitpunkt nicht selbst.
 
 [OpenAPI 3.1](schemas/openapi.v1.json) · [Auftrag](schemas/invoice.v1.json) ·
 [Aussteller](schemas/issuer.v1.json) · [Prüfungen und Betrieb](docs/entwicklung.md)
@@ -76,7 +119,7 @@ bis zur Produktionsfreigabe nur lokal mit Testdaten verwenden.
 ## Weiterentwicklung
 
 - [Umsetzung, Reihenfolge und Abnahme](docs/umsetzung.md)
-- [Geplante Schnittstellen](docs/vertraege.md)
+- [Schnittstellen](docs/vertraege.md)
 - [Arbeitspakete für Codex](docs/agenten.md)
 - [Konventionen für Beiträge](AGENTS.md)
 

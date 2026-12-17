@@ -111,3 +111,33 @@ def test_grosse_mengen_sind_exakt_auch_bei_fremdem_dezimalkontext(
     assert ergebnis.net_cents == 99999999890000000
     assert ergebnis.tax_cents == 18999999979100000
     assert ergebnis.gross_cents == 118999999869100000
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "tax"),
+    [
+        ("2020-06-30", "2020-06-30", 60800),
+        ("2020-07-01", "2020-12-31", 51200),
+        ("2021-01-01", "2021-01-31", 60800),
+    ],
+)
+def test_period_rate(auftrag, aussteller, start, end, tax):
+    from invoices.contracts import ServicePeriod
+
+    period = ServicePeriod.model_validate({"start": start, "end": end})
+    assert (
+        calculate(auftrag.model_copy(update={"service_period": period}), aussteller).tax_cents
+        == tax
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [("2020-06-30", "2020-07-02"), ("2020-12-31", "2021-01-01"), ("2000-01-01", "2000-01-31")],
+)
+def test_unresolved_tax_period(auftrag, aussteller, start, end):
+    from invoices.contracts import ServicePeriod
+
+    period = ServicePeriod.model_validate({"start": start, "end": end})
+    with pytest.raises(ValueError):
+        calculate(auftrag.model_copy(update={"service_period": period}), aussteller)

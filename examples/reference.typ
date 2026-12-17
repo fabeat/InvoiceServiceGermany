@@ -20,8 +20,8 @@ Leistungszeitraum 01.11.2026 bis 30.11.2026
 #v(5mm)
 #table(columns: (1fr, auto, auto, auto), align: (left, right, right, right),
   stroke: none, inset: 8pt, fill: (_, y) => if y == 0 { rgb("#e3efef") },
-  [Leistung], [Stunden], [Einzelpreis], [Netto],
-  [Softwareentwicklung], [32], [100,00 €], [3.200,00 €],
+  [Leistung], [Menge], [Einzelpreis], [Netto],
+  [Softwareentwicklung], [32 Std.], [100,00 €], [3.200,00 €],
 )
 #line(length: 100%, stroke: 0.5pt + ink)
 #align(right)[Netto 3.200,00 € \

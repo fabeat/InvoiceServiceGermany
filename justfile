@@ -17,10 +17,13 @@ export:
 # Validate the synthetic hybrid invoice with the local veraPDF CLI.
 proof:
     uv run --locked python tools/proof.py reference.pdf
+    uv run --locked python tools/demo.py
 
-# Includes a migration check against the disposable test database.
-check:
+semgrep:
+    semgrep scan --config p/python --metrics=off --disable-version-check --strict --error src tools
+
+check: semgrep
     uv run --locked ruff check .
     uv run --locked ruff format --check .
     uv run --locked pyright
-    uv run --locked pytest --cov=invoices --cov-fail-under=90
+    uv run --locked pytest --cov=src/invoices --cov-fail-under=90

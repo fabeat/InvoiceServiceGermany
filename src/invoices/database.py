@@ -1,10 +1,9 @@
-"""Database lifecycle and provisioning of scoped operator keys."""
-
 import os
 import secrets
 from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection
+from typing import get_args
 from uuid import UUID
 
 from alembic import command
@@ -16,7 +15,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from invoices.contracts import Scope
 from invoices.persistence import Base
 
-SCOPES: tuple[Scope, ...] = ("issuer:read", "issuer:write", "invoice:preview")
+SCOPES: tuple[Scope, ...] = get_args(Scope.__value__)
 
 
 class ApiKey(Base):
@@ -67,9 +66,14 @@ def engine_for(url: str) -> Engine:
     )
 
 
-def migrate(engine: Engine, *, check: bool = False) -> None:
+def migration_config() -> Config:
     config = Config()
     config.set_main_option("script_location", str(Path(__file__).with_name("migrations")))
+    return config
+
+
+def migrate(engine: Engine, *, check: bool = False) -> None:
+    config = migration_config()
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         if check:

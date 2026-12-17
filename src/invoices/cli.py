@@ -1,8 +1,7 @@
-"""Local operator commands. Provisioning secrets are shown only on creation."""
-
 import argparse
 import json
 from pathlib import Path
+from typing import Never
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -22,8 +21,13 @@ from invoices.database import (
 from invoices.persistence import create_issuer, get_issuer
 
 
+class SafeParser(argparse.ArgumentParser):
+    def error(self, message: str) -> Never:
+        self.exit(2, f"{self.prog}: Ungültige Eingabe. Hilfe mit --help aufrufen.\n")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="invoices")
+    parser = SafeParser(prog="invoices")
     subs = parser.add_subparsers(dest="action", required=True)
     subs.add_parser("migrate")
     subs.add_parser("check-db")

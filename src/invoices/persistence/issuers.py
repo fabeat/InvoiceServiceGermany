@@ -1,5 +1,3 @@
-"""Transaction-scoped access to versioned issuer profiles."""
-
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -12,11 +10,10 @@ from invoices.persistence.models import MAX_LOGO_BYTES, IssuerRecord, IssuerVers
 
 
 class Conflict(Exception):
-    """The issuer changed after the caller read its version."""
+    pass
 
 
 def create_issuer(session: Session, profile: Issuer) -> IssuerSnapshot:
-    """Create the first version in the caller's transaction."""
     issuer_id = uuid4()
     session.add(IssuerRecord(id=issuer_id, current_version=1))
     # The version has a foreign key to the issuer even without an ORM relationship.
@@ -31,7 +28,6 @@ def create_issuer(session: Session, profile: Issuer) -> IssuerSnapshot:
 
 
 def get_issuer(session: Session, issuer_id: UUID, version: int | None = None) -> IssuerSnapshot:
-    """Load a specific version or the current version for the given issuer."""
     statement = select(IssuerVersionRecord).where(IssuerVersionRecord.issuer_id == issuer_id)
     if version is None:
         statement = statement.join(
@@ -61,7 +57,6 @@ def update_issuer(
     profile: Issuer,
     logo: bytes | None,
 ) -> IssuerSnapshot:
-    """Append a version if the current version matches the caller's expectation."""
     if logo is not None and len(logo) > MAX_LOGO_BYTES:
         raise ValueError("Logo exceeds the size limit")
     if expected_version < 1:

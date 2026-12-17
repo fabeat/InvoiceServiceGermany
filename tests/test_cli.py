@@ -53,3 +53,11 @@ def test_operator_lifecycle(
             run(*args)
         assert exc.value.code == 2
         assert key not in capsys.readouterr().err
+
+
+def test_argument_errors_hide_secrets(monkeypatch, capsys):
+    secret = "isg_SENSITIVE"
+    monkeypatch.setattr(sys, "argv", ["invoices", "create-key", secret, "--scope", "issuer:read"])
+    with pytest.raises(SystemExit):
+        main()
+    assert secret not in capsys.readouterr().err

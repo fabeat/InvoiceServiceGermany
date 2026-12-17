@@ -1,0 +1,232 @@
+from datetime import date
+from hashlib import sha256
+from time import time
+from uuid import UUID
+
+from sqlalchemy import Engine, select, update
+from sqlalchemy.orm import Session, aliased
+
+from invoices.contracts import (
+    InvoicePage,
+    InvoiceView,
+    IssuanceSnapshot,
+    OriginalReference,
+    Preview,
+)
+from invoices.documents import TEMPLATE_HASH
+from invoices.persistence import Counter, Event, Invoice
+from invoices.persistence.models import IssuerRecord
+
+RULES = f"classic-1:{TEMPLATE_HASH} / Factur-X 1.09.2 EN16931"
+
+
+class MissingInvoice(Exception):
+    pass
+
+
+class BillingConflict(Exception):
+    pass
+
+
+def find(session: Session, issuer_id: UUID, invoice_id: UUID) -> Invoice:
+    row = session.scalar(
+        select(Invoice).where(Invoice.issuer_id == issuer_id, Invoice.id == invoice_id)
+    )
+    if row is None:
+        raise MissingInvoice
+    return row
+
+
+def snapshot(row: Invoice) -> IssuanceSnapshot:
+    frozen = IssuanceSnapshot.model_validate_json(row.snapshot)
+    if row.logo is None:
+        return frozen
+    return frozen.model_copy(update={"issuer": frozen.issuer.model_copy(update={"logo": row.logo})})
+
+
+def record(session: Session, row: Invoice, action: str, actor: str) -> None:
+    previous = session.scalar(
+        select(Event.checksum)
+        .where(Event.invoice_sequence == row.sequence)
+        .order_by(Event.id.desc())
+        .limit(1)
+    )
+    at = int(time())
+    data = (
+        f"{previous}|{row.id}|{row.issuer_id}|{action}|{actor}|{at}|{row.digest}|"
+        f"{row.request_hash}|{row.rules}|{row.original_id}|{row.replaces_id}"
+    )
+    digest = sha256(data.encode() + row.snapshot + (row.logo or b"")).hexdigest()
+    session.add(
+        Event(invoice_sequence=row.sequence, actor=actor, at=at, action=action, checksum=digest)
+    )
+
+
+def _summary(row: Invoice, cancellation_id: UUID | None) -> InvoiceView:
+    totals = IssuanceSnapshot.model_validate_json(row.snapshot).totals
+    sign = -1 if row.original_id else 1
+    return InvoiceView(
+        id=row.id,
+        number=row.number,
+        status=row.status,
+        issue_date=row.issue_date,
+        reference=row.reference,
+        original_id=row.original_id,
+        cancellation_id=cancellation_id,
+        replaces_invoice_id=row.replaces_id,
+        net_cents=sign * totals.net_cents,
+        tax_cents=sign * totals.tax_cents,
+        gross_cents=sign * totals.gross_cents,
+        sha256=row.digest,
+        error=row.error,
+        rules=row.rules,
+    )
+
+
+def summaries(
+    engine: Engine,
+    issuer_id: UUID,
+    *,
+    invoice_id: UUID | None = None,
+    limit: int = 50,
+    cursor: int | None = None,
+    number: str | None = None,
+    status: str | None = None,
+    reference: str | None = None,
+    start: date | None = None,
+    end: date | None = None,
+) -> InvoicePage:
+    credit = aliased(Invoice)
+    query = (
+        select(Invoice, credit.id)
+        .outerjoin(
+            credit,
+            (credit.issuer_id == Invoice.issuer_id)
+            & (credit.original_id == Invoice.id)
+            & (credit.status == "issued"),
+        )
+        .where(Invoice.issuer_id == issuer_id)
+    )
+    for column, value in (
+        (Invoice.id, invoice_id),
+        (Invoice.number, number),
+        (Invoice.status, status),
+        (Invoice.reference, reference),
+    ):
+        if value is not None:
+            query = query.where(column == value)
+    if cursor is not None:
+        query = query.where(Invoice.sequence < cursor)
+    if start:
+        query = query.where(Invoice.issue_date >= start)
+    if end:
+        query = query.where(Invoice.issue_date <= end)
+    with Session(engine) as session:
+        rows = session.execute(query.order_by(Invoice.sequence.desc()).limit(limit + 1)).all()
+        return InvoicePage(
+            items=[_summary(row, credit_id) for row, credit_id in rows[:limit]],
+            next_cursor=rows[limit - 1][0].sequence if len(rows) > limit else None,
+        )
+
+
+def detail(engine: Engine, issuer_id: UUID, invoice_id: UUID) -> InvoiceView:
+    page = summaries(engine, issuer_id, invoice_id=invoice_id)
+    if not page.items:
+        raise MissingInvoice
+    return page.items[0]
+
+
+def existing(session: Session, issuer_id: UUID, key: str, request_hash: str) -> Invoice | None:
+    row = session.scalar(
+        select(Invoice).where(Invoice.issuer_id == issuer_id, Invoice.operation_key == key)
+    )
+    if row and row.request_hash != request_hash:
+        raise BillingConflict("Idempotency key already used")
+    return row
+
+
+def _check_links(
+    session: Session, issuer_id: UUID, original_id: UUID | None, replaces_id: UUID | None
+) -> None:
+    target = original_id or replaces_id
+    if not target:
+        return
+    original = find(session, issuer_id, target)
+    if original.original_id or original.status != "issued":
+        raise BillingConflict("Expected an issued invoice")
+    cancellation = session.scalar(
+        select(Invoice.status).where(
+            Invoice.issuer_id == issuer_id,
+            Invoice.original_id == target,
+            Invoice.status != "failed",
+        )
+    )
+    if original_id and cancellation:
+        raise BillingConflict("Cancellation already reserved")
+    if replaces_id:
+        replacement = session.scalar(
+            select(Invoice.id).where(
+                Invoice.issuer_id == issuer_id,
+                Invoice.replaces_id == target,
+                Invoice.status != "failed",
+            )
+        )
+        if cancellation != "issued" or replacement:
+            raise BillingConflict("Replacement requires an unreplaced cancelled invoice")
+
+
+def reserve(
+    engine: Engine,
+    prepared: Preview,
+    key: str,
+    request_hash: str,
+    actor: str,
+    *,
+    original_id: UUID | None = None,
+    original: OriginalReference | None = None,
+    replaces_id: UUID | None = None,
+) -> UUID:
+    issuer_id = prepared.issuer.issuer_id
+    with Session(engine) as session, session.begin():
+        # A first write serializes SQLite before any read and locks only this issuer in InnoDB.
+        session.execute(
+            update(IssuerRecord)
+            .where(IssuerRecord.id == issuer_id)
+            .values(current_version=IssuerRecord.current_version)
+        )
+        previous = existing(session, issuer_id, key, request_hash)
+        if previous:
+            return previous.id
+        if (
+            not original
+            and session.get_one(IssuerRecord, issuer_id).current_version != prepared.issuer.version
+        ):
+            raise BillingConflict("Issuer version changed")
+        _check_links(session, issuer_id, original_id, replaces_id)
+        year = prepared.issue_date.year
+        counter = session.get(Counter, (issuer_id, year))
+        if counter is None:
+            counter = Counter(issuer_id=issuer_id, year=year, value=0)
+            session.add(counter)
+        counter.value += 1
+        number = f"RE-{year}-{counter.value:06d}"
+        data = IssuanceSnapshot(**dict(prepared), number=number, original=original)
+        row = Invoice(
+            issuer_id=issuer_id,
+            number=number,
+            issue_date=prepared.issue_date,
+            original_id=original_id,
+            replaces_id=replaces_id,
+            reference=prepared.request.external_reference,
+            operation_key=key,
+            request_hash=request_hash,
+            status="reserved",
+            rules=RULES,
+            link_active=1,
+            snapshot=data.model_dump_json().encode(),
+            logo=prepared.issuer.logo,
+        )
+        session.add(row)
+        session.flush()
+        record(session, row, "reserved", actor)
+        return row.id

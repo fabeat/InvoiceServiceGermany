@@ -4,6 +4,7 @@ set -euo pipefail
 target=${1:?Pass an absolute installation directory}
 [[ "$target" =~ ^/[a-zA-Z0-9_./-]+$ && ! -e "$target" ]]
 scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
 sed "s|INSTALL_DIR|$target|g" "$(dirname "$0")/verapdf-install.xml" > "$scratch/auto.xml"
 cd "$scratch"
 curl --fail --location --silent --show-error --retry 2 \
