@@ -18,3 +18,5 @@ dist/
 *.pem
 *.key
 .DS_Store
+/reference.pdf
+/entwurf.pdf

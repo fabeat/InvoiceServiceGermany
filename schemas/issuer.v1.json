@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "Label": {
+      "maxLength": 160,
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]+$",
+      "type": "string"
+    },
+    "TaxCategory": {
+      "enum": [
+        "standard",
+        "small_business"
+      ],
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "city": {
+      "$ref": "#/$defs/Label"
+    },
+    "country": {
+      "const": "DE",
+      "title": "Country",
+      "type": "string"
+    },
+    "iban": {
+      "anyOf": [
+        {
+          "pattern": "^DE[0-9]{20}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Iban"
+    },
+    "name": {
+      "$ref": "#/$defs/Label"
+    },
+    "payment_terms_days": {
+      "default": 14,
+      "maximum": 365,
+      "minimum": 0,
+      "title": "Payment Terms Days",
+      "type": "integer"
+    },
+    "postal_code": {
+      "pattern": "^[0-9]{5}$",
+      "title": "Postal Code",
+      "type": "string"
+    },
+    "street": {
+      "$ref": "#/$defs/Label"
+    },
+    "tax_category": {
+      "$ref": "#/$defs/TaxCategory"
+    },
+    "tax_number": {
+      "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
+      "title": "Tax Number",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "street",
+    "postal_code",
+    "city",
+    "country",
+    "tax_number",
+    "tax_category"
+  ],
+  "title": "Issuer",
+  "type": "object"
+}

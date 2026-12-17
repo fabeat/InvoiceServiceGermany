@@ -1,0 +1,57 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked pyright
+      - run: uv run --locked pytest --cov=invoices --cov-fail-under=90
+      - run: uv run --locked python tools/export.py && git diff --exit-code -- schemas
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate the synthetic hybrid invoice
+        run: |
+          bash tools/install-verapdf.sh "$RUNNER_TEMP/vera"
+          PATH="$RUNNER_TEMP/vera:$PATH" uv run --locked python tools/proof.py reference.pdf
+
+  databases:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: mariadb:11.8
+            dialect: mariadb
+          - image: mysql:8.4
+            dialect: mysql
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env:
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_DATABASE: invoices_test
+          MYSQL_USER: invoice
+          MYSQL_PASSWORD: local-test-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="if command -v mariadb >/dev/null; then mariadb -h127.0.0.1 -uinvoice -plocal-test-only invoices_test -e 'SELECT 1'; else mysql -h127.0.0.1 -uinvoice -plocal-test-only invoices_test -e 'SELECT 1'; fi"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: Run integration tests
+        env:
+          TEST_DATABASE_URL: ${{ matrix.dialect }}+pymysql://invoice:local-test-only@127.0.0.1:${{ job.services.db.ports[3306] }}/invoices_test
+        run: uv run --locked pytest

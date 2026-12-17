@@ -1,8 +1,8 @@
 # Arbeiten an Invoice Service Germany
 
 Eigenständiges MIT-Projekt. Die Ziele stehen in [docs/umsetzung.md](docs/umsetzung.md).
-Ausführbare Entwicklungsbefehle entstehen mit P0. Bis dahin sind die Beispiele
-und Schnittstellen Planungsentwürfe.
+Entwicklungsbefehle stehen in docs/entwicklung.md. Über die implementierten Beispiele
+und Schnittstellen informiert die README.md.
 
 ## Zusammenarbeit
 

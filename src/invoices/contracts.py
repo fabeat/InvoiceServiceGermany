@@ -1,0 +1,127 @@
+"""Versioned input types and immutable values shared by adapters."""
+
+import re
+from datetime import date
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+type Label = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=160,
+        pattern=r"^[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+$",
+    ),
+]
+type TaxCategory = Literal["standard", "small_business"]
+type Scope = Literal["issuer:read", "issuer:write", "invoice:preview"]
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True, strict=True)
+
+
+class Address(Record):
+    name: Label
+    street: Label
+    postal_code: str = Field(pattern=r"^[0-9]{5}$")
+    city: Label
+    country: Literal["DE"]
+
+
+class Customer(Address):
+    capacity: Literal["business", "private"]
+
+
+class Issuer(Address):
+    tax_number: str = Field(pattern=r"^[0-9][0-9/ ]{8,16}[0-9]$")
+    tax_category: TaxCategory
+    payment_terms_days: int = Field(default=14, ge=0, le=365)
+    iban: str | None = Field(default=None, pattern=r"^DE[0-9]{20}$")
+
+    @model_validator(mode="after")
+    def check_payment_data(self) -> Self:
+        if not 10 <= sum(c.isdigit() for c in self.tax_number) <= 13:
+            raise ValueError("Invalid tax number length")
+        if self.iban and int(self.iban[4:] + "1314" + self.iban[2:4]) % 97 != 1:
+            raise ValueError("Invalid IBAN checksum")
+        return self
+
+
+class IssuerSnapshot(Record):
+    issuer_id: UUID
+    version: int = Field(ge=1)
+    profile: Issuer
+    logo: bytes | None = Field(default=None, repr=False, exclude=True)
+
+
+class ServicePeriod(Record):
+    start: date
+    end: date
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def parse_date(cls, value: object) -> date:
+        if isinstance(value, date):
+            return value
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            raise ValueError("Expected YYYY-MM-DD")
+        return date.fromisoformat(value)
+
+    @model_validator(mode="after")
+    def check_period(self) -> Self:
+        if self.start > self.end:
+            raise ValueError("Reversed service period")
+        return self
+
+
+class InvoiceLine(Record):
+    description: Label
+    quantity: str = Field(
+        pattern=r"^(?:[1-9][0-9]{0,5}(?:\.[0-9]{1,4})?|0\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
+        max_length=11,
+    )
+    unit: Literal["HUR", "C62"]
+    unit_net_cents: int = Field(ge=1, le=999999999)
+    tax_category: TaxCategory
+
+
+class Template(Record):
+    id: Literal["classic"] = "classic"
+
+
+class InvoiceRequest(Record):
+    schema_version: Literal["1"]
+    external_reference: Label | None = None
+    customer: Customer
+    currency: Literal["EUR"]
+    service_period: ServicePeriod
+    lines: list[InvoiceLine] = Field(min_length=1, max_length=100)
+    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    template: Template = Template()
+
+
+class CalculatedInvoice(Record):
+    line_net_cents: tuple[int, ...]
+    net_cents: int
+    tax_cents: int
+    gross_cents: int
+    tax_rate_percent: Literal[0, 19]
+
+
+class Preview(Record):
+    issuer: IssuerSnapshot
+    request: InvoiceRequest
+    totals: CalculatedInvoice
+    issue_date: date
+    due_date: date

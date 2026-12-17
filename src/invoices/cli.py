@@ -1,0 +1,61 @@
+"""Local operator commands. Provisioning secrets are shown only on creation."""
+
+import argparse
+import json
+from pathlib import Path
+from uuid import UUID
+
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from invoices.contracts import Issuer
+from invoices.database import (
+    SCOPES,
+    ApiKey,
+    database_url,
+    engine_for,
+    issue_key,
+    key_digest,
+    migrate,
+)
+from invoices.persistence import create_issuer, get_issuer
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="invoices")
+    subs = parser.add_subparsers(dest="action", required=True)
+    subs.add_parser("migrate")
+    subs.add_parser("check-db")
+    subs.add_parser("create-issuer").add_argument("profile", type=Path)
+    key = subs.add_parser("create-key")
+    key.add_argument("issuer_id", type=UUID)
+    key.add_argument("--scope", choices=SCOPES, action="append", required=True)
+    subs.add_parser("revoke-key").add_argument("digest")
+    args = parser.parse_args()
+    engine = engine_for(database_url())
+    try:
+        if args.action in {"migrate", "check-db"}:
+            migrate(engine, check=args.action == "check-db")
+            return
+        with Session(engine) as session, session.begin():
+            if args.action == "create-issuer":
+                profile = Issuer.model_validate_json(args.profile.read_bytes())
+                issuer = create_issuer(session, profile)
+                result = {"issuer_id": str(issuer.issuer_id)}
+            elif args.action == "create-key":
+                get_issuer(session, args.issuer_id)
+                token = issue_key(session, args.issuer_id, tuple(args.scope))
+
+                result = {"key": token, "digest": key_digest(token)}
+            else:
+                record = session.scalar(select(ApiKey).where(ApiKey.digest == args.digest))
+                if record is None:
+                    parser.error("Unknown key digest")
+                session.delete(record)
+                result = {"revoked": record.digest}
+        print(json.dumps(result))
+    except OSError, ValidationError, LookupError:
+        parser.error("Invalid issuer profile, file or identifier")
+    finally:
+        engine.dispose()

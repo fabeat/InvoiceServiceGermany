@@ -1,0 +1,797 @@
+{
+  "components": {
+    "schemas": {
+      "Customer": {
+        "additionalProperties": false,
+        "properties": {
+          "capacity": {
+            "enum": [
+              "business",
+              "private"
+            ],
+            "title": "Capacity",
+            "type": "string"
+          },
+          "city": {
+            "$ref": "#/components/schemas/Label"
+          },
+          "country": {
+            "const": "DE",
+            "title": "Country",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Label"
+          },
+          "postal_code": {
+            "pattern": "^[0-9]{5}$",
+            "title": "Postal Code",
+            "type": "string"
+          },
+          "street": {
+            "$ref": "#/components/schemas/Label"
+          }
+        },
+        "required": [
+          "name",
+          "street",
+          "postal_code",
+          "city",
+          "country",
+          "capacity"
+        ],
+        "title": "Customer",
+        "type": "object"
+      },
+      "Error": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "field",
+          "request_id"
+        ],
+        "title": "Error",
+        "type": "object"
+      },
+      "InvoiceLine": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/Label"
+          },
+          "quantity": {
+            "maxLength": 11,
+            "pattern": "^(?:[1-9][0-9]{0,5}(?:\\.[0-9]{1,4})?|0\\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "tax_category": {
+            "$ref": "#/components/schemas/TaxCategory"
+          },
+          "unit": {
+            "enum": [
+              "HUR",
+              "C62"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_net_cents": {
+            "maximum": 999999999.0,
+            "minimum": 1.0,
+            "title": "Unit Net Cents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "description",
+          "quantity",
+          "unit",
+          "unit_net_cents",
+          "tax_category"
+        ],
+        "title": "InvoiceLine",
+        "type": "object"
+      },
+      "InvoiceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "const": "EUR",
+            "title": "Currency",
+            "type": "string"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/Customer"
+          },
+          "external_reference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Label"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLine"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "maximum": 365.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
+          },
+          "schema_version": {
+            "const": "1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "service_period": {
+            "$ref": "#/components/schemas/ServicePeriod"
+          },
+          "template": {
+            "$ref": "#/components/schemas/Template",
+            "default": {
+              "id": "classic"
+            }
+          }
+        },
+        "required": [
+          "schema_version",
+          "customer",
+          "currency",
+          "service_period",
+          "lines"
+        ],
+        "title": "InvoiceRequest",
+        "type": "object"
+      },
+      "Issuer": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "$ref": "#/components/schemas/Label"
+          },
+          "country": {
+            "const": "DE",
+            "title": "Country",
+            "type": "string"
+          },
+          "iban": {
+            "anyOf": [
+              {
+                "pattern": "^DE[0-9]{20}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iban"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Label"
+          },
+          "payment_terms_days": {
+            "default": 14,
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Payment Terms Days",
+            "type": "integer"
+          },
+          "postal_code": {
+            "pattern": "^[0-9]{5}$",
+            "title": "Postal Code",
+            "type": "string"
+          },
+          "street": {
+            "$ref": "#/components/schemas/Label"
+          },
+          "tax_category": {
+            "$ref": "#/components/schemas/TaxCategory"
+          },
+          "tax_number": {
+            "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
+            "title": "Tax Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "street",
+          "postal_code",
+          "city",
+          "country",
+          "tax_number",
+          "tax_category"
+        ],
+        "title": "Issuer",
+        "type": "object"
+      },
+      "IssuerPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Label"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "iban": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iban"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Label"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payment_terms_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Terms Days"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code"
+          },
+          "street": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Label"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Number"
+          }
+        },
+        "title": "IssuerPatch",
+        "type": "object"
+      },
+      "IssuerView": {
+        "additionalProperties": false,
+        "properties": {
+          "has_logo": {
+            "title": "Has Logo",
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Issuer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "profile",
+          "has_logo"
+        ],
+        "title": "IssuerView",
+        "type": "object"
+      },
+      "Label": {
+        "maxLength": 160,
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]+$",
+        "type": "string"
+      },
+      "ServicePeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "ServicePeriod",
+        "type": "object"
+      },
+      "TaxCategory": {
+        "enum": [
+          "standard",
+          "small_business"
+        ],
+        "type": "string"
+      },
+      "Template": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "const": "classic",
+            "default": "classic",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "title": "Template",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "in": "header",
+        "name": "X-API-Key",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "title": "Invoice Service Germany",
+    "version": "0.1.0-dev"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/invoices/preview": {
+      "post": {
+        "operationId": "preview_v1_invoices_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Preview-Fingerprint",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Preview-Fingerprint"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Preview-Fingerprint": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Preview"
+      }
+    },
+    "/v1/issuer": {
+      "get": {
+        "operationId": "issuer_v1_issuer_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuerView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Issuer"
+      },
+      "patch": {
+        "operationId": "patch_v1_issuer_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Issuer-Version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "X-Issuer-Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssuerPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuerView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Patch"
+      }
+    },
+    "/v1/issuer/logo": {
+      "put": {
+        "operationId": "upload_v1_issuer_logo_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Issuer-Version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "X-Issuer-Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/png": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "title": "Logo",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuerView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Upload"
+      }
+    }
+  }
+}

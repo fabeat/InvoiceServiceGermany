@@ -1,0 +1,103 @@
+// All invoice values are decoded as data and passed to text(), never evaluated.
+#let data = json(bytes(sys.inputs.at("payload")))
+#let ink = rgb("#19364a")
+#let accent = rgb("#17685e")
+#let muted = rgb("#526675")
+#let pale = rgb("#e9f1f0")
+
+#set document(title: "Rechnungsvorschau", author: "Rechnungsdienst")
+#set text(font: "Libertinus Serif", lang: "de", size: 10.5pt, fill: ink)
+#set page(
+  paper: "a4",
+  margin: (top: 27mm, bottom: 23mm, x: 23mm),
+  header: [
+    #align(right)[#text(font: "Libertinus Sans", size: 10pt, weight: "bold", fill: accent)[ENTWURF]]
+    #v(2mm)
+    #line(length: 100%, stroke: 0.6pt + accent)
+  ],
+  footer: context [
+    #line(length: 100%, stroke: 0.4pt + muted)
+    #v(2mm)
+    #align(right)[#text(size: 9pt, fill: muted)[Seite #counter(page).display("1")]]
+  ],
+)
+#set par(leading: 0.65em)
+
+#grid(
+  columns: (1fr, auto),
+  align: horizon,
+  [
+    #text(size: 21pt, weight: "bold", fill: ink, data.issuer.name)
+    #v(1mm)
+    #text(fill: muted, data.issuer.street)
+    #linebreak()
+    #text(fill: muted, data.issuer.city + ", Deutschland")
+  ],
+  if data.logo != none {
+    image(bytes(data.logo), format: "png", width: 30mm, height: 18mm, fit: "contain")
+  } else { [] },
+)
+#v(8mm)
+#text(size: 9pt, fill: muted)[Empfänger]
+#v(1mm)
+#text(weight: "bold", data.customer.name)
+#linebreak()
+#text(data.customer.street)
+#linebreak()
+#text(data.customer.city + ", Deutschland")
+#v(8mm)
+#text(size: 19pt, weight: "bold", fill: ink)[Rechnungsvorschau]
+#v(2mm)
+#text(fill: muted)[Rechnungsnummer · wird bei Ausstellung vergeben]
+#linebreak()
+#text[Ausstellungsdatum · #text(data.issue_date)]
+#linebreak()
+#text[Leistungszeitraum · #text(data.period_start) bis #text(data.period_end)]
+#if data.reference != none [
+  #linebreak()
+  #text[Referenz · #text(data.reference)]
+]
+#v(5mm)
+
+#let wide-values = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)
+#let value-size = if wide-values { 8pt } else { 10.5pt }
+#let cells = data.lines.map(item => (
+  [#text(item.description)],
+  [#text(size: value-size, item.quantity)],
+  [#text(size: value-size, item.unit_price)],
+  [#text(size: value-size, item.net)],
+)).flatten()
+#table(
+  columns: if wide-values { (1fr, 29mm, 33mm, 37mm) } else { (1fr, 22mm, 30mm, 30mm) },
+  align: (left, right, right, right),
+  inset: (x: 4pt, y: 7pt),
+  stroke: (x, y) => (bottom: 0.4pt + rgb("#c9d6d7")),
+  fill: (x, y) => if y == 0 { pale } else { none },
+  table.header(
+    [#text(weight: "bold")[Leistung]],
+    [#text(weight: "bold")[Menge]],
+    [#text(weight: "bold")[Einzelpreis]],
+    [#text(weight: "bold")[Netto]],
+  ),
+  ..cells,
+)
+#v(4mm)
+#align(right)[
+  #text[Zwischensumme netto · #text(data.net)]
+  #linebreak()
+  #text[Umsatzsteuer #text(str(data.tax_rate)) % · #text(data.tax)]
+  #linebreak()
+  #text(size: 15pt, weight: "bold", fill: accent)[Gesamtbetrag · #text(data.gross)]
+]
+#if data.small_business [
+  #v(3mm)
+  #text[Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.]
+]
+#v(5mm)
+#text[Zahlbar bis #text(data.due_date).]
+#if data.issuer.iban != none [
+  #linebreak()
+  #text[IBAN · #text(data.issuer.iban)]
+]
+#linebreak()
+#text(fill: muted)[Steuernummer · #text(data.issuer.tax_number)]

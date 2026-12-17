@@ -1,0 +1,27 @@
+"""Generate stable, versioned client contracts without opening a service database."""
+
+import json
+from pathlib import Path
+
+from invoices.api import create_app
+from invoices.contracts import InvoiceRequest, Issuer
+from invoices.database import engine_for
+
+
+def main() -> None:
+    root = Path(__file__).resolve().parents[1] / "schemas"
+    root.mkdir(exist_ok=True)
+    contracts = {
+        "invoice.v1": InvoiceRequest.model_json_schema(),
+        "issuer.v1": Issuer.model_json_schema(),
+        "openapi.v1": create_app(engine_for("sqlite://")).openapi(),
+    }
+    for name, payload in contracts.items():
+        (root / f"{name}.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+
+
+if __name__ == "__main__":
+    main()

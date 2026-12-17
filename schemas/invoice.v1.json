@@ -1,0 +1,201 @@
+{
+  "$defs": {
+    "Customer": {
+      "additionalProperties": false,
+      "properties": {
+        "capacity": {
+          "enum": [
+            "business",
+            "private"
+          ],
+          "title": "Capacity",
+          "type": "string"
+        },
+        "city": {
+          "$ref": "#/$defs/Label"
+        },
+        "country": {
+          "const": "DE",
+          "title": "Country",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/Label"
+        },
+        "postal_code": {
+          "pattern": "^[0-9]{5}$",
+          "title": "Postal Code",
+          "type": "string"
+        },
+        "street": {
+          "$ref": "#/$defs/Label"
+        }
+      },
+      "required": [
+        "name",
+        "street",
+        "postal_code",
+        "city",
+        "country",
+        "capacity"
+      ],
+      "title": "Customer",
+      "type": "object"
+    },
+    "InvoiceLine": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "$ref": "#/$defs/Label"
+        },
+        "quantity": {
+          "maxLength": 11,
+          "pattern": "^(?:[1-9][0-9]{0,5}(?:\\.[0-9]{1,4})?|0\\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
+          "title": "Quantity",
+          "type": "string"
+        },
+        "tax_category": {
+          "$ref": "#/$defs/TaxCategory"
+        },
+        "unit": {
+          "enum": [
+            "HUR",
+            "C62"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "unit_net_cents": {
+          "maximum": 999999999,
+          "minimum": 1,
+          "title": "Unit Net Cents",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "description",
+        "quantity",
+        "unit",
+        "unit_net_cents",
+        "tax_category"
+      ],
+      "title": "InvoiceLine",
+      "type": "object"
+    },
+    "Label": {
+      "maxLength": 160,
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]+$",
+      "type": "string"
+    },
+    "ServicePeriod": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "date",
+          "title": "End",
+          "type": "string"
+        },
+        "start": {
+          "format": "date",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "ServicePeriod",
+      "type": "object"
+    },
+    "TaxCategory": {
+      "enum": [
+        "standard",
+        "small_business"
+      ],
+      "type": "string"
+    },
+    "Template": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "classic",
+          "default": "classic",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "title": "Template",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "currency": {
+      "const": "EUR",
+      "title": "Currency",
+      "type": "string"
+    },
+    "customer": {
+      "$ref": "#/$defs/Customer"
+    },
+    "external_reference": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Label"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "lines": {
+      "items": {
+        "$ref": "#/$defs/InvoiceLine"
+      },
+      "maxItems": 100,
+      "minItems": 1,
+      "title": "Lines",
+      "type": "array"
+    },
+    "payment_terms_days": {
+      "anyOf": [
+        {
+          "maximum": 365,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Payment Terms Days"
+    },
+    "schema_version": {
+      "const": "1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "service_period": {
+      "$ref": "#/$defs/ServicePeriod"
+    },
+    "template": {
+      "$ref": "#/$defs/Template",
+      "default": {
+        "id": "classic"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "customer",
+    "currency",
+    "service_period",
+    "lines"
+  ],
+  "title": "InvoiceRequest",
+  "type": "object"
+}
