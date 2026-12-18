@@ -1,4 +1,5 @@
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+const mailboxPattern = /^[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}(?![\s\S])/;
 
 export function showMessage(element, message) {
   if (!element) return;
@@ -17,8 +18,12 @@ export function bindCodepointLimits(form) {
     field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"), message.id]
       .filter(Boolean).join(" "));
     const check = () => {
-      const problem = [...field.value].length > limit
-        ? `Bitte geben Sie höchstens ${limit} Zeichen ein.` : "";
+      let problem = "";
+      if ([...field.value].length > limit) {
+        problem = `Bitte geben Sie höchstens ${limit} Zeichen ein.`;
+      } else if (field.hasAttribute("data-mailbox") && field.value && !mailboxPattern.test(field.value)) {
+        problem = "Bitte geben Sie eine einzelne gültige E-Mail-Adresse ohne Leerzeichen ein.";
+      }
       field.setCustomValidity(problem);
       if (problem) field.setAttribute("aria-invalid", "true");
       else field.removeAttribute("aria-invalid");

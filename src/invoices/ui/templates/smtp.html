@@ -52,7 +52,7 @@
         </div>
         <div class="field">
           <label for="smtp-sender">Absenderadresse</label>
-          <input id="smtp-sender" name="sender" type="email" value="{{ settings.server.sender if settings.server else '' }}" data-max-codepoints="254" required>
+          <input id="smtp-sender" name="sender" type="text" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" value="{{ settings.server.sender if settings.server else '' }}" data-max-codepoints="254" data-mailbox required>
         </div>
         <div class="field">
           <label for="smtp-sender-name">Absendername</label>

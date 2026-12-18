@@ -116,6 +116,10 @@ Unmittelbar vor der Übertragung des Nachrichteninhalts prüft der Dienst,
 ob der laufende Versuch den Auftrag noch bearbeiten darf, und verlängert
 die Arbeitssperre um fünf Minuten. Ist sie beim Verbindungsaufbau abgelaufen,
 schließt er die Verbindung ohne Versand des Nachrichteninhalts.
+Scheitert die Freigabe innerhalb der gültigen Frist an einer vorübergehenden
+Datenbankstörung, kann der Dienst den noch nicht übertragenen Inhalt erneut
+einplanen (`delivery_unavailable`). Der nächste Versuch setzt voraus, dass
+der Dienst den Status `retry` speichern konnte.
 
 | Status | Bedeutung und nächster Schritt |
 | --- | --- |

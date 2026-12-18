@@ -54,6 +54,7 @@ DELIVERY_STATES = {
 }
 DELIVERY_ERRORS = {
     "acceptance_unclear": "Die Annahme durch den SMTP-Server ist unklar.",
+    "delivery_unavailable": "Die Versandfreigabe ist vorübergehend nicht verfügbar.",
     "smtp_temporary": "Vorübergehender SMTP-Fehler.",
     "smtp_permanent": "Dauerhafter SMTP-Fehler.",
     "original_unavailable": "Das geprüfte Original ist nicht verfügbar.",

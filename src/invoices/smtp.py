@@ -16,9 +16,13 @@ from uuid import UUID
 
 from invoices.mail_contracts import SMTPServer
 
-type DeliveryResult = Literal["sent", "temporary", "permanent", "unknown"]
+type DeliveryResult = Literal["sent", "temporary", "permanent", "unknown", "check_unavailable"]
 
 _TIMEOUT = 15
+
+
+class BeforeBodyUnavailable(Exception):
+    """The caller could not check permission before the message was sent."""
 
 
 class _UnsafeAddress(ValueError):
@@ -141,7 +145,10 @@ def send(
     *,
     before_body: Callable[[], bool],
 ) -> DeliveryResult:
-    """Return unknown if acceptance may have occurred without a definitive response."""
+    """Return unknown if acceptance may have occurred without a definitive response.
+
+    Report an unavailable permission check only before sending the message.
+    """
     client: _PinnedSMTP | None = None
     sending = False
     try:
@@ -175,6 +182,8 @@ def send(
             payload += b"\r\n"
         try:
             allowed = before_body()
+        except BeforeBodyUnavailable:
+            return "check_unavailable"
         except Exception:
             # A failed authorization check must never release the message.
             return "unknown"

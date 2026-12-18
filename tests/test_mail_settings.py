@@ -134,6 +134,11 @@ def test_no_implicit_global_fallback(engine, accounts, monkeypatch):
         {"server": SERVER | {"sender_name": "X\r\nBcc: other"}},
         {"server": SERVER | {"host": "127.0.0.1"}},
         {"server": SERVER | {"port": 25}},
+        {"server": SERVER | {"sender_name": " "}},
+        {"server": SERVER | {"sender_name": "A" + " " * 120}},
+        {"server": SERVER | {"host": " " * 253 + str(SERVER["host"])}},
+        {"server": SERVER | {"username": " " * 254 + str(SERVER["username"])}},
+        {"server": SERVER | {"sender": str(SERVER["sender"]) + " " * 254}},
         {"server": SERVER | {"sender": "first@example.org,second@example.org"}},
     ],
 )
@@ -151,6 +156,7 @@ def test_invalid_config_rejected(change):
         "<a@example.org>",
         "test..x@example.org",
         "a@b",
+        "a@example.org" + " " * 254,
     ],
 )
 def test_single_recipient(address, examples):

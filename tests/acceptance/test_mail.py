@@ -3,6 +3,8 @@
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from email import policy
+from email.parser import BytesParser
 from hashlib import sha256
 from pathlib import Path
 from time import time
@@ -14,6 +16,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from invoices import jobs, mail_worker
@@ -22,6 +25,7 @@ from invoices.archive import ArchiveError, LocalArchive
 from invoices.contracts import Issuer
 from invoices.database import SCOPES, issue_key
 from invoices.persistence import create_issuer
+from invoices.smtp import send as smtp_send
 
 
 @dataclass
@@ -634,3 +638,108 @@ def test_versandfreigabe_nach_langsamem_verbindungsaufbau(
     assert [event["status"] for event in entry["history"]] == ["queued", "sending", expected]
     assert entry["status"] == expected
     assert bodies == ([_pdf(api, "first", invoice_id)] if expected == "sent" else [])
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "error", "first_bodies"),
+    [
+        ("database", "retry", "delivery_unavailable", 0),
+        ("expired", "unknown", "acceptance_unclear", 0),
+        ("lost", "unknown", "acceptance_unclear", 0),
+        ("integrity", "unknown", "acceptance_unclear", 0),
+        ("unexpected", "unknown", "acceptance_unclear", 0),
+        ("after_body", "unknown", "acceptance_unclear", 1),
+        ("after_body_database", "unknown", "acceptance_unclear", 1),
+    ],
+)
+def test_datenbankfehler_bei_letzter_versandfreigabe(
+    mail_api: MailAPI,
+    mail_invoice: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    status: str,
+    error: str,
+    first_bodies: int,
+) -> None:
+    api = mail_api
+    change = {"mode": "company", "version": 1, "server": _server("alpha"), "password": "test"}
+    assert _configure(api, "manage", change).status_code == 200
+    issued = _issue(api, "first", "freigabe", mail_invoice | {"email_to": "ziel@example.org"})
+    assert issued.status_code == 200, issued.text
+    invoice_id = issued.json()["id"]
+    original = _pdf(api, "first", invoice_id)
+    archive = LocalArchive(api.root)
+    now = [int(time()) + 2]
+    monkeypatch.setattr(mail_worker, "time", lambda: now[0])
+    renew = mail_worker.delivery.renew
+    checks = 0
+
+    def failing_renew(db: Engine, issuer_id: UUID, delivery_id: UUID, token: UUID, at: int) -> bool:
+        nonlocal checks
+        checks += 1
+        if checks == 1:
+            if failure in ("database", "expired"):
+                if failure == "expired":
+                    now[0] += 300
+                raise OperationalError("UPDATE", {}, Exception("Synthetic outage"))
+            if failure == "lost":
+                return False
+            if failure == "integrity":
+                raise IntegrityError("UPDATE", {}, Exception("Synthetic constraint"))
+            if failure == "unexpected":
+                raise RuntimeError("Synthetic failure")
+        return renew(db, issuer_id, delivery_id, token, at)
+
+    clients: list[Mock] = []
+
+    def connect(*_: object) -> Mock:
+        client = Mock()
+        client.esmtp_features = {"auth": "PLAIN"}
+        client.connect.return_value = (220, b"")
+        client.mail.return_value = (250, b"")
+        client.rcpt.return_value = (250, b"")
+        client.docmd.return_value = (354, b"")
+        client.getreply.return_value = (250, b"")
+        if failure == "after_body":
+            client.getreply.side_effect = TimeoutError
+        if failure == "after_body_database":
+            client.getreply.side_effect = OperationalError(
+                "SELECT", {}, Exception("Synthetic outage")
+            )
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(mail_worker.delivery, "renew", failing_renew)
+    monkeypatch.setattr(mail_worker.smtp, "send", smtp_send)
+    monkeypatch.setattr(mail_worker.smtp, "_resolve", lambda *_: [])
+    monkeypatch.setattr(mail_worker.smtp, "_PinnedSMTP", connect)
+    mail_worker.recover(api.engine, archive)
+    [first] = _history(api, "send", invoice_id)
+    assert (first["status"], first["error"], first["attempts"]) == (status, error, 1)
+    assert len(clients) == 1
+    assert clients[0].send.call_count == first_bodies
+    clients[0].close.assert_called_once()
+    mail_worker.recover(api.engine, archive)
+    assert len(clients) == 1
+
+    if status == "retry":
+        now[0] = first["next_attempt_at"]
+        mail_worker.recover(api.engine, archive)
+        [final] = _history(api, "send", invoice_id)
+        assert (final["status"], final["error"], final["attempts"]) == ("sent", None, 2)
+        assert [event["status"] for event in final["history"]] == [
+            "queued",
+            "sending",
+            "retry",
+            "sending",
+            "sent",
+        ]
+    now[0] += 100000
+    mail_worker.recover(api.engine, archive)
+    bodies = [call.args[0] for client in clients for call in client.send.call_args_list]
+    assert len(bodies) == (1 if status == "retry" else first_bodies)
+    for body in bodies:
+        message = BytesParser(policy=policy.default).parsebytes(body[:-3])
+        [attachment] = message.iter_attachments()
+        assert attachment.get_payload(decode=True) == original
+    assert _pdf(api, "first", invoice_id) == original

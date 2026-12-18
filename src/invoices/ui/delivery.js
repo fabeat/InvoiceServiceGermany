@@ -20,7 +20,7 @@ form.addEventListener("submit", async event => {
   if (pending || uncertain) return;
   checkLengths();
   if (!form.reportValidity()) return;
-  const recipient = form.elements.recipient.value.trim();
+  const recipient = form.elements.recipient.value;
   const key = crypto.randomUUID();
   pending = true;
   submit.disabled = true;

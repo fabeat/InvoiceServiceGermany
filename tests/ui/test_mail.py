@@ -284,12 +284,18 @@ def test_versandfelder_erhalten_ueberlange_eingaben_zur_korrektur(mail_ui, examp
         assert "maxlength=" not in tag[0]
     assert re.search(r'id="smtp-removal"[^>]*\bhidden', page.text)
     assert re.search(r'id="smtp-confirm-removal"[^>]*\bdisabled', page.text)
+    sender = re.search(r'<input\b[^>]*\bid="smtp-sender"[^>]*>', page.text)
+    assert sender is not None
+    assert 'type="text"' in sender[0] and 'inputmode="email"' in sender[0]
+    assert "data-mailbox" in sender[0]
 
     invoice_id = mail_ui.issue(json.loads((examples / "invoice.json").read_text()))
     detail = client.get(f"/ui/invoices/{invoice_id}", headers=mail_ui.proxy("sender"))
     recipient = re.search(r'<input\b[^>]*\bid="delivery-recipient"[^>]*>', detail.text)
     assert recipient is not None
     assert 'data-max-codepoints="254"' in recipient[0]
+    assert 'type="text"' in recipient[0] and 'inputmode="email"' in recipient[0]
+    assert "data-mailbox" in recipient[0]
     assert "maxlength=" not in recipient[0]
 
 
@@ -302,6 +308,8 @@ def test_api_weist_ueberlange_versanddaten_ohne_aenderung_ab(mail_ui, examples):
         ("host", long_host),
         ("username", "a" * 255),
         ("sender", long_address),
+        ("sender", " rechnung@example.org "),
+        ("sender", " " * 255 + "rechnung@example.org"),
         ("sender_name", "😀" * 121),
     ):
         response = client.post(
@@ -341,14 +349,19 @@ def test_api_weist_ueberlange_versanddaten_ohne_aenderung_ab(mail_ui, examples):
     page = client.get("/ui/smtp", headers=mail_ui.proxy("smtp"))
     assert 'data-mode="company"' in page.text
     invoice_id = mail_ui.issue(json.loads((examples / "invoice.json").read_text()))
-    response = client.post(
-        f"/ui/invoices/{invoice_id}/deliveries",
-        json={"recipient": long_address},
-        headers={**mail_ui.headers("sender"), "X-Confirm": "send", "Idempotency-Key": str(uuid4())},
-    )
-    assert response.status_code == 422
-    assert response.json()["code"] == "invalid_input"
-    assert response.json()["field"] == "body.recipient"
+    for recipient in (long_address, " empfang@example.org ", " " * 255 + "empfang@example.org"):
+        response = client.post(
+            f"/ui/invoices/{invoice_id}/deliveries",
+            json={"recipient": recipient},
+            headers={
+                **mail_ui.headers("sender"),
+                "X-Confirm": "send",
+                "Idempotency-Key": str(uuid4()),
+            },
+        )
+        assert response.status_code == 422
+        assert response.json()["code"] == "invalid_input"
+        assert response.json()["field"] == "body.recipient"
     mail_ui.transport.assert_not_called()
 
 

@@ -49,7 +49,7 @@ form.addEventListener("submit", async event => {
       host: form.elements.host.value.trim(), port,
       security: port === 465 ? "tls" : "starttls",
       username: form.elements.username.value,
-      sender: form.elements.sender.value.trim(),
+      sender: form.elements.sender.value,
       sender_name: form.elements.sender_name.value.trim()
     };
     if (password.value) change.password = password.value;

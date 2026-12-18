@@ -141,6 +141,7 @@ async function checkSmtp(page) {
   page.on("request", countPosts);
   await checkOversizedInput(page, "#smtp-host", `x${longDomain}`);
   await checkOversizedInput(page, "#smtp-sender", `a@${longDomain}`);
+  await checkOversizedInput(page, "#smtp-sender", `sender@example.org${" ".repeat(255)}`);
   await checkOversizedInput(page, "#smtp-password", "p".repeat(1025));
   await checkOversizedInput(page, "#smtp-username", "u".repeat(255));
   await checkOversizedInput(page, "#smtp-sender-name", "😀".repeat(121));
@@ -417,6 +418,7 @@ async function checkFlow(page, origin, observations) {
   await page.waitForLoadState("load");
   await page.locator('[data-open-dialog="delivery-dialog"]').click();
   await checkOversizedInput(page, "#delivery-recipient", `a@${longDomain}`);
+  await checkOversizedInput(page, "#delivery-recipient", `recipient@example.org${" ".repeat(255)}`);
   await page.locator("#delivery-recipient").fill("recipient@example.invalid");
   const sending = page.waitForResponse(r => r.url().endsWith("/deliveries"));
   await page.locator('#delivery-form button[type="submit"]').click();

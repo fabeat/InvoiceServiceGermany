@@ -10,6 +10,7 @@ type DeliveryStatus = Literal["queued", "sending", "retry", "sent", "unknown", "
 
 
 class SMTPServer(Record):
+    model_config = ConfigDict(str_strip_whitespace=False)
     host: str = Field(
         max_length=253, pattern=r"^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$"
     )
@@ -26,6 +27,8 @@ class SMTPServer(Record):
 
     @model_validator(mode="after")
     def check_transport(self) -> Self:
+        if not self.sender_name.strip():
+            raise ValueError("Missing sender name")
         if (self.port == 465) != (self.security == "tls"):
             raise ValueError("Port and TLS mode do not match")
         return self

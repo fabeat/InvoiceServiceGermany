@@ -2,7 +2,7 @@ from time import time
 from uuid import UUID
 
 from sqlalchemy import Engine, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from invoices import ledger, smtp
@@ -54,7 +54,13 @@ def _attempt(
             return "unknown", "acceptance_unclear"
 
     def before_body() -> bool:
-        if not delivery.renew(db, issuer_id, delivery_id, token, int(time())):
+        try:
+            renewed = delivery.renew(db, issuer_id, delivery_id, token, int(time()))
+        except OperationalError as error:
+            if int(time()) >= lease_deadline:
+                return False
+            raise smtp.BeforeBodyUnavailable from error
+        if not renewed:
             return False
         return int(time()) < lease_deadline
 
@@ -72,6 +78,8 @@ def _attempt(
     except Exception:
         # An unexpected transport error may occur after the server accepted the message.
         return "unknown", "acceptance_unclear"
+    if outcome == "check_unavailable":
+        return "temporary", "delivery_unavailable"
     return outcome, {
         "sent": None,
         "temporary": "smtp_temporary",
