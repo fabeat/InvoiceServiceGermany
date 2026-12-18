@@ -167,7 +167,10 @@ Fehlerhinweise pro Position müssen in beiden Eingabearten funktionieren.
 Host und Port werden vor der Prüfung des Ursprungs eindeutig behandelt.
 Nicht zuverlässig darstellbarer bidirektionaler Text scheitert vor der
 Nummernvergabe. Die [Prüfläufe](entwicklung.md) umfassen auch den Browser.
-Weitere UI-Vorschläge stehen im [Frontend-Plan](frontend.md).
+Die API für externe Dienste und Agents bleibt der Hauptzugang. Als nächste
+UI-Erweiterung folgen Ausstellerprofil und Logo. Danach stehen Formular und
+Vorschau auf dem Desktop nebeneinander. Mobil bleibt die Vorschau ein eigener
+Schritt. Der [Frontend-Plan](frontend.md) beschreibt Abnahme und offene Rechtefragen.
 
 ## P4 · Betrieb und Freigabe
 

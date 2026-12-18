@@ -1,6 +1,9 @@
 # Invoice Service Germany
 
 Ein eigenständiger Python-Dienst mit FastAPI für Rechnungsprozesse in Deutschland.
+Externe Dienste und Agents nutzen die [versionierte API](docs/vertraege.md).
+Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
+eigenständige Rechnungsstellung im Alltag.
 
 **Stand P3.1 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften

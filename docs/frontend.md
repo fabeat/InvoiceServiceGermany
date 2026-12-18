@@ -1,5 +1,20 @@
 # Frontend ohne Build-Schritt
 
+## Produktentscheidung vom 18.12.2026
+
+Der typische Nutzer des Dienstes ist eine externe Anwendung oder ein Agent.
+Sie integrieren die [versionierte API](vertraege.md) über
+[OpenAPI](../schemas/openapi.v1.json) und [JSON Schema](../schemas/invoice.v1.json).
+Alle Rechnungsprozesse bleiben mit abgeschalteter UI nutzbar. Neue fachliche
+Funktionen erhalten zuerst einen maschinenlesbaren Vertrag, Beispiele und
+Akzeptanztests. Die Browseroberfläche und die API teilen sich die Fachlogik.
+
+Die optionale Oberfläche hat zwei Aufgaben. Entwickler können Integrationen
+nachvollziehen, Aufträge als JSON prüfen und Fehler eingrenzen. Selbstständige
+können nach der Ersteinrichtung ohne weitere Fachanwendung Rechnungen erstellen,
+abrufen und stornieren. Für beides gilt die gleiche schlanke Bedienung.
+Die Anmeldung bleibt extern. Die Ersteinrichtung per CLI bleibt vorerst bestehen.
+
 ## Stand P3.1
 
 FastAPI liefert unter `/ui/` die Jinja-Vorlagen, eine CSS-Datei und ein
@@ -14,12 +29,37 @@ bei ausgeschalteter Oberfläche.
 | Neue Rechnung | Formular, JSON-Modus, Vorlagenwahl, flüchtige PDF-Vorschau, Bestätigung |
 | Detail | Verarbeitungsstatus, PDF und XML, Vollstorno mit Begründung und Verweis auf den Gegenbeleg |
 
-## Vorschlag für die nächsten Schritte
+## Nächste Umsetzungsschritte
 
-Die folgenden Punkte sind Planungsannahmen. Reihenfolge, Anordnung der Vorschau
-und Berechtigung zur Profilpflege sind noch offen.
+### 1. Ausstellerprofil und Logo bearbeiten
 
-### 1. Rechnungen im Alltag erfassen
+Die erste Erweiterung ist eine Einstellungsseite für den eigenen Aussteller.
+Sie zeigt Anschrift, Steuerdaten, Zahlungsziel, Bankverbindung und Logostatus.
+Ein berechtigter Nutzer kann die Daten ändern sowie ein PNG hinzufügen oder
+ersetzen. Keine allgemeine Kunden- oder Mandantenverwaltung.
+
+1. Die vorhandenen Anwendungsfälle für `PATCH /v1/issuer` und
+   `PUT /v1/issuer/logo` aus `src/invoices/api.py` für die gemeinsame Nutzung
+   herauslösen. Die bestehenden API-Verträge und Versionsprüfungen beibehalten.
+2. In `src/invoices/ui/access.py` die Profilberechtigung regeln. **Offen**
+   ist, wer Bank- und Steuerdaten ändern darf. Empfohlen ist eine explizite
+   Zusatzberechtigung, die standardmäßig ausgeschaltet ist. Bestehende
+   `editor`-Zugänge behalten damit ihren bisherigen Umfang.
+3. In `src/invoices/ui/__init__.py` die Seite und geschützte Schreibwege
+   ergänzen. Die UI nimmt bisher nur JSON bei Schreibzugriffen an. Einen
+   PNG-Upload ausschließlich auf der Logoroute zulassen. Origin, CSRF,
+   Ausstellerbindung, Größenlimit und Bildprüfung dort ebenfalls erzwingen.
+4. Eine neue Jinja-Vorlage unter `src/invoices/ui/templates/` mit CSS und
+   JavaScript ergänzen. Profil und Logo jeweils mit der gelesenen Version
+   speichern. Nach Erfolg die neue Version übernehmen. Bei Konflikten
+   Änderungen zur Prüfung anzeigen und keine fremden Werte überschreiben.
+
+Abnahme in `tests/acceptance/test_ui.py`, `tests/ui/test_access.py` und
+`tools/browser.mjs` mit zwei Ausstellern, fehlenden Berechtigungen, paralleler
+Profiländerung und ungültigem Logo. Ein Profilwechsel macht eine offene
+Vorschaufreigabe ungültig. Ausgestellte Originale bleiben bytegleich.
+
+### 2. Formular und Vorschau nebeneinander
 
 Das Formular bleibt der Einstieg. JSON ist über einen Umschalter erreichbar.
 Beide Wege nutzen den gleichen Auftrag. Die Eingabe einer neuen Position
@@ -38,24 +78,20 @@ langen Positionen, Wechsel zwischen Formular und JSON sowie einer Änderung
 zwischen Vorschau und Bestätigung. Auch ohne PDF-Anzeige im Browser muss das
 Öffnen der Vorschau möglich bleiben.
 
-### 2. Ausstellerprofil und Logo
+### 3. Technische Diagnose für Integrationen
 
-Eine optionale Einstellungsseite bearbeitet den eigenen Aussteller mit Anschrift,
-Steuerdaten, Zahlungsziel, Bankverbindung und Logo. Vorab klären, ob dafür eine
-eigene Berechtigung nötig ist. Die bisherige Rolle `editor` berechtigt zur
-Rechnungsausstellung. Sie erhält durch diesen Plan keine neuen Schreibrechte.
+Die Detailansicht soll eine kopierbare Beleg-ID, externe Referenz und den
+Verarbeitungsstatus zeigen. Fehler erhalten einen stabilen Code, einen
+verständlichen Feldhinweis und eine Vorgangs-ID. Beispielaufträge aus der
+Dokumentation sollen im JSON-Modus direkt prüfbar sein. Eine Vorschau darf
+weder eine Nummer reservieren noch einen Auftrag auslösen. Keine Rohprotokolle,
+Authentifizierungsheader oder internen Fehlermeldungen ausgeben.
 
-Die UI-Routen in `src/invoices/ui/__init__.py` sollen dieselben Anwendungsfälle
-wie die API nutzen. Gemeinsame Änderungen dafür gegebenenfalls aus
-`src/invoices/api.py` auslagern. Versionskonflikte sichtbar machen und
-keine fremde Änderung überschreiben. Ein Profilwechsel verändert keinen
-ausgestellten Beleg. Eine offene Rechnung muss erneut geprüft werden.
+**Abnahme** mit demselben synthetischen Auftrag über API und UI. Empfänger,
+Positionen, Nettobetrag, Steuer, Gesamtbetrag und Layout müssen übereinstimmen.
+Bei ausgeschalteter Oberfläche laufen die API-Tests unverändert weiter.
 
-Abnahme in `tests/acceptance/test_ui.py` und `tools/browser.mjs` mit zwei
-Ausstellern, fehlenden Berechtigungen, paralleler Profiländerung, ungültigem
-Logo und unverändertem Original nach einem Logowechsel.
-
-### 3. Wiederkehrende Arbeit vereinfachen
+### Spätere Optionen
 
 Als spätere Option kann eine bestehende Rechnung eine neue Eingabe vorbelegen.
 Empfänger und Positionen übernehmen. Belegnummer, Auftrags-ID, Belegverweise,
