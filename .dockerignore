@@ -1,0 +1,21 @@
+# Only source files and runtime resources enter the build context.
+**
+!pyproject.toml
+!uv.lock
+!src/invoices/**/*.py
+!src/invoices/documents/*.typ
+!src/invoices/documents/fonts/*.ttf
+!src/invoices/documents/fonts/OFL.txt
+!src/invoices/migrations/script.py.mako
+!src/invoices/ui/*.js
+!src/invoices/ui/*.css
+!src/invoices/ui/templates/*.html
+!tools/install-verapdf.sh
+!tools/verapdf-install.xml
+!examples/Caddyfile
+!examples/Caddyfile.compose
+!examples/issuer.json
+!examples/invoice.json
+**/__pycache__
+**/*.py[cod]
+**/.*

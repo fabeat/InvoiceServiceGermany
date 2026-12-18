@@ -1,0 +1,21 @@
+services:
+  api:
+    build: .
+    env_file:
+      - path: ${INVOICE_ENV_FILE:-./examples/runtime.env}
+        format: raw
+    environment:
+      UI_ENABLED: "false"
+      ARCHIVE_ROOT: /data/archive
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    volumes:
+      - invoices:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  invoices:

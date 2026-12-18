@@ -2,7 +2,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-scratch=$(mktemp -d)
+project_root=$PWD
+scratch=$(mktemp -d /tmp/invoice-wheel.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
 
 uv build --wheel --out-dir "$scratch/wheels"
@@ -63,4 +64,7 @@ uv pip install --python "$scratch/venv/bin/python" --no-deps "${wheels[0]}"
     "$scratch/venv/bin/python" -I -c 'from invoices.api import create_app; assert callable(create_app)'
     "$scratch/venv/bin/invoices" --help
     "$scratch/venv/bin/invoices" issue --help
+    cp "$project_root/tools/check_native.py" "$scratch/check_native.py"
+    cp "$project_root/examples/issuer.json" "$scratch/issuer.json"
+    "$scratch/venv/bin/python" -I "$scratch/check_native.py" "$scratch/issuer.json"
 )

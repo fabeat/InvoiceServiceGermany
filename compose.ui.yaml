@@ -1,0 +1,41 @@
+services:
+  api:
+    ports: !reset []
+    environment:
+      UI_ENABLED: "true"
+      UI_ORIGIN: "https://${UI_HOST:?}:${UI_PORT:-443}"
+      UI_PROVIDER: ${UI_PROVIDER:?}
+      UI_PROXY_SECRET: ${UI_PROXY_SECRET:?}
+      UI_ACCESS: ${UI_ACCESS:?}
+
+  proxy:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM caddy:2-alpine
+        COPY examples/Caddyfile.compose /etc/caddy/Caddyfile
+        COPY examples/Caddyfile /etc/caddy/ui.caddy
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [default, auth]
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+      - "127.0.0.1:${UI_PORT:-443}:443"
+    environment:
+      UI_HOST: ${UI_HOST:?}
+      TINYAUTH_UPSTREAM: ${TINYAUTH_UPSTREAM:-tinyauth:3000}
+      INVOICE_UPSTREAM: api:8080
+      UI_PROXY_SECRET: ${UI_PROXY_SECRET:?}
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+networks:
+  auth:
+    external: true
+    name: ${AUTH_NETWORK:?}
+
+volumes:
+  caddy-data:
+  caddy-config:

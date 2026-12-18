@@ -1,0 +1,15 @@
+import /etc/caddy/ui.caddy
+
+:8080 {
+	@api path /v1/*
+	handle @api {
+		reverse_proxy {$INVOICE_UPSTREAM} {
+			header_up -Remote-Sub
+			header_up -X-UI-Proxy-Secret
+			header_up -Cookie
+		}
+	}
+	handle {
+		respond 404
+	}
+}

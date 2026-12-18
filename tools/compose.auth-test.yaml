@@ -1,0 +1,67 @@
+services:
+  tinyauth:
+    image: ghcr.io/tinyauthapp/tinyauth:v5
+    environment:
+      TINYAUTH_APPURL: https://login.isg.localhost
+      TINYAUTH_ANALYTICS_ENABLED: "false"
+      TINYAUTH_DATABASE_DRIVER: memory
+      TINYAUTH_LABELPROVIDER: none
+      TINYAUTH_LOG_STREAMS_HTTP_ENABLED: "false"
+      TINYAUTH_APPS_INVOICES_CONFIG_DOMAIN: invoices.isg.localhost
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_CLIENTID: synthetic-client
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_CLIENTSECRET: synthetic-secret
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_AUTHURL: https://id.invalid/authorize
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_TOKENURL: https://id.invalid/token
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_USERINFOURL: https://id.invalid/userinfo
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_REDIRECTURL: https://login.isg.localhost/api/oauth/callback/synthetic
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_SCOPES: openid,profile,email
+    networks: [auth]
+
+  authstub:
+    image: caddy:2-alpine
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        cat > /tmp/Caddyfile <<'EOF'
+        {
+          admin off
+          auto_https off
+        }
+
+        :3000 {
+          @forged header Remote-Sub *
+          @proxy_secret header X-UI-Proxy-Secret *
+          @api_key header X-API-Key *
+          @accepted {
+            path /api/auth/caddy
+            header X-Test-Login accepted
+          }
+          @foreign {
+            path /api/auth/caddy
+            header X-Test-Login foreign
+          }
+
+          route {
+            respond @forged 403
+            respond @proxy_secret 403
+            respond @api_key 403
+            handle @accepted {
+              header Remote-Sub synthetic-editor
+              respond 200
+            }
+            handle @foreign {
+              header Remote-Sub synthetic-foreign
+              respond 200
+            }
+            respond 403
+          }
+        }
+        EOF
+        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+    networks: [auth]
+
+networks:
+  auth:
+    external: false
+    internal: true
+    name: ${AUTH_NETWORK:?}

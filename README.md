@@ -7,7 +7,7 @@ und der [offizielle LLM-Skill](.agents/skills/invoice-service-germany/SKILL.md)
 zur Verfügung. Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
 eigenständige Rechnungsstellung im Alltag.
 
-**Stand P4.5 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P4.6 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale wahlweise lokal oder in S3. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und vier Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
@@ -17,6 +17,13 @@ SMTP-Zugang oder einer optionalen globalen Verbindung frei.
 Der Prüfungsexport folgt im weiteren Verlauf von P4. Eigene Vorlagen folgen erst nach P4.
 Umfang und Abnahme beschreibt der [P4-Plan](docs/p4.md).
 Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
+
+## Installation
+
+[Docker Compose oder native Python-Installation](docs/installation.md) beschreibt
+Start, Datenverzeichnis, Datenbankwechsel vor der Einrichtung und die optionale
+[Oberfläche hinter Tinyauth](docs/installation.md#oberfläche-hinter-tinyauth).
+Die API startet standardmäßig ohne Oberfläche.
 
 ## Lokal ausprobieren
 
@@ -39,7 +46,7 @@ den Schlüssel einmalig und liefert den Hash zum späteren Widerruf.
 ```bash
 uv run invoices create-key "$ISSUER_ID" --scope invoice:preview --scope issuer:read \
   --scope invoice:issue --scope invoice:read --scope invoice:cancel
-uv run uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080
+uv run uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log --no-proxy-headers
 ```
 
 Im zweiten Terminal den API-Schlüssel über die Umgebungsvariable

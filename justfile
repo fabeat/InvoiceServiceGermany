@@ -59,3 +59,6 @@ wheel-check:
     bash tools/ci-wheel.sh
 
 check: semgrep js-check lint types coverage contract-check
+
+compose-check:
+    python3.14 -I tools/check_compose.py

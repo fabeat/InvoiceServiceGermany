@@ -15,14 +15,35 @@ just install
 just check
 just wheel-check
 just proxy-check
+just compose-check
 ```
 
 Der [Workflow](../.github/workflows/check.yml) läuft bei Push, Pull Request
 oder manuellem Start mit lesendem Repository-Zugriff. Er trennt Lint, Typen,
 Semgrep, SQLite mit Abdeckungsbericht, MariaDB 11.8, MySQL 8.4,
-Vertragsabgleich, Installation des Wheels, Proxy sowie PDF- und Browserprüfung.
+Vertragsabgleich, Installation des Wheels, Compose, Proxy sowie PDF- und Browserprüfung.
 Die Datenbankjobs verwenden leere Testdatenbanken. Es gibt keinen
 Veröffentlichungsschritt.
+
+## Installationen prüfen
+
+`just wheel-check` installiert das gebaute Wheel in eine frische uv-Umgebung,
+startet Uvicorn außerhalb des Projektverzeichnisses auf Loopback und prüft
+Aussteller und Schlüssel nach dem Neustart mit SQLite. Die reguläre Testsuite
+prüft das Upgrade von Revision 0004 und einen erneuten Start mit allen drei
+Datenbanken. Dafür muss der Testprozess lokale Sockets öffnen können.
+
+`just compose-check` benötigt Python 3.14, Docker mit Compose ab 2.30 und
+Zugang zu den Build-Quellen und Containerregistries. Der Test erstellt ein
+eigenes Compose-Projekt mit zufälligen Loopback-Ports, stellt einen Beleg mit
+veraPDF aus und verwendet dessen Volume beim Wechsel auf den UI-Betrieb.
+Er prüft die Ablehnung gefälschter Header mit Tinyauth v5. Für die positive
+Anmeldung ersetzt er die Forward-Auth-Antwort durch einen lokalen Testdienst.
+Er vergleicht Vorschaufingerabdruck und Original-PDF über API und UI und prüft
+CSRF, Origin und den Zugriff eines zweiten Unternehmens. Er entfernt seine
+Container, Volumes und lokalen Projekt-Images beim Beenden. Den
+[Test-Override](../tools/compose.auth-test.yaml) ausschließlich bei dieser
+Prüfung einsetzen. Er akzeptiert synthetische Identitäten ohne Anmeldung.
 
 ## CLI und Skill prüfen
 

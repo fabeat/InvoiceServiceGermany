@@ -1,0 +1,137 @@
+# Installation von Invoice Service Germany
+
+Für die Entwicklungsfassung nur synthetische Daten verwenden. Beide Wege
+liefern dieselbe REST-API und optional die eingebaute UI ohne Frontend-Build.
+Die folgenden Befehle beginnen im Projektverzeichnis.
+
+## Docker Compose
+
+Docker mit [Compose ab 2.30](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables)
+verwenden. Der Build lädt Python-Pakete, Java und den per SHA-256 geprüften
+veraPDF-Installer. Die spätere Dokumentenprüfung läuft lokal. Der Prozess
+läuft mit UID 10001, migriert beim Start und lauscht am Host auf
+`127.0.0.1:8080`. Mit `API_PORT` kann der Host-Port geändert werden.
+
+```bash
+docker compose up -d --build --wait
+docker compose exec -T api invoices check-db
+docker compose exec -T api invoices create-issuer examples/issuer.json
+```
+
+Die zurückgegebene UUID für `ISSUER_ID` einsetzen. Für einen reinen
+Browserzugang entfällt die Schlüsselerstellung. Die CLI zeigt den Schlüssel
+einmalig an. Nur an einem privaten Terminal erzeugen, sicher verwahren und
+keine Ausgabe in Logs übernehmen.
+
+```bash
+docker compose exec -T api invoices create-key "$ISSUER_ID" \
+  --scope issuer:read --scope invoice:preview --scope invoice:issue --scope invoice:read
+```
+
+Für den [CLI-Zugriff](cli.md) den Schlüssel auf dem Client als `INVOICE_KEY`
+bereitstellen. Für den ersten Lesetest im Container kann Compose die bereits
+gesetzte Variable übernehmen.
+
+```bash
+docker compose exec -T -e INVOICE_KEY api invoices issuer
+docker compose restart api
+docker compose exec -T api invoices check-db
+```
+
+Das benannte Volume `invoices` hält SQLite unter `/data/invoices.db` und das
+lokale Archiv unter `/data/archive`. Projektname und Volume bei Updates
+beibehalten. `docker compose down` behält die Daten. Die Option `--volumes`
+löscht sie. Vor einem Update Schreibzugriffe und laufende Aufträge beenden,
+den Dienst stoppen, Datenbank und Archiv konsistent sichern und die
+[Upgrade-Hinweise](entwicklung.md) beachten. Nur eine Instanz migrieren lassen.
+Ein Volume allein ersetzt weder Backups noch den Schutz vor Veränderungen.
+
+## Nativ mit uv
+
+Python 3.14, uv, ein POSIX-Dateisystem, Java 21 und die Werkzeuge aus
+[Entwicklung](entwicklung.md) für den veraPDF-Installer bereitstellen.
+Die Laufzeit lässt sich ohne Entwicklungsabhängigkeiten installieren.
+
+```bash
+uv sync --locked --no-dev --no-editable
+bash tools/install-verapdf.sh "$PWD/.venv/vera"
+export PATH="$PWD/.venv/bin:$PWD/.venv/vera:$PATH"
+export DATABASE_URL="sqlite:///$PWD/data/invoices.db"
+export ARCHIVE_ROOT="$PWD/data/archive"
+export UI_ENABLED=false
+invoices migrate
+invoices check-db
+invoices create-issuer examples/issuer.json
+uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080 \
+  --no-access-log --no-proxy-headers
+```
+
+Den Installer einmalig in ein leeres Ziel ohne Leerzeichen ausführen.
+Die Umgebung für alle künftigen Prozesse einschließlich der Betreiber-CLI
+beibehalten. Bei einem Neustart Aussteller und Schlüssel weiterverwenden.
+Neue Schlüssel entstehen mit `invoices create-key` wie oben ohne das
+Compose-Präfix. Für den nativen UI-Betrieb gilt die
+[Proxy-Anleitung](oberflaeche.md).
+
+## Datenbank und optionale Dienste
+
+SQLite ist für den Einstieg voreingestellt. Für mehrere gleichzeitige Clients
+eine eigene leere Datenbank mit utf8mb4 und eigenem Benutzer in MariaDB 11.8
+oder MySQL 8.4 bereitstellen. Vor dem ersten Start die passende URL wählen,
+Sonderzeichen in Benutzer und Passwort URL-kodieren und die Verbindung
+absichern. Für Container muss der Host vom Container aus erreichbar sein.
+
+| Datenbank | Beispiel für DATABASE_URL |
+| --- | --- |
+| MariaDB | `mariadb+pymysql://USER:PASSWORD@db.internal:3306/invoices` |
+| MySQL | `mysql+pymysql://USER:PASSWORD@db.internal:3306/invoices` |
+
+Nativ die Variablen in der Prozessumgebung setzen. Compose verwendet die
+[Standarddatei](../examples/runtime.env). Für eigene Einstellungen
+`INVOICE_ENV_FILE` auf eine geschützte Datei außerhalb des Repositorys
+setzen, etwa `export INVOICE_ENV_FILE="$HOME/.config/invoices/runtime.env"`.
+Je Zeile `NAME=Wert` ohne Shell-Anführungszeichen. Die Datei wird roh gelesen.
+Dort ebenfalls bei Bedarf [S3](archiv.md) und den Schlüssel für
+[SMTP je Unternehmen](versand.md) bereitstellen. Wer Docker administriert,
+kann Container-Variablen lesen. Konfigurationsausgaben vertraulich halten.
+Eine geänderte URL kopiert keine Bestandsdaten. Die Pfade lokaler Archive
+und den SMTP-Schlüssel auch bei einem Datenbankwechsel erhalten.
+
+## Oberfläche hinter Tinyauth
+
+Zuerst ein Unternehmen anlegen. Ein bereits eingerichtetes
+[Tinyauth mit genau einem OIDC-Anbieter](oberflaeche.md#voraussetzungen)
+muss auf einem eigenen Login-Host erreichbar sein. Tinyauth und Caddy teilen
+ein separates vertrauenswürdiges Docker-Netz. Nur Caddy verbindet dieses Netz
+mit dem Dienst. Der Rechnungsdienst selbst veröffentlicht im UI-Betrieb
+[keinen Backend-Port](https://docs.docker.com/reference/compose-file/merge/).
+Caddy nimmt auf Loopback HTTPS für die UI und separat HTTP für `/v1/` an.
+Für externen Zugriff muss ein vertrauenswürdiger Zugang eingerichtet sein.
+Der HTTPS-Name muss auf den Zugang zeigen und Caddy muss ein gültiges Zertifikat
+erhalten können. Bei rein lokalem Betrieb kann ein Name unter `.localhost`
+mit Caddys eigener, im Browser gezielt zu vertrauender CA verwendet werden.
+
+Beispiel für ein bestehendes privates Netz mit Tinyauth unter dem DNS-Namen
+`tinyauth`. Die Beispielwerte durch tatsächliche Hosts, die Aussteller-UUID
+und den stabilen [OIDC-Identifikator](https://tinyauth.app/docs/reference/headers/)
+ersetzen. Das Proxygeheimnis aus einem geschützten Speicher laden. Für einen
+lokalen Test erzeugt der folgende Befehl ein neues Geheimnis.
+
+```bash
+export AUTH_NETWORK=login-intern
+export TINYAUTH_UPSTREAM=tinyauth:3000
+export UI_HOST=rechnungen.example.org
+export UI_PROVIDER=https://id.example.org
+export UI_PROXY_SECRET="$(openssl rand -hex 32)"
+export UI_ACCESS='[{"provider":"https://id.example.org","sub":"benutzer-123","issuer_id":"108894ce-8863-4296-b322-e2a4b0861cfb","role":"editor"}]'
+docker compose down
+docker compose -f compose.yaml -f compose.ui.yaml up -d --build --wait
+```
+
+Die UI liegt unter `https://rechnungen.example.org/ui/`. Der optionale
+`UI_PORT` ist standardmäßig 443 und Teil des geprüften Browser-Ursprungs.
+Bei Änderungen der Zuordnungen die Container mit denselben beiden Dateien
+neu erstellen. Für die Rückkehr zum API-Betrieb zuerst beide Dateien mit
+`down` verwenden und danach nur mit `compose.yaml` starten. Ein Benutzer
+erhält ausschließlich die in [UI_ACCESS](oberflaeche.md#konfiguration)
+explizit zugewiesenen Rechte. API-Schlüssel gehören nicht in den Browser.
