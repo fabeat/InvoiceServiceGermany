@@ -1,6 +1,8 @@
 import re
+import sys
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
@@ -66,6 +68,16 @@ CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
     "img-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
+
+
+@cache
+def _attachment_casefold() -> dict[str, str]:
+    # JavaScript lacks full Unicode case folding. Use the same Unicode version as the API.
+    return {
+        char: folded
+        for char in map(chr, range(sys.maxunicode + 1))
+        if (folded := char.casefold()) != char
+    }
 
 
 def money(cents: int) -> str:
@@ -300,7 +312,12 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             raise denied()
         today = berlin_today().isoformat()
         return page(
-            "new.html", user, today=today, defaults=_defaults(user, today), scope=user.scope
+            "new.html",
+            user,
+            today=today,
+            defaults=_defaults(user, today),
+            scope=user.scope,
+            casefold=_attachment_casefold(),
         )
 
     @router.get("/form-settings")

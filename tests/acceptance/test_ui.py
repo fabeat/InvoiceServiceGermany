@@ -296,6 +296,16 @@ def test_suche_und_statusfilter_bleiben_beim_aussteller(ui, invoice) -> None:
     assert viewer.status_code == 200 and "Neue Rechnung" not in viewer.text
 
 
+def test_dateinamen_verwenden_die_unicode_regeln_des_dienstes(ui) -> None:
+    client, _ = ui
+    response = client.get("/ui/new", headers=proxy())
+    table = re.search(r"data-casefold='([^']+)'", response.text)
+    assert table is not None
+    folds = json.loads(unescape(table[1]))
+    for name in ("Straße.JPG", "STRAẞE.jpg", "Σςσ.png", "İ.pdf", "𐐀.HEIC", "ſﬃ.png", "ı.jpg"):
+        assert "".join(folds.get(char, char) for char in name) == name.casefold()
+
+
 def test_vorlagen_sind_als_beschriftete_auswahl_verfuegbar(ui) -> None:
     client, _ = ui
     page = client.get("/ui/new", headers=proxy())

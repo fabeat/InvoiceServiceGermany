@@ -292,18 +292,15 @@ def test_heif_boxgrenzen_und_metadaten():
             list(photos._boxes(data, 0, len(data)))
 
     ftyp = box(b"ftyp", b"heic\x00\x00\x00\x00mif1")
-    codec = box(b"ipco", box(b"hvcC") + box(b"irot", b"\x01"))
-    meta = box(b"meta", bytes(4) + box(b"iprp", codec))
-    assert photos._heif_properties(ftyp + meta)
     for data in (
         b"",
         box(b"ftyp", b"heic"),
         box(b"ftyp", b"heic12345"),
-        ftyp + box(b"moov") + meta,
+        heic() + box(b"moov"),
         ftyp,
         ftyp + box(b"meta", b"123"),
         ftyp + box(b"meta", bytes(4)),
-        ftyp + meta + meta,
+        heic() + box(b"meta", bytes(4)),
     ):
         with pytest.raises(ValueError):
             photos._heif_properties(data)

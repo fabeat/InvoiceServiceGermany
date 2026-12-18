@@ -11,6 +11,7 @@ from uuid import UUID
 from xml.etree import ElementTree as ET
 
 import pillow_heif
+import png
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -323,3 +324,37 @@ def test_reject_invalid_images_and_collisions(
     )
     assert result.status_code == 422
     assert _counts(engine) == before
+
+
+def test_16_bit_png_transparency_in_preview_and_original(
+    api: tuple[TestClient, dict[str, str]], invoice: dict[str, Any]
+) -> None:
+    client, keys = api
+    source = BytesIO()
+    png.Writer(4, 1, bitdepth=16, transparent=32768).write(source, [[0, 16384, 32768, 65535]])
+    auth = {"X-API-Key": keys["first"]}
+    payload = invoice | {"attachments": [{"id": "scan", "filename": "Scan.png"}]}
+    data = {"invoice": json.dumps(payload)}
+    files = {"scan": ("Scan.png", source.getvalue(), "image/png")}
+    preview = client.post("/v1/invoices/preview", headers=auth, data=data, files=files)
+    assert preview.status_code == 200
+    approved = auth | {
+        "Idempotency-Key": "png16",
+        "X-Preview-Fingerprint": preview.headers["X-Preview-Fingerprint"],
+    }
+    result = client.post("/v1/invoices", headers=approved, data=data, files=files)
+    assert result.status_code == 200
+    path = "/v1/invoices/" + result.json()["id"]
+    original = client.get(path + "/pdf", headers=auth)
+    for response in (preview, original):
+        reader = PdfReader(BytesIO(response.content))
+        image = reader.pages[-1].images[0].image
+        assert image is not None
+        rgb = image.convert("RGB")
+        assert [rgb.getpixel((x, 0)) for x in range(4)] == [
+            (0, 0, 0),
+            (64, 64, 64),
+            (255, 255, 255),
+            (255, 255, 255),
+        ]
+    assert client.get(path + "/attachments/scan", headers=auth).content == source.getvalue()

@@ -70,13 +70,27 @@ uv pip install --python "$scratch/venv/bin/python" --no-deps "${wheels[0]}"
     "$scratch/venv/bin/python" -I -c 'from invoices.api import create_app; assert callable(create_app)'
     "$scratch/venv/bin/python" -I - "$project_root/examples/reference.xml" <<'PYTHON'
 import sys
+from io import BytesIO
 from pathlib import Path
+
+import png
+from PIL import Image
 
 from invoices.checksum import content_digest
 from invoices.document_check import check_document
+from invoices.documents.photos import prepare_image
 
 xml = Path(sys.argv[1]).read_bytes()
 check_document(xml, "xml", content_digest(xml))
+
+buf = BytesIO()
+key = (32768, 0, 0)
+png.Writer(2, 1, bitdepth=16, greyscale=False, transparent=key).write(buf, [[*key, 32769, 0, 0]])
+original, page = prepare_image(buf.getvalue(), "image/png", False)
+assert original == buf.getvalue()
+with Image.open(BytesIO(page)) as image:
+    assert image.getpixel((0, 0)) == (255, 255, 255)
+    assert image.getpixel((1, 0)) == (128, 0, 0)
 PYTHON
     "$scratch/venv/bin/invoices" --help
     "$scratch/venv/bin/invoices" issue --help

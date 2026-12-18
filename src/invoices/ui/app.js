@@ -119,6 +119,7 @@ if (invoiceForm) {
   const issueRecovery = document.getElementById("issue-recovery");
   const recovery = document.getElementById("recovery");
   const attachmentInput = document.getElementById("attachment-input");
+  const casefold = JSON.parse(attachmentInput.dataset.casefold);
   const attachmentDrop = document.getElementById("attachment-drop");
   const attachmentList = document.getElementById("attachment-list");
   const attachmentTemplate = document.getElementById("attachment-template");
@@ -161,6 +162,10 @@ if (invoiceForm) {
     return convertsImage(file) ? file.name.replace(/\.[^.]+$/, ".jpg") : file.name;
   }
 
+  function foldFilename(name) {
+    return Array.from(name, character => casefold[character] ?? character).join("");
+  }
+
   function updateAttachmentOrder() {
     Array.from(attachmentList.children).forEach((row, index) => {
       const name = attachments[index].file.name;
@@ -194,13 +199,15 @@ if (invoiceForm) {
     if (uncertainIssue || dialogBusy) return;
     const problems = [];
     for (const file of files) {
+      const output = outputName(file);
+      const foldedOutput = foldFilename(output);
+      const duplicate = attachments.find(item => foldFilename(outputName(item.file)) === foldedOutput);
       if (!/^[^\s./\\:"<>|?*][^/\\:"<>|?*]*\.(?:pdf|jpe?g|png|heic|heif)$/iu.test(file.name) || file.name !== file.name.trim() ||
           attachmentControls.test(file.name) ||
           Array.from(file.name).length > 120 || file.size === 0) {
         problems.push("Bitte wählen Sie nicht leere PDF- oder Bilddateien mit gültigem Dateinamen bis 120 Zeichen.");
-      } else if (attachments.some(item => item.file.name.toLocaleLowerCase("de-DE") === file.name.toLocaleLowerCase("de-DE") ||
-          outputName(item.file).toLocaleLowerCase("de-DE") === outputName(file).toLocaleLowerCase("de-DE"))) {
-        problems.push("Jeder Dateiname darf nur einmal ausgewählt oder ausgegeben werden.");
+      } else if (duplicate) {
+        problems.push(`Der Ausgabedateiname „${output}“ ist bereits durch „${duplicate.file.name}“ belegt. Bitte wählen Sie unterschiedliche Dateinamen.`);
       } else if (attachments.length >= 5 || attachments.reduce((sum, item) => sum + item.file.size, 0) + file.size > sizeLimit) {
         problems.push("Es sind höchstens 5 Dateien mit insgesamt 5 MiB möglich.");
       } else {

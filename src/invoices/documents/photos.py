@@ -176,18 +176,90 @@ def _heif_properties(data: bytes) -> bool:
     if len(metadata) != 1:
         raise ValueError("Invalid HEIF metadata")
     start, end = metadata[0]
-    if end - start < 4:
+    if end - start < 4 or data[start : start + 4] != bytes(4):
         raise ValueError("Invalid HEIF metadata")
-    properties = set()
-    for kind, a, b in _boxes(data, start + 4, end):
-        if kind == b"iprp":
-            for child, c, d in _boxes(data, a, b):
-                if child == b"ipco":
-                    properties.update(prop for prop, _, _ in _boxes(data, c, d))
+    children = list(_boxes(data, start + 4, end))
+    primary_boxes = [(a, b) for kind, a, b in children if kind == b"pitm"]
+    property_boxes = [(a, b) for kind, a, b in children if kind == b"iprp"]
+    if len(primary_boxes) != 1 or len(property_boxes) != 1:
+        raise ValueError("Invalid HEIF item metadata")
+    start, end = primary_boxes[0]
+    if end - start < 4 or data[start + 1 : start + 4] != bytes(3):
+        raise ValueError("Invalid HEIF primary item")
+    version = data[start]
+    if version not in (0, 1):
+        raise ValueError("Invalid HEIF primary item version")
+    id_size = 2 if version == 0 else 4
+    if end - start != 4 + id_size:
+        raise ValueError("Invalid HEIF primary item size")
+    primary = int.from_bytes(data[start + 4 : end], "big")
+    if not primary:
+        raise ValueError("Invalid HEIF primary item ID")
+
+    start, end = property_boxes[0]
+    children = list(_boxes(data, start, end))
+    containers = [(a, b) for kind, a, b in children if kind == b"ipco"]
+    associations = [(a, b) for kind, a, b in children if kind == b"ipma"]
+    if len(containers) != 1 or not associations:
+        raise ValueError("Invalid HEIF item properties")
+    properties = list(_boxes(data, *containers[0]))
+    kinds = {kind for kind, _, _ in properties}
     # A generic HEIF brand can also carry AV1. Check the actual codec configuration.
-    if b"hvcC" not in properties or b"av1C" in properties:
+    if b"hvcC" not in kinds or b"av1C" in kinds:
         raise ValueError("Unsupported HEIF codec")
-    return bool(properties & {b"irot", b"imir"})
+    transformed = False
+    for start, end in associations:
+        # Validate all associations, including those belonging to other items.
+        transformed |= _heif_associations(data, start, end, primary, properties)
+    return transformed
+
+
+def _heif_associations(
+    data: bytes, start: int, end: int, primary: int, properties: list[tuple[bytes, int, int]]
+) -> bool:
+    if end - start < 8:
+        raise ValueError("Invalid HEIF property associations")
+    version = data[start]
+    flags = int.from_bytes(data[start + 1 : start + 4], "big")
+    if version not in (0, 1) or flags & ~1:
+        raise ValueError("Invalid HEIF property association format")
+    id_size = 2 if version == 0 else 4
+    index_size = 2 if flags & 1 else 1
+    index_mask = 0x7FFF if index_size == 2 else 0x7F
+    count = int.from_bytes(data[start + 4 : start + 8], "big")
+    offset = start + 8
+    if count > (end - offset) // (id_size + 1):
+        raise ValueError("Invalid HEIF property association count")
+    transformed = False
+    seen = set()
+    for _ in range(count):
+        if end - offset < id_size + 1:
+            raise ValueError("Invalid HEIF property association item")
+        item = int.from_bytes(data[offset : offset + id_size], "big")
+        offset += id_size
+        if not item or item in seen:
+            raise ValueError("Invalid HEIF property association item ID")
+        seen.add(item)
+        associations = data[offset]
+        offset += 1
+        if associations > (end - offset) // index_size:
+            raise ValueError("Invalid HEIF property association indices")
+        for _ in range(associations):
+            index = int.from_bytes(data[offset : offset + index_size], "big") & index_mask
+            offset += index_size
+            if index > len(properties):
+                raise ValueError("Invalid HEIF property index")
+            # Index zero denotes no association, even when the essential bit is set.
+            if not index or item != primary:
+                continue
+            kind, a, b = properties[index - 1]
+            if kind in {b"irot", b"imir"}:
+                if b - a != 1 or data[a] & (0xFC if kind == b"irot" else 0xFE):
+                    raise ValueError("Invalid HEIF image transformation")
+                transformed |= kind == b"imir" or bool(data[a] & 3)
+    if offset != end:
+        raise ValueError("Invalid HEIF property association size")
+    return transformed
 
 
 def _limit_worker() -> None:
@@ -218,6 +290,73 @@ def _encode(image, format_name: str, limit: int, **options) -> bytes:
         return output.getvalue()
 
 
+def _png_color_source(image, data: bytes):
+    """Keep 16-bit transparency comparisons ahead of Pillow's 8-bit conversion."""
+    from PIL import Image
+
+    if data[24:25] != b"\x10":
+        return image
+    color_type = data[25]
+    if color_type == 0:
+        # Pillow's conversion to L clips 16-bit values instead of scaling them.
+        values = image.convert("I")
+        gray = values.point([round(value / 257) for value in range(65536)], "L")
+        transparent = image.info.get("transparency")
+        if transparent is not None:
+            alpha = values.point(
+                [0 if value == transparent else 255 for value in range(65536)], "L"
+            )
+            gray = Image.merge("LA", (gray, alpha))
+        gray.info = image.info.copy()
+        gray.info.pop("transparency", None)
+        return gray
+    if color_type == 2 and "transparency" in image.info:
+        import png
+
+        # Pillow exposes only the high byte of RGB16, so distinct tRNS keys can
+        # otherwise become indistinguishable. PyPNG applies tRNS at source depth.
+        width, height, rows, _ = png.Reader(bytes=data).asRGBA8()
+        with BytesIO() as pixels:
+            for row in rows:
+                pixels.write(bytes(row))
+            rgba = Image.frombytes("RGBA", (width, height), pixels.getvalue())
+        rgba.info = image.info.copy()
+        rgba.info.pop("transparency", None)
+        return rgba
+    return image
+
+
+def _to_srgb(image):
+    """Convert embedded ICC colors to sRGB while keeping alpha independent."""
+    from PIL import ImageCms
+
+    alpha = None
+    if image.mode in {"RGBA", "LA", "PA"} or "transparency" in image.info:
+        alpha = image.convert("RGBA").getchannel("A")
+    if image.mode == "LA":
+        color = image.getchannel("L")
+    elif image.mode in {"L", "RGB", "CMYK"}:
+        color = image
+    else:
+        color = image.convert("RGB")
+    if "icc_profile" in image.info:
+        profile = image.info["icc_profile"]
+        if not isinstance(profile, bytes) or not 0 < len(profile) <= _MAX_FILE:
+            raise ValueError("Invalid image color profile")
+        source_profile = ImageCms.ImageCmsProfile(BytesIO(profile))
+        color = ImageCms.profileToProfile(
+            color, source_profile, ImageCms.createProfile("sRGB"), outputMode="RGB"
+        )
+        if color is None:
+            raise ValueError("Image color conversion failed")
+    else:
+        color = color.convert("RGB")
+    if alpha is not None:
+        color.putalpha(alpha)
+    color.info.clear()
+    return color
+
+
 def _opaque(image):
     from PIL import Image
 
@@ -226,8 +365,6 @@ def _opaque(image):
         background = Image.new("RGB", image.size, "white")
         background.paste(rgba, mask=rgba.getchannel("A"))
         return background
-    if image.mode.startswith("I;16"):
-        return image.point(lambda value: value / 257).convert("L").convert("RGB")
     return image.convert("RGB")
 
 
@@ -301,36 +438,48 @@ def _process_image(data: bytes, mime: str, strip_metadata: bool) -> tuple[bytes,
             raise ValueError("Multi-image input")
         source.load()
         _dimensions(*source.size)
-        oriented = _oriented(source, heif_transformed)
+        color_source = _png_color_source(source, data) if format_name == "PNG" else source
+        oriented = _oriented(color_source, heif_transformed)
+        normalized = _to_srgb(oriented)
         if format_name == "HEIF":
-            original = _heif_jpeg(oriented)
+            original = _heif_jpeg(normalized)
         elif strip_metadata:
             if format_name == "JPEG":
-                clean = _opaque(oriented)
+                clean = _opaque(normalized)
                 clean.info.clear()
                 original = _encode(clean, "JPEG", _MAX_FILE, quality=95, subsampling=0)
             else:
-                if "transparency" in oriented.info or oriented.mode == "PA":
-                    clean = oriented.convert("RGBA")
-                elif oriented.mode == "P":
-                    clean = oriented.convert("RGB")
+                if (
+                    source.mode.startswith("I;16")
+                    and "transparency" not in source.info
+                    and "icc_profile" not in source.info
+                ):
+                    # Preserve unprofiled 16-bit grayscale when no mask is needed.
+                    clean = _oriented(source, None)
                 else:
-                    clean = oriented.copy()
+                    clean = normalized.copy()
                 clean.info.clear()
                 original = _encode(clean, "PNG", _MAX_FILE)
         else:
             original = data
 
-    # Decode the exact XML content for the visible page, including any conversion losses.
-    with Image.open(BytesIO(original), formats=["JPEG", "PNG"]) as converted:
-        visible = _oriented(converted, None)
-        visible.thumbnail((_MAX_EDGE, _MAX_EDGE), Image.Resampling.LANCZOS)
-        opaque = _opaque(visible)
-        opaque.info.clear()
-        if format_name == "PNG":
-            preview = _encode(opaque, "PNG", _MAX_PREVIEW)
-        else:
-            preview = _encode(opaque, "JPEG", _MAX_PREVIEW, quality=90, subsampling=0)
+    if not strip_metadata and format_name != "HEIF":
+        visible = normalized
+    else:
+        # Decode the exact XML content for the visible page, including JPEG losses.
+        with Image.open(BytesIO(original), formats=["JPEG", "PNG"]) as converted:
+            converted.load()
+            color_source = (
+                _png_color_source(converted, original) if converted.format == "PNG" else converted
+            )
+            visible = _to_srgb(_oriented(color_source, None))
+    visible.thumbnail((_MAX_EDGE, _MAX_EDGE), Image.Resampling.LANCZOS)
+    opaque = _opaque(visible)
+    opaque.info.clear()
+    if format_name == "PNG":
+        preview = _encode(opaque, "PNG", _MAX_PREVIEW)
+    else:
+        preview = _encode(opaque, "JPEG", _MAX_PREVIEW, quality=90, subsampling=0)
     return original, preview
 
 

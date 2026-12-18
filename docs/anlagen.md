@@ -28,10 +28,17 @@ Einbettung im XML für EN 16931 und die optionale zusätzliche PDF-Einbettung.
 Das Anlagenverzeichnis nennt die Dateien in Ausgabereihenfolge. Jede PDF-Quellseite
 und jedes Bild erhält eine eigene Seite. Das Seitenbild wird proportional
 eingepasst und hat höchstens 1.800 Pixel an der längsten Kante. PDF-Seiten
-werden mit höchstens 150 dpi gerendert. Bei Bildern wird die Orientierung
-berücksichtigt, einschließlich EXIF. Transparente Bereiche erscheinen in der
-Sichtansicht auf Weiß. Die sichtbaren Seiten übernehmen keine interaktiven
-Elemente.
+werden mit höchstens 150 dpi gerendert. Die sichtbaren Seiten übernehmen keine
+interaktiven Elemente.
+
+Bei HEIC und HEIF zählt nur die Drehung oder Spiegelung, die dem Hauptbild
+zugeordnet ist. Fehlt diese, richtet der Dienst das Bild nach seiner
+EXIF-Angabe aus. Eingebettete ICC-Farbprofile werden für die sichtbaren
+Seiten und für neu kodierte Anlagen in den sRGB-Farbraum umgerechnet.
+Kann der Dienst ein erkanntes Profil nicht verarbeiten, weist er die Anlage
+ab. Bei 16-Bit-PNGs wird die Transparenz vor der Reduktion der Farbtiefe
+bestimmt. Auf der Rechnungsseite erscheinen transparente Bereiche weiß.
+Die PNG-Datei selbst behält ihre Transparenz auch bei Metadatenentfernung.
 
 Bildmetadaten können GPS-Standorte enthalten. Vor der Freigabe prüfen, welche
 Dateien und Metadaten der Empfänger erhalten soll. Bei unveränderten Dateien
@@ -102,8 +109,10 @@ Die Reihenfolge im JSON bestimmt die Anlagennummern. IDs sind eindeutig,
 bestehen aus 1 bis 40 ASCII-Buchstaben, Ziffern, Bindestrichen oder Unterstrichen
 und dürfen nicht `invoice` lauten. Dateinamen haben höchstens 120 Zeichen,
 dürfen keine Pfade enthalten und müssen auch nach Konvertierung ohne Beachtung
-der Groß- und Kleinschreibung eindeutig sein. Der übermittelte Dateiname muss
-exakt zu `filename` passen. Beschreibungen sind optional und dürfen höchstens
+der Groß- und Kleinschreibung eindeutig sein. Die Oberfläche prüft das bereits
+bei der Auswahl mit denselben Unicode-Regeln wie die API. So kollidiert
+`Straße.heic` nach der Konvertierung mit `Strasse.jpg`.
+Der übermittelte Dateiname muss exakt zu `filename` passen. Beschreibungen sind optional und dürfen höchstens
 160 Zeichen haben. `strip_metadata` ist für Bilder optional und standardmäßig
 `false`. Bei HEIC und HEIF ist die Entfernung der Quellmetadaten immer aktiv.
 Zusätzliche, fehlende und doppelte Felder sind unzulässig.

@@ -91,7 +91,7 @@
       <div class="attachment-body">
         <div class="attachment-drop" id="attachment-drop">
           <label for="attachment-input">PDF- und Bilddateien auswählen</label>
-          <input id="attachment-input" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,application/pdf,image/jpeg,image/png,image/heic,image/heif" multiple aria-describedby="attachment-help">
+          <input id="attachment-input" type="file" data-casefold='{{ casefold | tojson }}' accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,application/pdf,image/jpeg,image/png,image/heic,image/heif" multiple aria-describedby="attachment-help">
           <small id="attachment-help" class="field-help">Oder Dateien hier ablegen. Bis zu 5 Dateien, insgesamt 5 MiB und 20 Seiten. Bilder zählen jeweils als eine Seite.</small>
         </div>
         <p class="attachment-warning">Bildmetadaten können Standortdaten (GPS) enthalten. Prüfen Sie vor der Freigabe, welche Daten der Empfänger erhalten soll. HEIC- und HEIF-Dateien werden immer als JPG ohne Quellmetadaten ausgegeben.</p>

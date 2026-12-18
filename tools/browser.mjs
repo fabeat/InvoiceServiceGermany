@@ -162,6 +162,43 @@ async function checkAttachments(page, origin) {
   const heif = { name: "Beleg.heif", type: "image/heif", buffer: syntheticHeic };
   // Supply an inaccurate browser MIME type to check that the upload uses the extension.
   const inputFile = file => ({ name: file.name, mimeType: "application/octet-stream", buffer: file.buffer });
+  const selectFiles = files => page.locator("#attachment-input").setInputFiles(files.map(inputFile));
+  const selectedNames = () => page.locator(".attachment-name").allTextContents();
+  const removeFile = name => page.getByRole("button", { name: `${name} entfernen`, exact: true }).click();
+  const attachmentError = page.locator("#attachment-error");
+  await selectFiles([
+    { ...heic, name: "Straße.heic" }, { ...jpeg, name: "Strasse.jpg" }, { ...pdf, name: "Weiter.pdf" }
+  ]);
+  assert.deepEqual(await selectedNames(), ["Straße.heic", "Weiter.pdf"]);
+  assert.match(await attachmentError.innerText(), /Ausgabedateiname „Strasse.jpg“ ist bereits durch „Straße.heic“ belegt/);
+  await removeFile("Straße.heic");
+  await selectFiles([{ ...jpeg, name: "Strasse.jpg" }]);
+  assert.deepEqual(await selectedNames(), ["Weiter.pdf", "Strasse.jpg"]);
+  assert.ok(await attachmentError.isHidden());
+  await removeFile("Weiter.pdf");
+  await removeFile("Strasse.jpg");
+
+  await selectFiles([{ ...pdf, name: "Straße.pdf" }, { ...pdf, name: "STRASSE.pdf" }]);
+  assert.deepEqual(await selectedNames(), ["Straße.pdf"]);
+  assert.match(await attachmentError.innerText(), /Ausgabedateiname „STRASSE.pdf“ ist bereits durch „Straße.pdf“ belegt/);
+  await removeFile("Straße.pdf");
+  await selectFiles([{ ...pdf, name: "STRASSE.pdf" }]);
+  assert.deepEqual(await selectedNames(), ["STRASSE.pdf"]);
+  await removeFile("STRASSE.pdf");
+
+  // Full case folding also expands ligatures and handles supplementary characters.
+  await selectFiles([
+    { ...pdf, name: "ﬃ.pdf" }, { ...pdf, name: "ffi.pdf" },
+    { ...pdf, name: "𐐀.pdf" }, { ...pdf, name: "𐐨.pdf" }
+  ]);
+  assert.deepEqual(await selectedNames(), ["ﬃ.pdf", "𐐀.pdf"]);
+  assert.match(await attachmentError.innerText(), /„ffi.pdf“ ist bereits durch „ﬃ.pdf“ belegt/);
+  assert.match(await attachmentError.innerText(), /„𐐨.pdf“ ist bereits durch „𐐀.pdf“ belegt/);
+  await removeFile("ﬃ.pdf");
+  await removeFile("𐐀.pdf");
+  assert.deepEqual(await selectedNames(), []);
+  assert.equal(uploads.length, 0);
+
   await page.locator('[data-mode="json"]').click();
   const invoice = JSON.parse(await readFile(new URL("../examples/invoice.json", import.meta.url), "utf8"));
   await page.locator("#json-input").fill(JSON.stringify(invoice, null, 2));
@@ -172,7 +209,7 @@ async function checkAttachments(page, origin) {
   assert.match(await page.locator(".attachment-item").nth(3).innerText(), /Hotel.jpg ohne Quellmetadaten/);
   assert.match(await page.locator(".attachment-item").nth(4).innerText(), /Beleg.jpg ohne Quellmetadaten/);
   await page.locator("#attachment-input").setInputFiles(inputFile({ ...jpeg, name: "Hotel.jpg" }));
-  await page.getByText(/Jeder Dateiname darf nur einmal ausgewählt oder ausgegeben werden/).waitFor();
+  await page.getByText(/Ausgabedateiname „Hotel.jpg“ ist bereits durch „Hotel.heic“ belegt/).waitFor();
   await page.locator("#attachment-input").setInputFiles(inputFile({ ...pdf, name: "Sechster.pdf" }));
   await page.getByText(/höchstens 5 Dateien/).waitFor();
   await page.locator(".attachment-description").first().fill("x".repeat(161));
