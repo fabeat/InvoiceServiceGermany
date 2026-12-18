@@ -128,7 +128,7 @@ tbody tr:hover { background: #f8faf3; }
 .mode-button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 7px 14px; border-radius: 8px; color: var(--muted); font-weight: 650; font-size: 14px; }
 .mode-button.active { color: var(--teal-dark); background: var(--paper); box-shadow: 0 1px 3px #25362e21; }
 .toolbar-note { color: var(--muted); font-size: 13px; }
-#form-fields { display: grid; gap: 16px; }
+#form-fields:not([hidden]) { display: grid; gap: 16px; }
 .form-panel { padding-bottom: 24px; }
 .section-title { display: flex; align-items: center; gap: 13px; }
 .section-number { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--teal-soft); color: var(--teal-dark); font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; }

@@ -71,6 +71,7 @@ def test_unbekannter_aussteller_wird_nicht_angelegt(engine: Engine, settings):
     [
         ("https://Office.Example.ORG", "https://office.example.org", "office.example.org"),
         ("https://Office.Example.ORG:443", "https://office.example.org", "office.example.org"),
+        ("https://Office.Example.ORG:443", "https://office.example.org", "office.example.org:443"),
         (
             "https://Office.Example.ORG:8443",
             "https://office.example.org:8443",
@@ -80,6 +81,11 @@ def test_unbekannter_aussteller_wird_nicht_angelegt(engine: Engine, settings):
             "https://Office.Example.ORG:08443",
             "https://office.example.org:8443",
             "office.example.org:8443",
+        ),
+        (
+            "https://Office.Example.ORG:08443",
+            "https://office.example.org:8443",
+            "office.example.org:08443",
         ),
     ],
 )
@@ -120,12 +126,40 @@ def test_ursprung_wird_kanonisiert_und_host_bleibt_gebunden(
     assert access.authorize(request(host.upper())).sub == "x"
     token = access.token(grant)
     assert access.authorize(request(host, canonical, token)) == grant
-    for bad_origin in ("https://attacker.example.org", canonical + ":1234", "null"):
+    for bad_origin in (
+        "https://attacker.example.org",
+        canonical + ":1234",
+        canonical.upper(),
+        canonical + "/",
+        "null",
+    ):
         with pytest.raises(Problem):
             access.authorize(request(host, bad_origin, token))
-    for bad_host in (host + ":1234", "attacker.example.org", host + ".attacker.example.org"):
+    for bad_host in (
+        host + ":1234",
+        "attacker.example.org",
+        host + ".attacker.example.org",
+        "office.example.org:444",
+        "office.example.org:",
+        "office.example.org:0",
+        "office.example.org:65536",
+        "office.example.org:000443",
+        "office.example.org ",
+        "office.example.org@attacker.example.org",
+        "office.example.org/path",
+        "office.example.org?query",
+        "office.example.org,attacker.example.org",
+        "office.example.org\\attacker.example.org",
+        "office..example.org",
+        "öffice.example.org",
+    ):
         with pytest.raises(Problem):
             access.authorize(request(bad_host, canonical, token))
+    for header in (b"host", b"origin"):
+        duplicate = request(host, canonical, token)
+        duplicate.scope["headers"].append((header, b"untrusted.example.org"))
+        with pytest.raises(Problem):
+            access.authorize(duplicate)
     with pytest.raises(Problem) as error:
         access.authorize(request("attacker.example.org"))
     assert error.value.status == 403

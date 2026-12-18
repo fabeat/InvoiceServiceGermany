@@ -53,11 +53,13 @@ class Access:
     def authorize(self, request: Request) -> Grant:
         proof = single(request, "X-UI-Proxy-Secret")
         host = single(request, "Host")
-        if (
-            not hmac.compare_digest(self.secret, proof.encode())
-            or not host.isascii()
-            or self.origin != "https://" + host.lower()
-        ):
+        if not hmac.compare_digest(self.secret, proof.encode()):
+            raise denied()
+        try:
+            host_origin = canonical_origin("https://" + host)
+        except ValueError:
+            raise denied() from None
+        if host_origin != self.origin:
             raise denied()
         grant = self.grants.get(single(request, "Remote-Sub"))
         if grant is None:

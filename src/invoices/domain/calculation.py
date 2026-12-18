@@ -6,7 +6,16 @@ from invoices.contracts import CalculatedInvoice, InvoiceRequest, Issuer
 
 
 class InvalidLines(ValueError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        line_index: int | None = None,
+        field: Literal["tax_category"] | None = None,
+    ):
+        super().__init__(message)
+        self.line_index = line_index
+        self.field = field
 
 
 class UnsupportedPeriod(ValueError):
@@ -35,12 +44,16 @@ def calculate(request: InvoiceRequest, issuer: Issuer) -> CalculatedInvoice:
     line_amounts: list[int] = []
     # An explicit context keeps callers' decimal settings from changing invoice amounts.
     with localcontext(Context(prec=40, rounding=ROUND_HALF_UP)):
-        for line in request.lines:
+        for index, line in enumerate(request.lines):
             if line.tax_category != issuer.tax_category:
-                raise InvalidLines("Line tax category does not match issuer tax category")
+                raise InvalidLines(
+                    "Line tax category does not match issuer tax category",
+                    line_index=index,
+                    field="tax_category",
+                )
             amount = (Decimal(line.quantity) * line.unit_net_cents).quantize(Decimal(1))
             if amount <= 0:
-                raise InvalidLines("Rounded line net amount must be positive")
+                raise InvalidLines("Rounded line net amount must be positive", line_index=index)
             line_amounts.append(int(amount))
 
         net = sum(line_amounts)

@@ -17,6 +17,7 @@ from invoices.api import create_app
 from invoices.contracts import Issuer
 from invoices.database import SCOPES, issue_key
 from invoices.documents import DocumentRenderError
+from invoices.domain.calculation import InvalidLines
 from invoices.persistence import Base, create_issuer
 
 
@@ -181,6 +182,36 @@ def test_kleinunternehmer_und_steuerkategorie(api, invoice) -> None:
     text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages)
     assert all(value in text for value in ("ENTWURF", "§ 19 UStG", "3.200,00 €", "0,00 €"))
     assert "608,00 €" not in text
+
+
+@pytest.mark.parametrize(
+    ("changes", "field"),
+    [
+        ({"tax_category": "small_business"}, "body.lines.1.tax_category"),
+        ({"quantity": "0.0001", "unit_net_cents": 1}, "body.lines.1"),
+    ],
+)
+def test_ungueltige_position_zeigt_sicheren_pfad(api, invoice, changes, field) -> None:
+    client, tokens = api
+    secret = "VERTRAULICHE-POSITION"
+    invoice["lines"].append(invoice["lines"][0] | {"description": secret} | changes)
+    response = client.post("/v1/invoices/preview", json=invoice, headers=headers(tokens["a"]))
+    assert_problem(response, 422, "invalid_lines")
+    assert response.json()["field"] == field
+    assert secret not in response.text
+
+
+def test_allgemeiner_positionsfehler_zeigt_keine_daten(api, invoice, monkeypatch) -> None:
+    client, tokens = api
+
+    def fail(*_):
+        raise InvalidLines("VERTRAULICHE-DATEN")
+
+    monkeypatch.setattr("invoices.service.calculate", fail)
+    response = client.post("/v1/invoices/preview", json=invoice, headers=headers(tokens["a"]))
+    assert_problem(response, 422, "invalid_lines")
+    assert response.json()["field"] == "lines"
+    assert "VERTRAULICHE-DATEN" not in response.text
 
 
 def test_ungueltige_eingaben_geben_keine_vertraulichen_daten_zurueck(api, invoice) -> None:

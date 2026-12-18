@@ -78,6 +78,10 @@ Version verwenden. Der eigentliche Rechnungsauftrag bleibt reines JSON.
 - Fehler mit stabilem Code, verständlichem deutschem Text, Feldpfad und Vorgangs-ID
   ausgeben. 401 bei fehlender Authentifizierung, 403 bei fehlendem Recht,
   404 bei fremden oder unbekannten Belegen, 422 bei inhaltlich ungültiger Eingabe.
+  Positionsindizes beginnen in `field` bei null. Bei `invalid_lines` bezeichnet
+  `body.lines.1.tax_category` die Steuerkategorie der zweiten Position.
+  Rundet sich diese Position auf null Cent, verweist `body.lines.1` auf
+  das Zusammenspiel aus Menge und Einzelpreis.
 - Statusfolge `reserved → archive_pending → issued`. Die erfolgreiche Prüfung wird als Ereignis `validated` protokolliert.
   Gescheiterte Schritte behalten Ursache und Wiederaufnahmepunkt. Ein Storno
   durchläuft dieselbe Folge als neuer Beleg. Die Sicht auf den Originalbeleg

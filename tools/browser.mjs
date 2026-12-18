@@ -121,24 +121,38 @@ async function checkFlow(page, origin, observations) {
   await checkWidth(page, 390, 844);
   await page.locator('a[href="/ui/new"]').first().click();
   await page.locator('[data-mode="json"]').click();
+  assert.ok(await page.locator("#form-fields").isHidden());
+  assert.ok(await page.locator("#json-fields").isVisible());
 
   const payload = JSON.parse(await readFile(new URL("../examples/invoice.json", import.meta.url), "utf8"));
   delete payload.template;
   delete payload.payment_terms_days;
   payload.lines[0].quantity = "0";
   await page.locator("#json-input").fill(JSON.stringify(payload, null, 2));
-  const invalid = page.waitForResponse(r => r.url().endsWith("/ui/preview"));
-  await page.locator("#preview-button").click();
-  assert.equal((await invalid).status(), 422);
-  await page.locator("#editor-error").waitFor({ state: "visible" });
-  assert.match(await page.locator("#editor-error").innerText(), /Position 1/);
+  async function checkPositionError(label) {
+    const invalid = page.waitForResponse(r => r.url().endsWith("/ui/preview"));
+    await page.locator("#preview-button").click();
+    assert.equal((await invalid).status(), 422);
+    const error = page.locator("#editor-error");
+    await error.waitFor({ state: "visible" });
+    assert.match(await error.innerText(), label);
+  }
+  await checkPositionError(/Position 1 · Menge/);
 
   payload.lines[0].quantity = "32";
+  payload.lines.push({ ...payload.lines[0], tax_category: "small_business" });
   await page.locator("#json-input").fill(JSON.stringify(payload, null, 2));
+  await checkPositionError(/Position 2 · Steuerkategorie/);
+  payload.lines[1] = { ...payload.lines[0], quantity: "0.0001", unit_net_cents: 1 };
+  await page.locator("#json-input").fill(JSON.stringify(payload, null, 2));
+  await checkPositionError(/Position 2/);
   await page.locator('[data-mode="form"]').click();
   assert.ok(await page.locator("#form-fields").isVisible());
+  assert.ok(await page.locator("#json-fields").isHidden());
   assert.equal(await page.locator('input[name="template"]:checked').inputValue(), "classic");
-  assert.ok(["", "14"].includes(await page.locator("#terms").inputValue()));
+  assert.equal(await page.locator("#terms").inputValue(), "");
+  await checkPositionError(/Position 2/);
+  await page.locator(".remove-line").last().click();
   await preview(page);
 }
 
@@ -156,7 +170,7 @@ async function main() {
       viewport: { width: 1366, height: 900 }
     });
     const errors = [];
-    const observations = { issueKeys: [], statusKeys: [], savedId: null, errors };
+    const observations = { issueKeys: [], statusKeys: [], savedId: null, redirects: [], errors };
     await context.route("**/*", async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -169,40 +183,45 @@ async function main() {
         "Remote-Sub": "browser",
         "X-UI-Proxy-Secret": server.secret
       };
-      if (url.pathname === "/ui/new" && !observations.staleFormSent) {
-        observations.staleFormSent = true;
-        const response = await route.fetch({ headers, maxRedirects: 0 });
-        const body = (await response.text()).replace('data-tax-category="standard"', 'data-tax-category="small_business"');
-        await route.fulfill({ response, body });
-        return;
-      }
-      if (url.pathname === "/ui/issue") {
-        observations.issueKeys.push(headers["idempotency-key"]);
-        if (observations.issueKeys.length === 1) {
-          try {
-            const saved = await route.fetch({ headers, maxRedirects: 0, timeout: 120000 });
-            const invoice = await saved.json();
-            assert.equal(saved.status(), 200, `Unexpected invoice status: ${invoice.status}`);
-            assert.equal(invoice.status, "issued");
-            observations.savedId = invoice.id;
-            await route.fulfill({
-              status: 502,
-              json: { code: "temporary_failure", message: "Die Verbindung wurde unterbrochen." }
-            });
-          } catch (error) {
-            errors.push(error.message);
-            await route.abort();
-          }
+      try {
+        const response = await route.fetch({ headers, maxRedirects: 0, timeout: 120000 });
+        if (response.status() >= 300 && response.status() < 400) {
+          observations.redirects.push(url.pathname);
+          await route.abort("blockedbyclient");
           return;
         }
+        if (url.pathname === "/ui/new" && !observations.staleFormSent) {
+          observations.staleFormSent = true;
+          const body = (await response.text()).replace('data-tax-category="standard"', 'data-tax-category="small_business"');
+          await route.fulfill({ response, body });
+          return;
+        }
+        if (url.pathname === "/ui/issue") {
+          observations.issueKeys.push(headers["idempotency-key"]);
+          const invoice = await response.json();
+          assert.equal(response.status(), 200, `Unexpected invoice status: ${invoice.status}`);
+          assert.equal(invoice.status, "issued");
+          observations.savedId = invoice.id;
+          await route.fulfill({
+            status: 502,
+            json: { code: "temporary_failure", message: "Die Verbindung wurde unterbrochen." }
+          });
+          return;
+        }
+        if (url.pathname === "/ui/issue/status") observations.statusKeys.push(headers["idempotency-key"]);
+        await route.fulfill({ response });
+      } catch (error) {
+        errors.push(error.message);
+        await route.abort();
       }
-      if (url.pathname === "/ui/issue/status") observations.statusKeys.push(headers["idempotency-key"]);
-      await route.continue({ headers });
     });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
     await checkFlow(page, server.origin, observations);
+    const blocked = await page.evaluate(() => fetch("/ui/new/").then(() => false, () => true));
+    assert.ok(blocked, "Proxy redirects must not be followed");
+    assert.deepEqual(observations.redirects, ["/ui/new/"]);
     assert.ok(observations.issueKeys[0]);
     assert.deepEqual(errors, []);
     console.log("Browser checks passed");

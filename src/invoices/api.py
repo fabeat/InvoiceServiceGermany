@@ -159,9 +159,14 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     @app.exception_handler(InvalidLines)
     async def invalid_lines(_: Request, exc: InvalidLines) -> JSONResponse:
+        field = "lines"
+        if exc.line_index is not None:
+            field = f"body.lines.{exc.line_index}"
+            if exc.field == "tax_category":
+                field += ".tax_category"
         return error_response(
             Problem(
-                422, "invalid_lines", "Bitte prüfen Sie Steuerkategorie und Nettobeträge.", "lines"
+                422, "invalid_lines", "Bitte prüfen Sie Steuerkategorie und Nettobeträge.", field
             )
         )
 
