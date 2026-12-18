@@ -6,20 +6,22 @@ import logging
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import facturx
 import pytest
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
     DecodedStreamObject,
     DictionaryObject,
     EncodedStreamObject,
     NameObject,
+    StreamObject,
     TextStringObject,
 )
 from sqlalchemy import select
@@ -28,9 +30,20 @@ from sqlalchemy.orm import Session
 from invoices import document_check
 from invoices.api import create_app
 from invoices.cli import main
+from invoices.contracts import (
+    InvoiceRequest,
+    IssuanceSnapshot,
+    Issuer,
+    IssuerSnapshot,
+    OriginalReference,
+)
 from invoices.database import ApiKey, engine_for, key_digest
-from invoices.document_check import _check_pdf, _check_xml, check_document
+from invoices.document_check import _check_pdf, _check_xml, _check_xmp, check_document
+from invoices.documents import render_invoice
+from invoices.documents.cii import build_xml
+from invoices.documents.validation import assemble
 from invoices.issuers import IssuerView
+from invoices.service import prepare_preview
 
 
 def test_operator_lifecycle(
@@ -116,7 +129,7 @@ def document_digest(body: bytes) -> str:
 
 
 PREVIEW_PDF = synthetic_pdf()
-PDF = synthetic_pdf(attachments=(("factur-x.xml", XML),))
+PDF = facturx.generate_from_binary(PREVIEW_PDF, XML, afrelationship="alternative")
 ISSUER = {
     "version": 1,
     "profile": {
@@ -660,6 +673,134 @@ def test_echte_lokale_referenz_und_vorschau_werden_geprueft() -> None:
         check_document(body, extension, document_digest(body), preview=preview)
 
 
+@pytest.mark.parametrize("storno", [False, True])
+def test_ausgestellte_zugferd_originale_werden_akzeptiert(examples: Path, storno: bool) -> None:
+    profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
+    request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
+    issuer = IssuerSnapshot(issuer_id=UUID(int=1), version=1, profile=profile)
+    preview = prepare_preview(request, issuer, date(2026, 12, 17))
+    snapshot = IssuanceSnapshot(
+        **dict(preview),
+        number="ST-2026-002" if storno else "RE-2026-001",
+        original=OriginalReference(
+            number="RE-2026-001", issue_date=date(2026, 12, 17), reason="Auftrag aufgehoben"
+        )
+        if storno
+        else None,
+    )
+    xml = build_xml(snapshot)
+    pdf = assemble(render_invoice(snapshot), xml)
+    check_document(xml, "xml", document_digest(xml))
+    check_document(pdf, "pdf", document_digest(pdf))
+
+
+def rewrite_hybrid(kind: str) -> bytes:
+    writer = PdfWriter(clone_from=io.BytesIO(PDF))
+    root = writer.root_object
+    associated = root["/AF"]
+    assert isinstance(associated, ArrayObject)
+    spec = associated[0].get_object()
+    assert isinstance(spec, DictionaryObject)
+    if kind == "missing_af":
+        del root["/AF"]
+    elif kind == "duplicate_af":
+        associated.append(associated[0])
+    elif kind == "detached_af":
+        associated[0] = writer._add_object(DictionaryObject(dict(spec)))
+    elif kind == "wrong_filename":
+        spec[NameObject("/UF")] = TextStringObject("other.xml")
+    elif kind == "wrong_relationship":
+        spec[NameObject("/AFRelationship")] = NameObject("/Data")
+    elif kind == "missing_metadata":
+        del root["/Metadata"]
+    else:
+        metadata = PdfReader(io.BytesIO(PDF)).root_object["/Metadata"].get_object()
+        assert isinstance(metadata, StreamObject)
+        original = metadata.get_data()
+        replacements = {
+            "metadata_type": (b"<x:xmpmeta", b"<x:xmpmeta"),
+            "type": (b"<fx:DocumentType>INVOICE", b"<fx:DocumentType>ORDER"),
+            "name": (b"<fx:DocumentFileName>factur-x.xml", b"<fx:DocumentFileName>other.xml"),
+            "version": (b"<fx:Version>1.0", b"<fx:Version>2.0"),
+            "level": (b"<fx:ConformanceLevel>EN 16931", b"<fx:ConformanceLevel>BASIC"),
+            "namespace": (b"invoice:1p0#", b"invoice:2p0#"),
+            "duplicate": (
+                b"<fx:DocumentType>INVOICE</fx:DocumentType>",
+                b"<fx:DocumentType>INVOICE</fx:DocumentType>" * 2,
+            ),
+            "attribute": (
+                b"<rdf:Description>\n      <fx:DocumentType>",
+                b'<rdf:Description fx:DocumentType="ORDER">\n      <fx:DocumentType>',
+            ),
+            "doctype": (
+                b"<x:xmpmeta",
+                b'<!DOCTYPE x:xmpmeta [<!ENTITY x "INVOICE">]><x:xmpmeta',
+            ),
+        }
+        before, after = replacements[kind]
+        assert before in original
+        stream = DecodedStreamObject()
+        stream.set_data(original.replace(before, after))
+        stream[NameObject("/Type")] = NameObject(
+            "/Other" if kind == "metadata_type" else "/Metadata"
+        )
+        stream[NameObject("/Subtype")] = NameObject("/XML")
+        root[NameObject("/Metadata")] = writer._add_object(stream)
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "missing_af",
+        "duplicate_af",
+        "detached_af",
+        "wrong_filename",
+        "wrong_relationship",
+        "missing_metadata",
+        "metadata_type",
+        "type",
+        "name",
+        "version",
+        "level",
+        "namespace",
+        "duplicate",
+        "attribute",
+        "doctype",
+    ],
+)
+def test_falsche_zuordnung_oder_xmp_verhindert_download(
+    workflow_cli: CliRunner, tmp_path: Path, kind: str
+) -> None:
+    body = rewrite_hybrid(kind)
+    with pytest.raises(ValueError):
+        _check_pdf(body, preview=False)
+    workflow_cli.transport.reply(
+        body, "application/pdf", headers={"content-digest": document_digest(body)}
+    )
+    target = tmp_path / "beleg.pdf"
+    code, out, err = workflow_cli.run(
+        "download", INVOICE_ID, "--format", "pdf", "--output", str(target)
+    )
+    assert (code, out) == (2, "")
+    assert err and not list(tmp_path.iterdir())
+
+
+def test_xmp_prueft_namespace_und_rdf_struktur() -> None:
+    metadata = PdfReader(io.BytesIO(PDF)).root_object["/Metadata"].get_object()
+    assert isinstance(metadata, StreamObject)
+    xmp = metadata.get_data()
+    _check_xmp(xmp.replace(b"xmlns:fx=", b"xmlns:invoice=").replace(b"fx:", b"invoice:"))
+    for invalid in (
+        b"<other/>",
+        b'<x:xmpmeta xmlns:x="adobe:ns:meta/"/>',
+    ):
+        with pytest.raises(ValueError):
+            _check_xmp(invalid)
+
+
 @pytest.mark.parametrize(
     "body,preview",
     [
@@ -696,6 +837,9 @@ def test_pdf_braucht_genau_die_passende_anlage(
     "body",
     [
         f'<rsm:CrossIndustryInvoice xmlns:rsm="{CII_NAMESPACE}"/>'.encode(),
+        XML.replace(b"urn:cen.eu:en16931:2017", b"urn:factur-x.eu:1p0:basic"),
+        XML.replace(b"<ram:TypeCode>380</ram:TypeCode>", b"<ram:TypeCode>999</ram:TypeCode>"),
+        XML.replace(b"<ram:GrandTotalAmount>3808.00", b"<ram:GrandTotalAmount>3800.00"),
         XML.replace(b"<ram:Name>Musterfirma GmbH</ram:Name>", b""),
         XML.replace(b"<ram:ID>TEST-2026-001</ram:ID>", b"<ram:ID> </ram:ID>"),
         XML.replace(b"<ram:Name>Softwareentwicklung</ram:Name>", b"<ram:Name/>"),
@@ -798,6 +942,7 @@ def test_pdf_strukturfehler_werden_abgewiesen(kind: str) -> None:
         b"<invoice/>",
         XML.replace(b"<ram:Name>Musterfirma GmbH</ram:Name>", b""),
         XML.replace(b"<ram:Name>Softwareentwicklung</ram:Name>", b"<ram:Name/>"),
+        XML.replace(b"<ram:GrandTotalAmount>3808.00", b"<ram:GrandTotalAmount>3800.00"),
     ],
 )
 def test_xml_ausserhalb_des_vertrags_wird_abgewiesen(body: bytes) -> None:

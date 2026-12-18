@@ -71,7 +71,10 @@ Den Installer einmalig mit einem noch nicht vorhandenen absoluten Zielpfad
 ausführen. Zulässig sind ASCII-Buchstaben, Ziffern, Unterstrich,
 Bindestrich, Punkt und Schrägstrich. Leere Pfadbestandteile sowie `.` und `..`
 als eigene Bestandteile sind unzulässig. Bestehende Ziele einschließlich
-defekter symbolischer Links werden abgelehnt. Liegt das Projekt unter einem
+defekter symbolischer Links werden abgelehnt. Vorhandene Elternpfade müssen
+durchsuchbare Ordner sein. Links auf solche Ordner sind zulässig, defekte Links
+und Dateien im Elternpfad nicht. Noch fehlende Ordner sind zulässig. Die Prüfung
+schützt nicht vor gleichzeitigen Änderungen am Dateisystem. Liegt das Projekt unter einem
 unzulässigen Pfad, die Zuweisung von `VERAPDF_HOME` im Beispiel durch ein
 geeignetes absolutes Ziel außerhalb des Projekts ersetzen.
 Die Umgebung für alle künftigen Prozesse einschließlich der Betreiber-CLI

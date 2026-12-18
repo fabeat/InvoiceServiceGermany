@@ -111,6 +111,46 @@ def test_belegte_ziele_laden_nichts_herunter(
     assert not events.exists()
 
 
+@pytest.mark.parametrize("kind", ["file", "symlink_to_file", "dangling_symlink"])
+def test_ungueltige_vorfahren_laden_nichts_herunter(
+    tmp_path: Path, installer_sandbox: tuple[dict[str, str], Path], kind: str
+) -> None:
+    env, events = installer_sandbox
+    ancestor = tmp_path.resolve() / "ancestor"
+    if kind == "file":
+        ancestor.write_text("synthetic")
+    else:
+        destination = tmp_path.resolve() / "destination"
+        if kind == "symlink_to_file":
+            destination.write_text("synthetic")
+        ancestor.symlink_to(destination)
+
+    result = run_installer(env, str(ancestor / "nested" / "target"))
+
+    assert result.returncode == 2
+    assert result.stderr == "Existing installation ancestors must be searchable directories.\n"
+    assert not events.exists()
+
+
+def test_nicht_durchsuchbarer_vorfahr_laesst_download_aus(
+    tmp_path: Path, installer_sandbox: tuple[dict[str, str], Path]
+) -> None:
+    env, events = installer_sandbox
+    ancestor = tmp_path.resolve() / "ancestor"
+    ancestor.mkdir()
+    ancestor.chmod(0)
+    try:
+        if os.access(ancestor, os.X_OK):
+            pytest.skip("Der Benutzer kann den Ordner trotz fehlender Suchrechte öffnen.")
+        result = run_installer(env, str(ancestor / "nested" / "target"))
+    finally:
+        ancestor.chmod(0o700)
+
+    assert result.returncode == 2
+    assert result.stderr == "Existing installation ancestors must be searchable directories.\n"
+    assert not events.exists()
+
+
 @pytest.mark.parametrize("targets", [(), ("one", "two")])
 def test_falsche_argumentzahl_laesst_download_aus(
     installer_sandbox: tuple[dict[str, str], Path], targets: tuple[str, ...]

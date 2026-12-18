@@ -8,16 +8,14 @@ from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
 from pypdf import PdfReader
-from pypdf.generic import ArrayObject, DictionaryObject
+from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
 
 from invoices.checksum import content_digest
 
-_CII_ROOT = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}CrossIndustryInvoice"
-_TRANSACTION = "{*}SupplyChainTradeTransaction"
-_AGREEMENT = _TRANSACTION + "/{*}ApplicableHeaderTradeAgreement"
-_SETTLEMENT = _TRANSACTION + "/{*}ApplicableHeaderTradeSettlement"
-_AMOUNTS = _SETTLEMENT + "/{*}SpecifiedTradeSettlementHeaderMonetarySummation"
-_LINE = _TRANSACTION + "/{*}IncludedSupplyChainTradeLineItem"
+_CII_ROOT = "{urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100}CrossIndustryInvoice"
+_XMP = "{adobe:ns:meta/}"
+_RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+_FX = "{urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#}"
 
 
 def _check_pdf(body: bytes, *, preview: bool) -> None:
@@ -48,64 +46,94 @@ def _check_pdf(body: bytes, *, preview: bool) -> None:
         associated = associated.get_object()
         if not isinstance(associated, ArrayObject):
             raise ValueError
-        if associated and (
-            len(associated) != 1
-            or len(attachments) != 1
-            or associated[0].get_object() is not attachments[0].pdf_object
-        ):
-            raise ValueError
     if preview:
         if attachments or associated:
             raise ValueError
     else:
-        if len(attachments) != 1 or attachments[0].name != "factur-x.xml":
+        if (
+            len(attachments) != 1
+            or attachments[0].name != "factur-x.xml"
+            or associated is None
+            or len(associated) != 1
+            or not isinstance(associated[0], IndirectObject)
+            or associated[0].get_object() is not attachments[0].pdf_object
+        ):
             raise ValueError
+        spec = attachments[0].pdf_object
+        if (
+            spec.get("/Type") != "/Filespec"
+            or spec.get("/F") != "factur-x.xml"
+            or spec.get("/UF") != "factur-x.xml"
+            or spec.get("/AFRelationship") != "/Alternative"
+        ):
+            raise ValueError
+        metadata = root.get("/Metadata")
+        if metadata is None or not isinstance(metadata.get_object(), StreamObject):
+            raise ValueError
+        metadata = metadata.get_object()
+        if metadata.get("/Type") != "/Metadata" or metadata.get("/Subtype") != "/XML":
+            raise ValueError
+        _check_xmp(metadata.get_data())
         _check_xml(attachments[0].content)
 
 
-def _check_xml(body: bytes) -> None:
+def _safe_xml(body: bytes) -> ET.Element:
     parser = expat.ParserCreate(namespace_separator="}")
-    root: str | None = None
-
-    def start_element(name: str, _: dict[str, str]) -> None:
-        nonlocal root
-        if root is None:
-            root = name
 
     def reject_doctype(*_: object) -> None:
         raise ValueError
 
     # Reject the DTD before any entity declarations can be processed.
     parser.StartDoctypeDeclHandler = reject_doctype
-    parser.StartElementHandler = start_element
     parser.Parse(body, True)
-    if root != _CII_ROOT:
+    return ET.fromstring(body)
+
+
+def _check_xmp(body: bytes) -> None:
+    document = _safe_xml(body)
+    if document.tag != _XMP + "xmpmeta":
+        raise ValueError
+    descriptions = document.findall(f"{_RDF}RDF/{_RDF}Description")
+    if len(document.findall(_RDF + "RDF")) != 1:
+        raise ValueError
+    for name, value in (
+        ("DocumentType", "INVOICE"),
+        ("DocumentFileName", "factur-x.xml"),
+        ("Version", "1.0"),
+        ("ConformanceLevel", "EN 16931"),
+    ):
+        tag = _FX + name
+        matches = [
+            child for description in descriptions for child in description if child.tag == tag
+        ]
+        if (
+            len(matches) != 1
+            or len(list(document.iter(tag))) != 1
+            or any(tag in element.attrib for element in document.iter())
+            or matches[0].attrib
+            or len(matches[0])
+            or matches[0].text != value
+        ):
+            raise ValueError
+
+
+def _check_xml(body: bytes) -> None:
+    document = _safe_xml(body)
+    if (
+        document.tag != _CII_ROOT
+        or document.findtext(
+            "{*}ExchangedDocumentContext/{*}GuidelineSpecifiedDocumentContextParameter/{*}ID"
+        )
+        != "urn:cen.eu:en16931:2017"
+        or document.findtext("{*}ExchangedDocument/{*}TypeCode") not in {"380", "381"}
+    ):
         raise ValueError
 
-    # The packaged validator can log invalid values. It runs only in the isolated process.
-    import facturx
+    # The shared local validator runs both the packaged XSD and EN 16931 rules.
+    # Its diagnostics stay inside the isolated process.
+    from invoices.documents.validation import check_xml
 
-    facturx.xml_check_xsd(body, flavor="factur-x", level="en16931")
-    document = ET.fromstring(body)
-    required = (
-        "{*}ExchangedDocumentContext/{*}GuidelineSpecifiedDocumentContextParameter/{*}ID",
-        "{*}ExchangedDocument/{*}ID",
-        "{*}ExchangedDocument/{*}TypeCode",
-        "{*}ExchangedDocument/{*}IssueDateTime/{*}DateTimeString",
-        _AGREEMENT + "/{*}SellerTradeParty/{*}Name",
-        _AGREEMENT + "/{*}BuyerTradeParty/{*}Name",
-        _SETTLEMENT + "/{*}InvoiceCurrencyCode",
-        _AMOUNTS + "/{*}TaxTotalAmount",
-        _AMOUNTS + "/{*}GrandTotalAmount",
-    )
-    lines = document.findall(_LINE)
-    line_fields = (
-        "{*}SpecifiedTradeProduct/{*}Name",
-        "{*}SpecifiedLineTradeSettlement/{*}SpecifiedTradeSettlementLineMonetarySummation/{*}LineTotalAmount",
-    )
-    if not lines or any(not (document.findtext(path) or "").strip() for path in required):
-        raise ValueError
-    if any(not (line.findtext(path) or "").strip() for line in lines for path in line_fields):
+    if check_xml(body):
         raise ValueError
 
 

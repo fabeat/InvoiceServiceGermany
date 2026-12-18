@@ -20,6 +20,22 @@ if [[ -e "$target" || -L "$target" ]]; then
   echo 'Installation directory must not already exist.' >&2
   exit 2
 fi
+# Check from the root so an inaccessible ancestor cannot appear to be missing.
+ancestor=
+remaining=${target#/}
+while [[ "$remaining" == */* ]]; do
+  component=${remaining%%/*}
+  remaining=${remaining#*/}
+  ancestor="$ancestor/$component"
+  if [[ -e "$ancestor" || -L "$ancestor" ]]; then
+    if [[ ! -d "$ancestor" || ! -x "$ancestor" ]]; then
+      echo 'Existing installation ancestors must be searchable directories.' >&2
+      exit 2
+    fi
+  else
+    break
+  fi
+done
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 sed "s|INSTALL_DIR|$target|g" "$(dirname "$0")/verapdf-install.xml" > "$scratch/auto.xml"

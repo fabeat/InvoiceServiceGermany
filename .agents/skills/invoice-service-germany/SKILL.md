@@ -72,7 +72,7 @@ invoices download "$ID" --format pdf --output "$PDF_PATH"
 invoices download "$ID" --format xml --output "$XML_PATH"
 ```
 
-PDF ist das gespeicherte Original, XML das exakt eingebettete Original. Neue geschützte Zielpfade verwenden. Die CLI prüft vor dem Speichern den vom Server gelieferten `Content-Digest` mit SHA-256 sowie die Dokumentstruktur. Bei Original-PDFs verlangt sie eine eingebettete `factur-x.xml`. Sie prüft eingebettetes und separat geladenes XML gegen das lokale Factur-X-Schema. Dafür ist ein aktualisierter Server erforderlich. Zusätzlich die PDF-Prüfsumme mit `sha256` aus `status` vergleichen und beide Dateien nach dem betrieblichen Aufbewahrungsverfahren sichern. Bei deaktiviertem Dienstarchiv trägt der Client die Archivierungsverantwortung.
+PDF ist das gespeicherte Original, XML das exakt eingebettete Original. Neue geschützte Zielpfade verwenden. Die CLI prüft vor dem Speichern den vom Server gelieferten `Content-Digest` mit SHA-256 sowie die Dokumentstruktur. Bei Original-PDFs prüft sie die Zuordnung der eingebetteten `factur-x.xml` und die XMP-Metadaten. Für eingebettetes und separat geladenes XML prüft sie Profil und Belegart (380 oder 381). Dafür ist ein aktualisierter Server erforderlich. Zusätzlich die PDF-Prüfsumme mit `sha256` aus `status` vergleichen und beide Dateien nach dem betrieblichen Aufbewahrungsverfahren sichern. Bei deaktiviertem Dienstarchiv trägt der Client die Archivierungsverantwortung.
 
 ## Wiederaufnahme nach verlorener Antwort
 

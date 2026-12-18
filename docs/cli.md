@@ -65,13 +65,21 @@ Die zurückgegebene `id` als `INVOICE_ID` verwenden. Bei `archive_pending`
 nach 30 Sekunden erneut den Status abfragen. Erst bei `issued` beide Dateien
 abrufen und die PDF-Prüfsumme mit `sha256` im Status vergleichen.
 
-Vor dem Speichern prüft die CLI den vom Server gelieferten `Content-Digest`
-mit SHA-256. Dafür ist ein aktualisierter Server erforderlich. Zusätzlich
-prüft die CLI die PDF-Struktur. Ein Original muss genau eine eingebettete
-`factur-x.xml` enthalten. Für die Vorschau genügt ein PDF ohne Anlage.
-Die CLI prüft sowohl eingebettetes als auch separat abgerufenes XML gegen
-das lokale Factur-X-Schema für EN 16931. Die vollständige fachliche und
-PDF/A-Prüfung erfolgt bei der Ausstellung im Dienst. Der zusätzliche
+Vor dem Speichern vergleicht die CLI den vom Server gelieferten
+`Content-Digest` mit der SHA-256-Prüfsumme der übertragenen Bytes. Dafür ist
+ein aktualisierter Server erforderlich. Zusätzlich gelten folgende Prüfungen.
+
+- Das Original-PDF enthält genau eine `factur-x.xml`. Die Dateizuordnung
+  im PDF-Katalog und die Factur-X-Angaben in den XMP-Metadaten müssen
+  zu dieser Anlage und zum Profil EN 16931 passen.
+- Die CLI prüft eingebettetes und separat abgerufenes XML lokal gegen das
+  Schema und die EN-16931-Regeln des Dienstes. Sie akzeptiert
+  das Profil `urn:cen.eu:en16931:2017` und die Belegarten `380` (Rechnung)
+  und `381` (Vollstorno).
+- Eine Vorschau enthält keine eingebettete Rechnung.
+
+Bei einer fehlgeschlagenen Prüfung legt die CLI keine Zieldatei an.
+Die Prüfung auf PDF/A erfolgt bei der Ausstellung im Dienst. Der zusätzliche
 Abgleich mit dem Status vergleicht den Download mit der bei der Ausstellung
 gespeicherten PDF-Prüfsumme.
 
