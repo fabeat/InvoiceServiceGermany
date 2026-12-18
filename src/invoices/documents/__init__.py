@@ -15,10 +15,26 @@ __all__ = [
     "assert_supported",
     "render_invoice",
     "render_preview",
+    "template_hash",
 ]
 
-_CLASSIC_TEMPLATE = Path(__file__).with_name("classic.typ")
-TEMPLATE_HASH = sha256(_CLASSIC_TEMPLATE.read_bytes()).hexdigest()
+_DIRECTORY = Path(__file__).parent
+_TEMPLATES = {
+    "classic": (_DIRECTORY / "classic.typ",),
+    "modern": (_DIRECTORY / "modern.typ", _DIRECTORY / "standard.typ"),
+    "minimal": (_DIRECTORY / "minimal.typ", _DIRECTORY / "standard.typ"),
+}
+
+
+def template_hash(template_id: str) -> str:
+    try:
+        files = _TEMPLATES[template_id]
+    except KeyError:
+        raise ValueError("Unknown invoice template") from None
+    digest = sha256()
+    for path in files:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
 
 
 class DocumentRenderError(RuntimeError):
@@ -107,9 +123,10 @@ def _payload(preview: Preview) -> dict[str, Any]:
 def _render(preview: Preview) -> bytes:
     payload = json.dumps(_payload(preview), ensure_ascii=False, separators=(",", ":"))
     try:
+        template = _TEMPLATES[preview.request.template.id][0]
         return typst.compile(
-            _CLASSIC_TEMPLATE,
-            root=_CLASSIC_TEMPLATE.parent,
+            template,
+            root=_DIRECTORY,
             sys_inputs={"payload": payload},
             ignore_system_fonts=True,
             pdf_standards=["a-3b"],

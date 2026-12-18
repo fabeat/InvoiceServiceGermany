@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import Callable
 from datetime import date, datetime
 from typing import Annotated, Literal
@@ -12,13 +13,16 @@ from invoices.archive import LocalArchive
 from invoices.contracts import (
     Cancellation,
     InvoicePage,
+    InvoiceRequest,
     InvoiceView,
     IssueRequest,
     IssuerSnapshot,
     Scope,
 )
+from invoices.documents import render_preview
 from invoices.documents.validation import embedded_xml
 from invoices.errors import Problem
+from invoices.service import fingerprint, prepare_preview
 
 type Key = Annotated[
     str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[!-~]+$")
@@ -32,39 +36,87 @@ def berlin_today() -> date:
     return datetime.now(ZoneInfo("Europe/Berlin")).date()
 
 
+def preview_response(
+    payload: InvoiceRequest, current: IssuerSnapshot, expected: str | None = None
+) -> Response:
+    prepared = prepare_preview(payload, current, berlin_today())
+    digest = fingerprint(prepared)
+    if expected and not secrets.compare_digest(expected, digest):
+        raise Problem(
+            409,
+            "preview_changed",
+            "Die Daten haben sich geändert. Bitte erstellen Sie eine neue Vorschau.",
+        )
+    pdf = render_preview(prepared)
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "X-Preview-Fingerprint": digest,
+            "Cache-Control": "no-store",
+            "Content-Disposition": 'inline; filename="entwurf.pdf"',
+        },
+    )
+
+
+def dispatch(
+    db: Engine,
+    archive: LocalArchive,
+    actor: str,
+    response: Response,
+    issuer: IssuerSnapshot,
+    key: str,
+    payload: IssueRequest | Cancellation,
+    original_id: UUID | None = None,
+    expected: str | None = None,
+    *,
+    prefix: str = "/v1/invoices",
+) -> InvoiceView:
+    view = issuance.submit(
+        db,
+        archive,
+        issuer,
+        actor,
+        key,
+        payload,
+        berlin_today(),
+        original_id,
+        expected,
+    )
+    if view.status == "failed":
+        raise Problem(422, "issuance_failed", "Die Prüfung des Belegs ist fehlgeschlagen.")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Location"] = f"{prefix}/{view.id}"
+    if view.status in jobs.ACTIVE:
+        response.status_code = 202
+        response.headers["Retry-After"] = "30"
+    return view
+
+
+def download(
+    db: Engine, archive: LocalArchive, invoice_id: UUID, issuer: IssuerSnapshot, extension: str
+) -> Response:
+    info = ledger.detail(db, issuer.issuer_id, invoice_id)
+    if info.status != "issued" or not info.sha256:
+        raise ledger.BillingConflict("Not issued")
+    pdf = archive.read(issuer.issuer_id, info.id, info.sha256)
+    data = pdf if extension == "pdf" else embedded_xml(pdf)
+    return Response(
+        data,
+        media_type=f"application/{extension}",
+        headers={
+            "Content-Disposition": f'attachment; filename="{info.number}.{extension}"',
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 def billing_routes(
     db: Engine, archive: LocalArchive, authorize: Callable[[Scope], Callable[..., IssuerSnapshot]]
 ) -> APIRouter:
     router = APIRouter(prefix="/v1/invoices")
     reader = Depends(authorize("invoice:read"))
-
-    def dispatch(
-        request: Request,
-        response: Response,
-        issuer: IssuerSnapshot,
-        key: str,
-        payload: IssueRequest | Cancellation,
-        original_id: UUID | None = None,
-        expected: str | None = None,
-    ) -> InvoiceView:
-        view = issuance.submit(
-            db,
-            archive,
-            issuer,
-            request.state.actor,
-            key,
-            payload,
-            berlin_today(),
-            original_id,
-            expected,
-        )
-        if view.status == "failed":
-            raise Problem(422, "issuance_failed", "Die Prüfung des Belegs ist fehlgeschlagen.")
-        response.headers["Location"] = f"/v1/invoices/{view.id}"
-        if view.status in jobs.ACTIVE:
-            response.status_code = 202
-            response.headers["Retry-After"] = "30"
-        return view
 
     @router.post("", responses={202: {"model": InvoiceView}})
     def issue(
@@ -75,7 +127,9 @@ def billing_routes(
         issuer: Annotated[IssuerSnapshot, Depends(authorize("invoice:issue"))],
         expected: Digest = None,
     ) -> InvoiceView:
-        return dispatch(request, response, issuer, key, payload, expected=expected)
+        return dispatch(
+            db, archive, request.state.actor, response, issuer, key, payload, expected=expected
+        )
 
     @router.post("/{invoice_id}/cancellations", responses={202: {"model": InvoiceView}})
     def cancel(
@@ -86,7 +140,9 @@ def billing_routes(
         key: Key,
         issuer: Annotated[IssuerSnapshot, Depends(authorize("invoice:cancel"))],
     ) -> InvoiceView:
-        return dispatch(request, response, issuer, key, payload, original_id=invoice_id)
+        return dispatch(
+            db, archive, request.state.actor, response, issuer, key, payload, original_id=invoice_id
+        )
 
     @router.get("")
     def list_invoices(
@@ -115,29 +171,13 @@ def billing_routes(
     def detail(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> InvoiceView:
         return ledger.detail(db, issuer.issuer_id, invoice_id)
 
-    def download(invoice_id: UUID, issuer: IssuerSnapshot, extension: str) -> Response:
-        info = detail(invoice_id, issuer)
-        if info.status != "issued" or not info.sha256:
-            raise ledger.BillingConflict("Not issued")
-        pdf = archive.read(issuer.issuer_id, info.id, info.sha256)
-        data = pdf if extension == "pdf" else embedded_xml(pdf)
-        return Response(
-            data,
-            media_type=f"application/{extension}",
-            headers={
-                "Content-Disposition": f'attachment; filename="{info.number}.{extension}"',
-                "X-Content-Type-Options": "nosniff",
-                "Cache-Control": "no-store",
-            },
-        )
-
     @router.get(
         "/{invoice_id}/pdf",
         response_class=Response,
         responses={200: {"content": {"application/pdf": {}}}},
     )
     def pdf(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
-        return download(invoice_id, issuer, "pdf")
+        return download(db, archive, invoice_id, issuer, "pdf")
 
     @router.get(
         "/{invoice_id}/xml",
@@ -145,6 +185,6 @@ def billing_routes(
         responses={200: {"content": {"application/xml": {}}}},
     )
     def xml(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
-        return download(invoice_id, issuer, "xml")
+        return download(db, archive, invoice_id, issuer, "xml")
 
     return router

@@ -241,7 +241,7 @@ def test_rendererfehler_bleibt_lokal_und_verraet_keine_daten(api, invoice, monke
     def fail(_):
         raise DocumentRenderError("vertrauliche Rechnung")
 
-    monkeypatch.setattr("invoices.api.render_preview", fail)
+    monkeypatch.setattr("invoices.routes.render_preview", fail)
     response = client.post("/v1/invoices/preview", json=invoice, headers=headers(tokens["a"]))
     assert_problem(response, 500, "preview_failed")
     assert "vertrauliche Rechnung" not in response.text

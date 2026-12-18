@@ -1,0 +1,208 @@
+// Required invoice fields are rendered here for both standard designs.
+// Values arrive as JSON and are always passed to text(), never evaluated.
+#let ink = rgb("#172c40")
+#let blue = rgb("#156b83")
+#let light = rgb("#eaf3f6")
+#let gray = rgb("#52606b")
+#let black = rgb("#222222")
+#let rule = rgb("#d5d9dc")
+#let mono = "DejaVu Sans Mono"
+
+#let logo(data) = {
+  if data.logo != none {
+    image(bytes(data.logo), format: "png", width: 30mm, height: 18mm, fit: "contain")
+  } else { [] }
+}
+
+#let modern-logo(data) = {
+  if data.logo != none {
+    box(fill: white, inset: 5pt, radius: 2pt, logo(data))
+  } else { [] }
+}
+
+#let issuer-address(data, color) = [
+  #text(fill: color, data.issuer.street)
+  #linebreak()
+  #text(fill: color, data.issuer.city + ", Deutschland")
+]
+
+#let brand(data, modern) = {
+  if modern {
+    block(width: 100%, fill: ink, inset: 12pt, radius: 3pt)[
+      #grid(columns: (1fr, auto), align: horizon,
+        [
+          #text(font: mono, size: 8pt, fill: rgb("#b8e3ee"))[AUSSTELLER]
+          #v(2mm)
+          #text(size: 19pt, weight: "bold", fill: white, data.issuer.name)
+          #v(1mm)
+          #issuer-address(data, white)
+        ],
+        modern-logo(data),
+      )
+    ]
+  } else {
+    grid(columns: (1fr, auto), align: horizon,
+      [
+        #text(size: 15pt, fill: black, data.issuer.name)
+        #v(1mm)
+        #issuer-address(data, gray)
+      ],
+      logo(data),
+    )
+    v(3mm)
+    line(length: 100%, stroke: 0.5pt + rule)
+  }
+}
+
+#let heading(data, modern) = {
+  let issued = data.number != none
+  let title = if data.original != none { "Stornorechnung" } else if issued { "Rechnung" } else { "Rechnungsvorschau" }
+  text(
+    font: if modern { mono } else { "New Computer Modern" },
+    size: if modern { 18pt } else { 25pt },
+    weight: if modern { "bold" } else { "regular" },
+    fill: if modern { blue } else { black },
+    title,
+  )
+}
+
+#let recipient(data) = {
+  text(size: 8.5pt, fill: gray)[Empfänger]
+  v(1mm)
+  text(weight: "bold", data.customer.name)
+  linebreak()
+  text(data.customer.street)
+  linebreak()
+  text(data.customer.city + ", Deutschland")
+}
+
+#let metadata(data) = {
+  if data.number != none {
+    text[Rechnungsnummer · #text(data.number)]
+  } else {
+    text[Rechnungsnummer · wird bei Ausstellung vergeben]
+  }
+  linebreak()
+  text[Ausstellungsdatum · #text(data.issue_date)]
+  linebreak()
+  text[Leistungszeitraum · #text(data.period_start) bis #text(data.period_end)]
+  if data.original != none {
+    linebreak()
+    text[Belegart · Stornorechnung (381)]
+    linebreak()
+    text[Originalrechnung · #text(data.original.number) vom #text(data.original.issue_date)]
+    linebreak()
+    text[Stornogrund · #text(data.original.reason)]
+  }
+  if data.reference != none {
+    linebreak()
+    text[Referenz · #text(data.reference)]
+  }
+}
+
+#let details(data, modern) = {
+  if modern {
+    heading(data, true)
+    v(3mm)
+    grid(
+      columns: (1fr, 1fr),
+      column-gutter: 9mm,
+      align: top,
+      recipient(data),
+      metadata(data),
+    )
+  } else {
+    recipient(data)
+    v(6mm)
+    heading(data, false)
+    v(2mm)
+    metadata(data)
+  }
+}
+
+#let positions(data, modern) = {
+  let wide = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)
+  let value-size = if wide { 8pt } else { 10.5pt }
+  let cells = data.lines.map(item => (
+    table.cell(breakable: false)[#text(item.description)],
+    [#text(size: value-size, item.quantity)],
+    [#text(size: value-size, item.unit_price)],
+    [#text(size: value-size, item.net)],
+  )).flatten()
+  table(
+    columns: if wide { (1fr, 29mm, 33mm, 37mm) } else { (1fr, 22mm, 30mm, 30mm) },
+    align: (left, right, right, right),
+    inset: (x: 4pt, y: if modern { 7pt } else { 5pt }),
+    stroke: (x, y) => if modern { (bottom: 0.4pt + rule) } else if y == 0 { (bottom: 0.6pt + black) } else { none },
+    fill: (x, y) => if modern and y == 0 { ink } else if modern and calc.odd(y) { light } else { none },
+    table.header(
+      ..("Leistung", "Menge", "Einzelpreis", "Netto").map(label =>
+        text(weight: "bold", fill: if modern { white } else { black }, label)
+      ),
+    ),
+    ..cells,
+  )
+}
+
+#let totals(data, modern) = {
+  let summary = [
+    #text[Zwischensumme netto · #text(data.net)]
+    #linebreak()
+    #text[Umsatzsteuer #text(str(data.tax_rate)) % · #text(data.tax)]
+    #v(2mm)
+    #text(size: 15pt, weight: "bold", fill: if modern { blue } else { black })[Gesamtbetrag · #text(data.gross)]
+  ]
+  if modern {
+    align(right, block(fill: light, inset: 9pt, radius: 3pt, summary))
+  } else {
+    align(right, summary)
+  }
+  if data.small_business {
+    v(3mm)
+    text[Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.]
+  }
+  v(5mm)
+  if data.original != none {
+    text[Die angegebenen Beträge vermindern die Forderung aus der Originalrechnung. Es ist keine Zahlung erforderlich.]
+  } else {
+    text[Zahlbar bis #text(data.due_date).]
+    if data.issuer.iban != none {
+      linebreak()
+      text[IBAN · #text(data.issuer.iban)]
+    }
+  }
+  linebreak()
+  text(fill: gray)[Steuernummer · #text(data.issuer.tax_number)]
+}
+
+#let invoice(data, design) = {
+  let modern = design == "modern"
+  let issued = data.number != none
+  let title = if data.original != none { "Stornorechnung" } else if issued { "Rechnung" } else { "Rechnungsvorschau" }
+  set document(title: title, author: "Rechnungsdienst")
+  set text(font: if modern { "Libertinus Serif" } else { "New Computer Modern" }, lang: "de", size: 10.5pt, fill: if modern { ink } else { black })
+  set par(leading: 0.65em)
+  set page(
+    paper: "a4",
+    margin: (top: 27mm, bottom: 23mm, x: 23mm),
+    header: [
+      #if not issued [
+        #align(right)[#text(font: mono, size: 9pt, weight: "bold", fill: if modern { blue } else { gray })[ENTWURF]]
+      ]
+      #v(2mm)
+      #line(length: 100%, stroke: if modern { 1.4pt + blue } else { 0.4pt + rule })
+    ],
+    footer: context [
+      #line(length: 100%, stroke: 0.4pt + rule)
+      #v(2mm)
+      #align(right)[#text(size: 9pt, fill: gray)[Seite #counter(page).display("1")]]
+    ],
+  )
+  brand(data, modern)
+  v(8mm)
+  details(data, modern)
+  v(5mm)
+  positions(data, modern)
+  v(4mm)
+  totals(data, modern)
+}

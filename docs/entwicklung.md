@@ -2,8 +2,9 @@
 
 ## Lokale Befehle
 
-Benötigt werden uv, just und Semgrep im Suchpfad. Die CI nutzt Semgrep
-1.189.0. `just check` prüft die Python-Quellen und Werkzeuge mit `p/python`,
+Benötigt werden uv, just, Node.js und Semgrep im Suchpfad. Die CI nutzt Semgrep
+1.189.0. `just check` prüft Python und JavaScript mit `p/python` und
+`p/javascript`, prüft die JavaScript-Syntax mit Node.js und
 führt Ruff für Lint und Format, Pyright und die Tests aus. Unter 90 %
 Zeilenabdeckung unter `src/invoices` einschließlich Migrationen scheitert die Prüfung. Semgrep lädt die
 Regeln aus der Registry. Die Belegvalidierung arbeitet lokal.
@@ -11,6 +12,7 @@ Regeln aus der Registry. Die Belegvalidierung arbeitet lokal.
 ```bash
 just install
 just check
+just proxy-check
 just export
 git diff --exit-code -- schemas
 uv build --wheel
@@ -70,8 +72,9 @@ erwartete Ausstellerversion. Nur eine darf gewinnen.
 `just proof` prüft den [Referenzfall](../tools/proof.py) und durchläuft
 die [FastAPI-Routen](../tools/demo.py) mit einer temporären SQLite-Datenbank
 je Steuerfall. Für Regelbesteuerung und Kleinunternehmer werden jeweils eine
-Rechnung und ein Vollstorno ausgestellt und aus dem Archiv gelesen. Die PDFs
-liegen anschließend unter `data/demo/`. Alle Beispiele sind synthetisch.
+Rechnung und ein Vollstorno ausgestellt und aus dem Archiv gelesen. Der Lauf umfasst alle drei Vorlagen.
+Die PDFs liegen unter `data/demo/` je Steuerfall. Classic liegt direkt im
+Ordner des Steuerfalls, Modern und Minimal in eigenen Unterordnern. Alle Beispiele sind synthetisch.
 
 Die CLI von [veraPDF](https://docs.verapdf.org/install/) muss im Suchpfad
 stehen. Alternativ installiert das folgende Beispiel die auf eine Prüfsumme
@@ -98,7 +101,7 @@ ist ein Testbeleg. Nur ein erfolgreicher Prozessabschluss gilt als bestanden.
 
 ## Abhängigkeiten
 
-Das Anwendungs-Wheel enthält eigenen Python-Code, das Classic-Layout und
+Das Anwendungs-Wheel enthält eigenen Python-Code, die UI, die drei Layouts und
 die Alembic-Migrationen. Typst, pypdf, factur-x und SaxonC sind
 Laufzeitabhängigkeiten. Typst verwendet gebündelte Schriften. Die Metadaten der
 verwendeten Python-Pakete nennen Apache-2.0 für die Typst-Bindung und BSD

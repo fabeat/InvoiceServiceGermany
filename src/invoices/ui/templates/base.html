@@ -1,0 +1,33 @@
+{% from "icons.html" import icon %}
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>{% block title %}Rechnungen{% endblock %} · Rechnungsservice</title>
+  <link rel="stylesheet" href="/ui/style.css">
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Zum Inhalt springen</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/ui/" aria-label="Rechnungsservice, zur Übersicht">
+        <span class="brand-mark">{{ icon('brand', 25) }}</span>
+        <span>Rechnungsservice</span>
+      </a>
+      <span class="topbar-divider" aria-hidden="true"></span>
+      <span class="workspace-label">Belegverwaltung</span>
+      <div class="issuer-chip">
+        <span class="issuer-icon">{{ icon('building', 18) }}</span>
+        <span class="issuer-text"><span class="issuer-caption">Aussteller</span><strong>{{ issuer.name }}</strong></span>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="main">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer"><div class="footer-inner"><span>Rechnungsservice</span><span>{{ icon('lock', 14) }} Geschützter Bereich</span></div></footer>
+</body>
+</html>

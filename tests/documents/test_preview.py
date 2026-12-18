@@ -1,4 +1,4 @@
-"""Tests for transient, local Classic invoice previews."""
+"""Tests for local invoice rendering and protected fields."""
 
 from datetime import date
 from io import BytesIO
@@ -8,6 +8,7 @@ from uuid import UUID
 import pytest
 import typst
 from PIL import Image
+from pydantic import ValidationError
 from pypdf import PdfReader
 from pypdf.generic import DictionaryObject, StreamObject
 
@@ -22,6 +23,7 @@ from invoices.contracts import (
     OriginalReference,
     Preview,
     ServicePeriod,
+    Template,
 )
 from invoices.documents import (
     DocumentRenderError,
@@ -29,11 +31,15 @@ from invoices.documents import (
     assert_supported,
     render_invoice,
     render_preview,
+    template_hash,
 )
+from invoices.documents.cii import build_xml
+from invoices.documents.validation import assemble, embedded_xml
+from invoices.domain import calculate
 
 
-@pytest.fixture
-def vorschau() -> Preview:
+@pytest.fixture(params=["classic", "modern", "minimal"])
+def vorschau(request: pytest.FixtureRequest) -> Preview:
     issuer = Issuer(
         name="Beispielstudio GmbH",
         street="Musterweg 1",
@@ -43,7 +49,7 @@ def vorschau() -> Preview:
         tax_number="22/123/45678",
         tax_category="standard",
     )
-    request = InvoiceRequest(
+    invoice_request = InvoiceRequest(
         schema_version="1",
         external_reference="example-2026-11",
         customer=Customer(
@@ -66,10 +72,11 @@ def vorschau() -> Preview:
             )
         ],
         payment_terms_days=14,
+        template=Template(id=request.param),
     )
     return Preview(
         issuer=IssuerSnapshot(issuer_id=UUID(int=1), version=1, profile=issuer),
-        request=request,
+        request=invoice_request,
         totals=CalculatedInvoice(
             line_net_cents=(320000,),
             net_cents=320000,
@@ -87,7 +94,7 @@ def test_standardvorschau_enthaelt_pflichtangaben(vorschau: Preview) -> None:
     assert pdf.startswith(b"%PDF-")
     reader = PdfReader(BytesIO(pdf))
     assert len(reader.pages) == 1
-    text = reader.pages[0].extract_text()
+    text = " ".join(reader.pages[0].extract_text().split())
     for expected in (
         "ENTWURF",
         "Beispielstudio GmbH",
@@ -286,3 +293,82 @@ def test_technischer_fehler_verraet_keine_belegdaten(
     with pytest.raises(DocumentRenderError) as error:
         render_preview(vorschau)
     assert "Vertraulicher Beispielwert" not in str(error.value)
+
+
+def test_vorlagen_sind_versioniert_und_unbekannte_ids_werden_abgewiesen(
+    vorschau: Preview,
+) -> None:
+    hashes = {template_hash(name) for name in ("classic", "modern", "minimal")}
+    assert len(hashes) == 3
+    assert (
+        template_hash("classic")
+        == "0bcbc6cbbde2429be1ddb2859d76b89438d31cb7c754762004f856dedf24032a"
+    )
+    with pytest.raises(ValidationError):
+        Template.model_validate({"id": "../classic"})
+    with pytest.raises(ValueError, match="Unknown invoice template"):
+        template_hash("../classic")
+    invalid = vorschau.request.template.model_copy(update={"id": "../classic"})
+    preview = vorschau.model_copy(
+        update={"request": vorschau.request.model_copy(update={"template": invalid})}
+    )
+    with pytest.raises(DocumentRenderError, match="could not be rendered"):
+        render_preview(preview)
+
+
+def test_lange_namen_und_referenzen_bleiben_vollstaendig(vorschau: Preview) -> None:
+    issuer = vorschau.issuer.profile.model_copy(update={"name": "Ä" * 160})
+    customer = vorschau.request.customer.model_copy(update={"name": "Ü" * 160})
+    request = vorschau.request.model_copy(
+        update={"customer": customer, "external_reference": "Ö" * 160}
+    )
+    preview = vorschau.model_copy(
+        update={
+            "issuer": vorschau.issuer.model_copy(update={"profile": issuer}),
+            "request": request,
+        }
+    )
+    reader = PdfReader(BytesIO(render_preview(preview)))
+    text = "".join(page.extract_text() for page in reader.pages)
+    for character in ("Ä", "Ü", "Ö"):
+        assert text.count(character) >= 160
+
+
+@pytest.mark.parametrize("storno", [False, True])
+def test_echte_xml_einbettung_bei_umlauten_und_seitenumbruechen(
+    vorschau: Preview, storno: bool
+) -> None:
+    issuer = vorschau.issuer.profile.model_copy(
+        update={"name": "Überprüfung & Söhne GmbH", "street": "Äußere Straße 42"}
+    )
+    customer = vorschau.request.customer.model_copy(
+        update={"name": "Müller & Töchter", "street": "Grüner Weg 8"}
+    )
+    line = vorschau.request.lines[0].model_copy(update={"description": "Beratung für Qualität"})
+    request = vorschau.request.model_copy(update={"customer": customer, "lines": [line] * 60})
+    logo = BytesIO()
+    Image.new("RGBA", (40, 20), (12, 72, 110, 255)).save(logo, format="PNG")
+    snapshot = IssuanceSnapshot(
+        issuer=vorschau.issuer.model_copy(update={"profile": issuer, "logo": logo.getvalue()}),
+        request=request,
+        totals=calculate(request, issuer),
+        issue_date=vorschau.issue_date,
+        due_date=vorschau.due_date,
+        number="ST-2026-002" if storno else "RE-2026-001",
+        original=OriginalReference(
+            number="RE-2026-001", issue_date=date(2026, 12, 16), reason="Falsche Zuordnung"
+        )
+        if storno
+        else None,
+    )
+    source = render_invoice(snapshot)
+    xml = build_xml(snapshot)
+    pdf = assemble(source, xml)
+    assert embedded_xml(pdf) == xml
+    reader = PdfReader(BytesIO(pdf))
+    assert len(reader.pages) > 2
+    assert len(reader.pages[0].images) == 1
+    text = " ".join(page.extract_text() for page in reader.pages)
+    for expected in ("Überprüfung & Söhne GmbH", "Müller & Töchter", "Beratung für Qualität"):
+        assert expected in text
+    assert "ENTWURF" not in text

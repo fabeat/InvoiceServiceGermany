@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import os
-import secrets
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,12 +30,14 @@ from invoices.contracts import (
     TaxCategory,
 )
 from invoices.database import ApiKey, database_url, engine_for, key_digest
-from invoices.documents import DocumentRenderError, UnsupportedGlyph, render_preview
+from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
 from invoices.errors import Problem
 from invoices.persistence import Conflict, get_issuer, update_issuer
-from invoices.routes import Digest, berlin_today, billing_routes
-from invoices.service import fingerprint, normalize_logo, prepare_preview
+from invoices.routes import Digest, billing_routes, preview_response
+from invoices.service import normalize_logo
+from invoices.ui import ui_routes
+from invoices.ui.access import ui_access
 
 
 class Error(Record):
@@ -118,6 +119,7 @@ type Version = Annotated[int, Header(alias="X-Issuer-Version", ge=1)]
 
 
 def create_app(engine: Engine | None = None, *, archive_root: Path | None = None) -> FastAPI:
+    access = ui_access()
     db = engine if engine is not None else engine_for(database_url())
 
     archive = LocalArchive(archive_root or Path(os.environ.get("ARCHIVE_ROOT", "data/archive")))
@@ -313,24 +315,9 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         current: Annotated[IssuerSnapshot, Depends(authorize("invoice:preview"))],
         expected: Digest = None,
     ) -> Response:
-        prepared = prepare_preview(payload, current, berlin_today())
-        digest = fingerprint(prepared)
-        if expected and not secrets.compare_digest(expected, digest):
-            raise Problem(
-                409,
-                "preview_changed",
-                "Die Daten haben sich geändert. Bitte erstellen Sie eine neue Vorschau.",
-            )
-        pdf = render_preview(prepared)
-        return Response(
-            pdf,
-            media_type="application/pdf",
-            headers={
-                "X-Preview-Fingerprint": digest,
-                "Cache-Control": "no-store",
-                "Content-Disposition": 'inline; filename="entwurf.pdf"',
-            },
-        )
+        return preview_response(payload, current, expected)
 
     app.include_router(billing_routes(db, archive, authorize))
+    if access:
+        app.include_router(ui_routes(db, archive, access))
     return app

@@ -120,8 +120,12 @@
       "additionalProperties": false,
       "properties": {
         "id": {
-          "const": "classic",
           "default": "classic",
+          "enum": [
+            "classic",
+            "modern",
+            "minimal"
+          ],
           "title": "Id",
           "type": "string"
         }

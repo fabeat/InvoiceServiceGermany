@@ -16,11 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 
 
-def run(directory: Path, small: bool) -> None:
+def run(directory: Path, small: bool, design: str) -> None:
     engine = engine_for(f"sqlite:///{directory / 'demo.db'}")
     migrate(engine)
     profile = json.loads((EXAMPLES / "issuer.json").read_text())
     payload = json.loads((EXAMPLES / "invoice.json").read_text())
+    payload["template"]["id"] = design
     if small:
         profile["tax_category"] = "small_business"
         payload["lines"][0]["tax_category"] = "small_business"
@@ -48,7 +49,10 @@ def run(directory: Path, small: bool) -> None:
                 or embedded_xml(pdf.content) != xml.content
             ):
                 raise ValueError("Invalid archive response")
-            output = ROOT / "data/demo" / profile["tax_category"] / (name + ".pdf")
+            folder = ROOT / "data/demo" / profile["tax_category"]
+            if design != "classic":
+                folder /= design
+            output = folder / (name + ".pdf")
             output.parent.mkdir(exist_ok=True, parents=True)
             output.write_bytes(pdf.content)
             print("PASS", output.relative_to(ROOT), info["gross_cents"], "ct")
@@ -59,5 +63,6 @@ def run(directory: Path, small: bool) -> None:
 
 if __name__ == "__main__":
     for small_business in (False, True):
-        with TemporaryDirectory() as work:
-            run(Path(work).resolve(), small_business)
+        for template in ("classic", "modern", "minimal"):
+            with TemporaryDirectory() as work:
+                run(Path(work).resolve(), small_business, template)

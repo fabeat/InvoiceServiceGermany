@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}{{ invoice.number }}{% endblock %}
+{% block content %}
+  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> {% if invoice.original_id %}Stornobeleg{% else %}Belegdetails{% endif %}</p>
+      <h1>{{ invoice.number }}</h1>
+      <p class="lead">{% if invoice.status == 'issued' %}Ausgestellt{% else %}Erstellt{% endif %} am {{ invoice.issue_date|datum }}</p>
+    </div>
+    <span class="badge badge-{{ invoice.status }}">{{ invoice.status|state }}</span>
+  </div>
+  {% if invoice.status == 'reserved' or invoice.status == 'archive_pending' %}
+  <div class="notice notice-info" role="status">
+    {% if invoice.status == 'reserved' %}Der Beleg wird geprüft.{% else %}Die Archivierung läuft.{% endif %}
+    Der Download steht nach erfolgreicher Ausstellung zur Verfügung.
+    <a class="text-link" href="/ui/invoices/{{ invoice.id }}">Status aktualisieren {{ icon('refresh', 15) }}</a>
+  </div>
+  {% elif invoice.status == 'failed' %}
+  <div class="notice notice-error" role="alert">Die Ausstellung ist fehlgeschlagen. Für diesen Beleg steht kein Download zur Verfügung.</div>
+  {% endif %}
+  <div class="detail-grid">
+    <section class="panel">
+      <div class="panel-heading"><div><h2>Belegübersicht</h2><p>Angaben zum gespeicherten Beleg</p></div></div>
+      <div class="detail-body">
+        {% if snapshot %}
+        <div class="address-block">
+          <p class="field-caption">Rechnungsempfänger</p>
+          <strong>{{ snapshot.request.customer.name }}</strong>
+          <span>{{ snapshot.request.customer.street }}</span>
+          <span>{{ snapshot.request.customer.postal_code }} {{ snapshot.request.customer.city }}</span>
+        </div>
+        <dl class="facts">
+          <div><dt>Leistungszeitraum</dt><dd>{{ snapshot.request.service_period.start|datum }} – {{ snapshot.request.service_period.end|datum }}</dd></div>
+          {% if not invoice.original_id and snapshot.due_date %}<div><dt>Fällig am</dt><dd>{{ snapshot.due_date|datum }}</dd></div>{% endif %}
+          {% if snapshot.original %}<div><dt>Stornogrund</dt><dd>{{ snapshot.original.reason }}</dd></div>{% endif %}
+        </dl>
+        {% endif %}
+        <dl class="facts">
+          <div><dt>Referenz</dt><dd>{{ invoice.reference or '–' }}</dd></div>
+          {% if invoice.original_id %}<div><dt>Originalbeleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.original_id }}">Original öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+          {% if invoice.cancellation_id %}<div><dt>Stornobeleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.cancellation_id }}">Storno öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+          {% if invoice.replaces_invoice_id %}<div><dt>Ersetzt Beleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.replaces_invoice_id }}">Beleg öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+        </dl>
+      </div>
+    </section>
+    <aside class="panel totals-panel" aria-labelledby="totals-title">
+      <div class="panel-heading"><div><h2 id="totals-title">Beträge</h2><p>In Euro</p></div></div>
+      <div class="detail-body">
+        <dl class="totals">
+          <div><dt>Nettobetrag</dt><dd>{{ invoice.net_cents|money }}</dd></div>
+          <div><dt>Umsatzsteuer</dt><dd>{{ invoice.tax_cents|money }}</dd></div>
+          <div class="total-row"><dt>Bruttobetrag</dt><dd>{{ invoice.gross_cents|money }}</dd></div>
+        </dl>
+      </div>
+    </aside>
+  </div>
+  {% if snapshot %}
+  <section class="panel positions-panel">
+    <div class="panel-heading"><div><h2>Positionen</h2><p>Angaben aus dem gespeicherten Auftrag</p></div></div>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">Beschreibung</th><th scope="col">Menge</th><th scope="col">Einheit</th><th scope="col" class="amount">Netto</th></tr></thead>
+      <tbody>{% for line in snapshot.request.lines %}<tr><td>{{ line.description }}</td><td>{{ line.quantity }}</td><td>{% if line.unit == 'HUR' %}Stunden{% else %}Stück{% endif %}</td><td class="amount nowrap">{{ (0 - snapshot.totals.line_net_cents[loop.index0] if invoice.original_id else snapshot.totals.line_net_cents[loop.index0])|money }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% endif %}
+  {% if invoice.status == 'issued' %}
+  <div class="action-bar">
+    <div class="action-group">
+      <a class="button button-primary" href="/ui/invoices/{{ invoice.id }}/pdf">{{ icon('download', 18) }} PDF herunterladen</a>
+      <a class="button button-secondary" href="/ui/invoices/{{ invoice.id }}/xml">{{ icon('code', 18) }} XML herunterladen</a>
+    </div>
+    {% if can_cancel and not invoice.original_id and not invoice.cancellation_id %}
+    <button class="button button-danger-outline" type="button" data-open-dialog="cancel-dialog">{{ icon('refresh', 17) }} Stornieren</button>
+    {% endif %}
+  </div>
+  {% if can_cancel and not invoice.original_id and not invoice.cancellation_id %}
+  <dialog id="cancel-dialog" class="dialog" aria-labelledby="cancel-title">
+    <form id="cancel-form" method="post" action="/ui/invoices/{{ invoice.id }}/cancel" data-invoice-id="{{ invoice.id }}">
+      <div class="dialog-heading"><span class="dialog-icon">{{ icon('refresh', 21) }}</span><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">{{ icon('close', 19) }}</button></div>
+      <h2 id="cancel-title">Beleg stornieren</h2>
+      <p>Es wird ein eigener Stornobeleg mit Bezug auf {{ invoice.number }} erstellt. Das Original bleibt erhalten.</p>
+      <label for="cancel-reason">Stornogrund</label>
+      <textarea id="cancel-reason" name="reason" required maxlength="160" rows="3" placeholder="Grund für das Storno"></textarea>
+      <div class="notice notice-error" id="cancel-error" role="alert" hidden></div>
+      <div class="dialog-actions"><button type="button" class="button button-secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button button-danger">Storno bestätigen</button></div>
+    </form>
+  </dialog>
+  {% endif %}
+  {% endif %}
+{% endblock %}

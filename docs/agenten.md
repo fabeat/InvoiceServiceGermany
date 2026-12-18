@@ -29,6 +29,15 @@ Vertragsänderungen beim Hauptagenten anfordern.
 | [invoice_ui](../.codex/agents/invoice_ui.toml) | `ui/` | `tests/ui/` | D2 optionale UI |
 | [invoice_qa](../.codex/agents/invoice_qa.toml) | keine | `tests/acceptance/` | D3 Abnahme über die API |
 
+## Unabhängige Durchsicht
+
+Nach abgeschlossener Implementierung und Integration prüft
+[invoice_review](../.codex/agents/invoice_review.toml) den benannten
+Commit-Bereich. Pro Agent einen Bereich und konkrete Dateien zuweisen.
+Zugriffsgrenzen, Dokumente und Browserabläufe können unabhängig geprüft
+werden. Die Reviewer ändern keine Dateien. Die koordinierende Instanz
+prüft die gemeldeten Fälle und stellt sie zur Entscheidung vor.
+
 ## Reihenfolge
 
 Maximal drei Unteragenten gleichzeitig als Projektvorschlag. Am Ende jeder

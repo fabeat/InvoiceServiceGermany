@@ -235,3 +235,20 @@ def test_falsche_archivquittung_fuehrt_nicht_zur_ausgabe(
     row = invoice_row(engine, reserved[1])
     assert (row.status, row.error, row.pdf) == ("archive_pending", "archive_failed", PDF)
     documents.assert_called_once()
+
+
+def test_ausgefallene_vorlage_beendet_den_worker_nicht(
+    engine: Engine,
+    reserved: tuple[UUID, UUID],
+    archive: LocalArchive,
+    documents: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "rule_version", Mock(side_effect=FileNotFoundError()))
+        jobs.recover(engine, archive)
+    assert invoice_row(engine, reserved[1]).status == "reserved"
+    documents.assert_not_called()
+    monkeypatch.setattr(jobs, "time", lambda: 1031)
+    jobs.recover(engine, archive)
+    assert invoice_row(engine, reserved[1]).status == "issued"

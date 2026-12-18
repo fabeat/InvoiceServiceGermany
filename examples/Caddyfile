@@ -1,0 +1,22 @@
+{$UI_HOST} {
+	@workspace path /ui /ui/*
+	handle @workspace {
+		route {
+			request_header -Remote-Sub
+			request_header -X-UI-Proxy-Secret
+			request_header -X-API-Key
+			forward_auth {$TINYAUTH_UPSTREAM} {
+				uri /api/auth/caddy
+				copy_headers Remote-Sub
+			}
+			reverse_proxy {$INVOICE_UPSTREAM} {
+				header_up X-UI-Proxy-Secret {env.UI_PROXY_SECRET}
+				header_up -Authorization
+				header_up -Cookie
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

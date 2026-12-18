@@ -13,11 +13,14 @@ from invoices.contracts import (
     OriginalReference,
     Preview,
 )
-from invoices.documents import TEMPLATE_HASH
+from invoices.documents import template_hash
 from invoices.persistence import Counter, Event, Invoice
 from invoices.persistence.models import IssuerRecord
 
-RULES = f"classic-1:{TEMPLATE_HASH} / Factur-X 1.09.2 EN16931"
+
+def rule_version(prepared: Preview) -> str:
+    template = prepared.request.template.id
+    return f"{template}-1:{template_hash(template)} / Factur-X 1.09.2 EN16931"
 
 
 class MissingInvoice(Exception):
@@ -93,6 +96,7 @@ def summaries(
     number: str | None = None,
     status: str | None = None,
     reference: str | None = None,
+    search: str | None = None,
     start: date | None = None,
     end: date | None = None,
 ) -> InvoicePage:
@@ -115,6 +119,8 @@ def summaries(
     ):
         if value is not None:
             query = query.where(column == value)
+    if search:
+        query = query.where((Invoice.number == search) | (Invoice.reference == search))
     if cursor is not None:
         query = query.where(Invoice.sequence < cursor)
     if start:
@@ -187,6 +193,7 @@ def reserve(
     replaces_id: UUID | None = None,
 ) -> UUID:
     issuer_id = prepared.issuer.issuer_id
+    rules = rule_version(prepared)
     with Session(engine) as session, session.begin():
         # A first write serializes SQLite before any read and locks only this issuer in InnoDB.
         session.execute(
@@ -221,7 +228,7 @@ def reserve(
             operation_key=key,
             request_hash=request_hash,
             status="reserved",
-            rules=RULES,
+            rules=rules,
             link_active=1,
             snapshot=data.model_dump_json().encode(),
             logo=prepared.issuer.logo,

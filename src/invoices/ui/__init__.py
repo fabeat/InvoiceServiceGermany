@@ -1,0 +1,230 @@
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Literal
+from urllib.parse import urlencode
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import HTMLResponse
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from invoices import ledger
+from invoices.archive import LocalArchive
+from invoices.contracts import (
+    Cancellation,
+    InvoiceRequest,
+    InvoiceView,
+    IssueRequest,
+    IssuerSnapshot,
+)
+from invoices.persistence import get_issuer
+from invoices.routes import berlin_today, dispatch, download, preview_response
+from invoices.ui.access import Access, Grant, denied, single
+
+DIRECTORY = Path(__file__).parent
+STATES = {
+    "reserved": "In Prüfung",
+    "archive_pending": "Archivierung läuft",
+    "issued": "Ausgestellt",
+    "failed": "Fehlgeschlagen",
+}
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "img-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+)
+
+
+def money(cents: int) -> str:
+    euros, rest = divmod(abs(cents), 100)
+    sign = "−" if cents < 0 else ""
+    return sign + f"{euros:,}".replace(",", ".") + f",{rest:02d} €"
+
+
+@dataclass(frozen=True)
+class User:
+    grant: Grant
+    issuer: IssuerSnapshot
+
+
+def _defaults(user: User, today: str) -> dict[str, object]:
+    profile = user.issuer.profile
+    return {
+        "schema_version": "1",
+        "currency": "EUR",
+        "customer": {
+            "name": "",
+            "street": "",
+            "postal_code": "",
+            "city": "",
+            "country": "DE",
+            "capacity": "business",
+        },
+        "service_period": {"start": today, "end": today},
+        "lines": [
+            {
+                "description": "",
+                "quantity": "1",
+                "unit": "HUR",
+                "unit_net_cents": 0,
+                "tax_category": profile.tax_category,
+            }
+        ],
+        "payment_terms_days": profile.payment_terms_days,
+        "template": {"id": "classic"},
+    }
+
+
+def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
+    templates = Environment(
+        loader=FileSystemLoader(DIRECTORY / "templates"), autoescape=True, undefined=StrictUndefined
+    )
+    templates.filters.update(
+        money=money, datum=lambda d: d.strftime("%d.%m.%Y"), state=STATES.__getitem__
+    )
+
+    def current(request: Request) -> User:
+        grant = access.authorize(request)
+        with Session(db) as session:
+            try:
+                issuer = get_issuer(session, grant.issuer_id)
+            except LookupError:
+                raise denied() from None
+        return User(grant, issuer)
+
+    auth = Depends(current)
+    router = APIRouter(prefix="/ui", include_in_schema=False, dependencies=[auth])
+
+    def page(name: str, user: User, **context: object) -> HTMLResponse:
+        editor = user.grant.role == "editor"
+        html = templates.get_template(name).render(
+            issuer=user.issuer.profile,
+            csrf=access.token(user.grant),
+            can_issue=editor,
+            can_cancel=editor,
+            **context,
+        )
+        return HTMLResponse(
+            html,
+            headers={
+                "Content-Security-Policy": CSP,
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+            },
+        )
+
+    def asset(name: str, media_type: str) -> Response:
+        return Response(
+            (DIRECTORY / name).read_bytes(),
+            media_type=media_type,
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
+    @router.get("/style.css")
+    def style() -> Response:
+        return asset("style.css", "text/css")
+
+    @router.get("/app.js")
+    def script() -> Response:
+        return asset("app.js", "text/javascript")
+
+    @router.get("/")
+    def listing(
+        user: Annotated[User, auth],
+        q: Annotated[str, Query(max_length=160)] = "",
+        status: Literal["", "issued", "reserved", "archive_pending", "failed"] = "",
+        cursor: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    ) -> HTMLResponse:
+        result = ledger.summaries(
+            db,
+            user.grant.issuer_id,
+            search=q.strip(),
+            status=status or None,
+            cursor=cursor,
+            limit=25,
+        )
+        next_url = None
+        if result.next_cursor:
+            next_url = "/ui/?" + urlencode({"q": q, "status": status, "cursor": result.next_cursor})
+        return page("list.html", user, page=result, q=q, status=status, next_url=next_url)
+
+    @router.get("/new")
+    def new(user: Annotated[User, auth]) -> HTMLResponse:
+        if user.grant.role != "editor":
+            raise denied()
+        today = berlin_today().isoformat()
+        return page("new.html", user, today=today, defaults=_defaults(user, today))
+
+    @router.get("/invoices/{invoice_id}")
+    def detail(invoice_id: UUID, user: Annotated[User, auth]) -> HTMLResponse:
+        info = ledger.detail(db, user.grant.issuer_id, invoice_id)
+        with Session(db) as session:
+            snapshot = ledger.snapshot(ledger.find(session, user.grant.issuer_id, invoice_id))
+        return page("detail.html", user, invoice=info, snapshot=snapshot)
+
+    @router.get("/invoices/{invoice_id}/{extension}")
+    def original(
+        invoice_id: UUID, extension: Literal["pdf", "xml"], user: Annotated[User, auth]
+    ) -> Response:
+        return download(db, archive, invoice_id, user.issuer, extension)
+
+    @router.post("/preview")
+    def preview(payload: InvoiceRequest, user: Annotated[User, auth]) -> Response:
+        return preview_response(payload, user.issuer)
+
+    def confirmed(request: Request, action: str) -> str:
+        if single(request, "X-Confirm") != action:
+            raise denied()
+        try:
+            return str(UUID(single(request, "Idempotency-Key")))
+        except ValueError:
+            raise denied() from None
+
+    @router.post("/issue")
+    def issue(
+        request: Request,
+        response: Response,
+        payload: InvoiceRequest,
+        user: Annotated[User, auth],
+    ) -> InvoiceView:
+        key = confirmed(request, "issue")
+        fingerprint = single(request, "X-Preview-Fingerprint")
+        if not re.fullmatch(r"[a-f0-9]{64}", fingerprint):
+            raise denied()
+        return dispatch(
+            db,
+            archive,
+            user.grant.actor,
+            response,
+            user.issuer,
+            key,
+            IssueRequest(**dict(payload)),
+            expected=fingerprint,
+            prefix="/ui/invoices",
+        )
+
+    @router.post("/invoices/{invoice_id}/cancel")
+    def cancel(
+        request: Request,
+        response: Response,
+        invoice_id: UUID,
+        payload: Cancellation,
+        user: Annotated[User, auth],
+    ) -> InvoiceView:
+        return dispatch(
+            db,
+            archive,
+            user.grant.actor,
+            response,
+            user.issuer,
+            confirmed(request, "cancel"),
+            payload,
+            original_id=invoice_id,
+            prefix="/ui/invoices",
+        )
+
+    return router

@@ -5,7 +5,7 @@ from io import BytesIO
 from PIL import Image
 
 from invoices.contracts import InvoiceRequest, IssuerSnapshot, Preview
-from invoices.documents import TEMPLATE_HASH
+from invoices.documents import template_hash
 from invoices.domain import calculate
 
 
@@ -26,7 +26,7 @@ def fingerprint(preview: Preview) -> str:
     # The PDF may include volatile creation metadata. Bind approval to the data instead.
     digest = hashlib.sha256(preview.model_dump_json().encode())
     digest.update(hashlib.sha256(preview.issuer.logo or b"").digest())
-    digest.update(TEMPLATE_HASH.encode())
+    digest.update(template_hash(preview.request.template.id).encode())
     return digest.hexdigest()
 
 

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from invoices.archive import ArchiveError, LocalArchive
 from invoices.documents import render_invoice, validation
 from invoices.documents.cii import build_xml
-from invoices.ledger import RULES, record, snapshot
+from invoices.ledger import record, rule_version, snapshot
 from invoices.persistence import Invoice
 
 ACTIVE = ("reserved", "archive_pending")
@@ -93,10 +93,10 @@ def process(db: Engine, archive: LocalArchive, issuer_id: UUID, invoice_id: UUID
         data = snapshot(row)
         rules = row.rules
     if pdf is None:
-        if rules != RULES:
-            _finish(db, job, error="rule_version_changed", permanent=True)
-            return
         try:
+            if rules != rule_version(data):
+                _finish(db, job, error="rule_version_changed", permanent=True)
+                return
             pdf = validation.assemble(render_invoice(data), build_xml(data))
             validation.check_pdfa(pdf)
         except OSError, TimeoutExpired:

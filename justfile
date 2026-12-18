@@ -19,10 +19,14 @@ proof:
     uv run --locked python tools/proof.py reference.pdf
     uv run --locked python tools/demo.py
 
+proxy-check:
+    bash tools/check-proxy.sh
+
 semgrep:
-    semgrep scan --config p/python --metrics=off --disable-version-check --strict --error src tools
+    semgrep scan --config p/python --config p/javascript --metrics=off --disable-version-check --strict --error src tools
 
 check: semgrep
+    node --check src/invoices/ui/app.js
     uv run --locked ruff check .
     uv run --locked ruff format --check .
     uv run --locked pyright

@@ -2,10 +2,11 @@
 
 Ein eigenständiger Python-Dienst mit FastAPI für Rechnungsprozesse in Deutschland.
 
-**Stand P2 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P3 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
-Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Die Oberfläche,
-weitere Vorlagen, S3 Object Lock und der Prüfungsexport sind noch offen.
+Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
+Oberfläche hinter Tinyauth und drei feste Typst-Vorlagen sind integriert.
+Freie Vorlagen, S3 Object Lock und der Prüfungsexport sind noch offen.
 Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
 
 ## Lokal ausprobieren
@@ -46,9 +47,21 @@ Der Entwurf zeigt 32 Stunden zu 100,00 € netto, 608,00 € Umsatzsteuer und
 3.808,00 € brutto. Nur der Client speichert die PDF-Datei. Der Dienst legt
 weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
 
+## Vorlagen und Oberfläche
+
+Das Feld `template.id` wählt `classic` (Standard), `modern` oder `minimal`.
+Das Layout ist Teil der Vorschaufreigabe. Die Server-API und die Oberfläche
+verwenden dieselben Berechnungen, Dokumentprüfungen und Archivfunktionen.
+Hochgeladener Typst-Code wird nicht ausgeführt.
+
+Die [optionale Oberfläche mit Tinyauth](docs/oberflaeche.md) bietet eine
+Belegliste mit Suche, die Rechnungseingabe mit Vorschau und eine Detailansicht
+mit Downloads und Vollstorno. Sie bleibt ohne Aktivierung ausgeschaltet.
+Ein [Caddyfile](examples/Caddyfile) zeigt die Proxy-Konfiguration.
+
 ## Ausstellung ausprobieren
 
-Mit `just proof` lassen sich vier Testbelege unter `data/demo/` erzeugen.
+Mit `just proof` lassen sich zwölf Testbelege unter `data/demo/` erzeugen.
 Der Nachweis verwendet eigene temporäre Datenbanken, für die keine
 Zugangsdaten erforderlich sind. Alternativ am laufenden Dienst ausstellen.
 

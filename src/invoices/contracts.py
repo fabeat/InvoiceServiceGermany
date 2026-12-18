@@ -102,7 +102,7 @@ class InvoiceLine(Record):
 
 
 class Template(Record):
-    id: Literal["classic"] = "classic"
+    id: Literal["classic", "modern", "minimal"] = "classic"
 
 
 class InvoiceRequest(Record):
