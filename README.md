@@ -9,7 +9,9 @@ eigenständige Rechnungsstellung im Alltag.
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und drei Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
-Freie Vorlagen, S3 Object Lock und der Prüfungsexport sind noch offen.
+Die geplante Phase P4 umfasst unter anderem die atomare Ausstellung, wählbare
+Archivmodi und den Prüfungsexport. Eigene Vorlagen folgen erst nach P4.
+Umfang und Abnahme beschreibt der [P4-Plan](docs/p4.md).
 Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
 
 ## Lokal ausprobieren
@@ -143,6 +145,7 @@ Berechtigung zur Steuerbefreiung und den Leistungszeitpunkt nicht selbst.
 ## Weiterentwicklung
 
 - [Umsetzung, Reihenfolge und Abnahme](docs/umsetzung.md)
+- [P4-Plan mit Entscheidungen und Abnahmekriterien](docs/p4.md)
 - [Schnittstellen](docs/vertraege.md)
 - [Arbeitspakete für Codex](docs/agenten.md)
 - [Konventionen für Beiträge](AGENTS.md)

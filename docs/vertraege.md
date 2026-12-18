@@ -1,6 +1,8 @@
 # Schnittstellen der ersten Version
 
-Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten Stand.
+Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten
+Stand P2/P3. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
+die geltenden Verträge erst mit Umsetzung und Abnahme.
 
 ## Beispielauftrag für Vorschau und Ausstellung
 
@@ -69,9 +71,10 @@ lokaler Betreiber-CLI. Kein mandantenübergreifender API-Hauptschlüssel.
 | `POST /invoices/{id}/cancellations` | `invoice:cancel` | Separater Stornobeleg mit Grund und Originalbezug, eigener Idempotenzschlüssel |
 
 Für eine Korrektur nach Vollstorno referenziert ein neuer Auftrag über
-`replaces_invoice_id` den ursprünglichen Beleg. Für die später geplanten eigenen Vorlagen
-zunächst einen separaten Upload und anschließend eine Referenz auf die geprüfte
-Version verwenden. Der eigentliche Rechnungsauftrag bleibt reines JSON.
+`replaces_invoice_id` den ursprünglichen Beleg. Eigene Vorlagen sind nach P4
+geplant. Dafür ist ein separater Upload mit anschließender Versionsreferenz
+vorgesehen. Das aktuelle Feld `template` akzeptiert ausschließlich die drei
+genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
 
 ### Schutz vor überraschenden Änderungen
 
@@ -79,7 +82,7 @@ Version verwenden. Der eigentliche Rechnungsauftrag bleibt reines JSON.
   Fingerabdruck der Eingabe, der aufgelösten Konfiguration, des vorgesehenen
   Ausstellungsdatums und der berechneten Werte kann ein Client die Vorschau
   bestätigen. Dafür wird kein Entwurf gespeichert. Die Nummer ist ausgenommen.
-  Browser und LLM-Client senden den Fingerabdruck bei Freigabe zurück.
+  Die Oberfläche sendet den Fingerabdruck bei Freigabe zurück.
   Bei Änderung vor Ausstellung HTTP 409 und erneute Vorschau. Direkte API-Aufträge
   ohne Vorschau bleiben möglich.
 - Derselbe Idempotenzschlüssel beim selben Aussteller mit
@@ -107,3 +110,18 @@ Version verwenden. Der eigentliche Rechnungsauftrag bleibt reines JSON.
 | `CalculatedInvoice` | Fachkern | Positionen, Steuergruppen und Endbeträge in Cent |
 | `IssuanceSnapshot` | Anwendungsfall | Zusammengeführte Ausgabe mit Datum, Nummer, Typ, Vorlage und Referenzen |
 | `InvoiceView` | API | Bezüge, Summen, Bearbeitungsstatus und SHA-256 |
+
+## Geplante Änderungen an Vorschau und Belegabruf
+
+P4.1 verwendet bei der ersten Bestätigung die dann aktuelle Fassung der
+gewählten Vorlage. Ein reines Vorlagenupdate verlangt keine neue Freigabe.
+Änderungen an Eingabe, Stammdaten, Steuerregeln oder Ausstellungsdatum bleiben
+durch die Vorschauprüfung abgesichert. Direkte API-Aufträge ohne Vorschau
+bleiben möglich.
+
+Die atomare Ausstellung ersetzt die bisherige Vorabreservierung. Wiederholungen
+liefern das gesicherte Original ohne erneutes Rendern. Bei aktiviertem Archiv
+bleibt der Abruf bis zur Archivbestätigung gesperrt. Bei `disabled` bleiben
+Belegdaten, PDF und XML ohne Archivauftrag abrufbar. Die konkreten Verträge
+und Statuswerte werden mit der Umsetzung angepasst. Die vollständigen
+Abnahmekriterien stehen im [P4-Plan](p4.md).

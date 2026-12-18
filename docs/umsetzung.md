@@ -1,6 +1,6 @@
 # Implementierungsplan
 
-**Entwurf vom 17.12.2026** · [Verträge](vertraege.md) · [Arbeitspakete](agenten.md)
+**Stand 18.12.2026** · [Verträge](vertraege.md) · [Arbeitspakete](agenten.md) · [P4-Plan](p4.md)
 
 ## Ziel und Grenzen
 
@@ -11,24 +11,30 @@ Archivregeln. Belege werden immer im Kontext des Ausstellers erstellt. Eine
 aufrufende Plattform kann sowohl selbst Aussteller sein als auch im Auftrag
 eines anderen Ausstellers handeln. Dafür benötigt sie jeweils die passende Berechtigung.
 
-**Vorgeschlagener Zuschnitt für 0.1** — Inländische Leistungen in EUR,
-Nettopreise, Regelbesteuerung und Kleinunternehmerfall, Vorschau, Rechnung,
-vollständiges Storno, korrigierte Neuausstellung, Abruf und Archiv. Typst mit
-drei Vorlagen und optionaler eigener Vorlage. Die UI ist optional. Der Dienst
-stellt Belege zum Abruf bereit. Den Versand und seinen Nachweis übernimmt zunächst
-der aufrufende Client oder der Anwender.
+**Implementierter Stand P2/P3** — Inländische Leistungen in EUR, Nettopreise,
+Regelbesteuerung und Kleinunternehmerfall, Vorschau, Rechnung, vollständiges
+Storno, korrigierte Neuausstellung, Abruf und lokale Archivierung. Drei
+Typst-Vorlagen mit Akzentfarben und Logo sowie die optionale Oberfläche stehen
+zur Verfügung. Der geltende Schnittstellenstand steht in [vertraege.md](vertraege.md).
+
+**Geplanter Zuschnitt für P4** — Die Ausstellung, Archivierung und Betriebswege
+werden gemäß [P4-Plan](p4.md) weiterentwickelt. Optionaler SMTP-Versand kommt
+hinzu. Ohne aktivierten Versand übernimmt der Client die Zustellung.
+Die P4-Entscheidungen gelten erst nach Umsetzung und Abnahme.
 
 **Danach** — Eingangsrechnungen, Teilkorrekturen, Vorschuss und Schlussrechnung,
 Brutto-Festpreise, Auslandsfälle und B2G erst nach eigenen Referenzfällen.
 Vor einer Kanzleiintegration müssen dabei insbesondere RVG, Vorschüsse,
 Leistungszeitpunkt und externe Vergütungsvereinbarungen geklärt sein.
-Kein automatischer Ersatz eines bestehenden Rechnungssystems durch Version 0.1.
+Eigene isolierte Vorlagen folgen nach P4. MCP, Webhooks und Helm sind für die
+erste Veröffentlichung nicht vorgesehen. Version 0.1 ersetzt kein bestehendes
+Rechnungssystem automatisch.
 Kundenverzeichnis, Leistungskatalog und wiederkehrende Aufträge können später
 in einem Client entstehen.
 
-## Architekturvorschlag
+## Architektur im implementierten Stand
 
-Ein Python-Paket, ein deploybarer Dienst, ein Image. FastAPI und Pydantic für
+Ein Python-Paket und ein deploybarer Dienst nutzen FastAPI und Pydantic für
 HTTP und JSON Schema, synchrones SQLAlchemy 2 und Alembic für Datenhaltung,
 Typst für die Darstellung. Ein wiederanlaufender lokaler Job verarbeitet
 offene Archivaufträge. Die erste Version braucht keinen separaten Broker.
@@ -42,7 +48,7 @@ Forward Auth  → /ui/*     ─┘                                 │
                              Fachkern                 PDF und XML       Persistenz
                           Cent und Regeln             Validierung     Archivaufträge
                                                                             │
-                                                                 Datei oder S3
+                                                                 Lokales Archiv
 ```
 
 ## P0 · Gemeinsame Grundlage
@@ -86,6 +92,9 @@ Kleinunternehmerfall liefern die erwarteten Werte. Fremdzugriff scheitert.
 
 ## P2 · Verbindlich ausstellen, archivieren und wiederholen
 
+Der folgende Ablauf beschreibt den implementierten Stand. P4.1 ändert die
+Transaktionsgrenze gemäß [P4-Plan](p4.md).
+
 1. Rechte, Eingabe, Steuerfall und Ressourcen vorprüfen. In einer kurzen
    DB-Transaktion Idempotenzschlüssel und Auftrags-Hash sichern, Nummer vergeben
    und unveränderlichen Ausstellungsauftrag mit Datenstand speichern.
@@ -109,21 +118,22 @@ Kleinunternehmerfall liefern die erwarteten Werte. Fremdzugriff scheitert.
    Vorzeichen anhand einer validierten Referenz prüfen. Neuausstellung separat verknüpfen.
 
 **Abnahme** — Parallele Aufträge erzeugen eindeutige Nummern. Ein Client-Retry
-nach Verbindungsabbruch liefert dasselbe Ergebnis. Kein S3-Zugriff innerhalb
-einer Zählertransaktion. Das Original bleibt nach Storno und Änderungen an
+nach Verbindungsabbruch liefert dasselbe Ergebnis. Die lokale Archivierung
+folgt auf die Nummernvergabe. Das Original bleibt nach Storno und Änderungen an
 Stammdaten, Logo und Vorlagen bytegleich.
 
 ## P3 · Vorlagen und optionale Oberfläche
 
-Drei Designs mit gemeinsamer kontrollierter Ausgabe der Pflichtangaben
-vorsehen. Klassisch, Modern und Minimal müssen kurze und mehrseitige Belege,
+Im implementierten Stand drei Designs mit gemeinsamer kontrollierter Ausgabe
+der Pflichtangaben vorsehen. Klassisch, Modern und Minimal müssen kurze und mehrseitige Belege,
 lange Namen, Umlaute und verschiedene Logos korrekt darstellen. Eigene Typst-
-Vorlagen in einem isolierten Prozess ohne Netz, Secrets oder Hostzugriff
-verarbeiten. Paketabruf unterbinden. Ressourcen, Eingabelänge, Bildgrößen,
-Seiten und Laufzeit begrenzen. Benutzerdaten nie als Typst-Code interpolieren.
-Freie Layouts können sichtbare Werte verfälschen. Deshalb zuerst eingeschränkte
-Layout-Erweiterungen mit festem Rechnungsblock anbieten. Freie Vorlagen erst
-nach isolierter Prüfung und Freigabe je Version produktiv zulassen.
+Vorlagen sind ein Folgevorhaben. Dafür ist ein isolierter Prozess ohne
+Netz, Geheimnisse oder Hostzugriff erforderlich. Paketabruf unterbinden.
+Ressourcen, Eingabelänge, Bildgrößen, Seiten und Laufzeit begrenzen.
+Benutzerdaten nie als Typst-Code interpolieren.
+Freie Layouts können sichtbare Werte verfälschen. Die drei geprüften
+Vorlagen behalten einen festen Rechnungsblock. Freie Vorlagen sind erst
+nach isolierter Prüfung und Freigabe je Version vorgesehen.
 
 ### UI als zusätzlicher Zugang
 
@@ -183,28 +193,27 @@ Typst-Codes bleibt wie in [C2](agenten.md) als eigener Folgeauftrag
 gesperrt. Vor einer Freigabe sind die oben beschriebenen Isolationsgrenzen,
 Ressourcenlimits und ein Prüfverfahren je Vorlagenversion nachzuweisen.
 
-## P4 · Betrieb und Freigabe
+## P4 · Geplante Weiterentwicklung
 
-- SQLite mit lokalem persistentem Volume als einfacher Einstieg. Lokales
-  Dateiarchiv mit atomarer Ablage, Prüfsummen, restriktiven Rechten,
-  unabhängigen Sicherungen und Integritätsprüfung. Ein beschreibbares Volume
-  allein belegt keine Unveränderbarkeit. Im Betrieb das ergänzende Verfahren
-  dokumentieren. S3 je Aussteller konfigurierbar, Secrets nur über Referenzen.
-- Bei Object Lock die erste Objektversion mit `COMPLIANCE` und absoluten
-  Sperrfristen schreiben. Version-ID, SHA-256, Modus und Sperrende zurückprüfen.
-  Geschützten Index und Ereignisnachweise unabhängig sichern. Löschmarker,
-  zweite Version, Legal Hold, Schlüsselverlust und Providerwechsel im Test abdecken.
-- Aufbewahrungsregeln nach Unterlagenart. Beispiel einer 2026 ausgestellten
-  Rechnung, deren Buchungsbeleg ebenfalls 2026 entsteht, regulär bis Ende 2034.
-  Vor Löschung längere Pflichten und offene Verfahren prüfen. Keine automatische
-  Löschung allein aufgrund des Sperrendes. Speicherort und Zugriffsrechte klären.
-- Export je Aussteller mit Original-PDF, XML, Daten, Korrekturkette, Manifest,
-  Prüfsummen und Feldbeschreibung. Datenzugriff, Wiederherstellung, Migration,
-  Ausstieg, Verfahrensdokumentation und Kontrollprotokolle praktisch testen.
-  Die Betreiber ergänzen ihre eigenen Abläufe einschließlich Eingangsrechnungen.
-- MIT-Hinweise und Rechte der mitgelieferten Komponenten prüfen. Compose-Beispiele
-  für API allein sowie UI hinter Tinyauth. Keine echten Retentionssperren in CI.
-  Versioniertes Image mit Migration, Backup und Wiederherstellungsanleitung.
+Die Entscheidungen und vollständigen Abnahmekriterien stehen im
+[P4-Plan](p4.md). Reihenfolge und Dateigrenzen für die Arbeit stehen in
+[agenten.md](agenten.md).
+
+| Paket | Ziel |
+| --- | --- |
+| P4.1 | Nummer, Datenstand und geprüftes Original mit eingebettetem XML atomar sichern. Einen nötigen Archivauftrag gemeinsam anlegen. |
+| P4.2 | Pro Unternehmenskonto zwischen `disabled`, `local` und `s3` wählen. `local` ist der Standard. |
+| P4.3 | Lokales Archiv oder geprüftes S3 Object Lock im Modus `COMPLIANCE` nutzen. Bei aktiviertem Archiv erst nach Bestätigung ausliefern. |
+| P4.4 | Optional per SMTP versenden, Versuche protokollieren und temporäre Fehler erneut versuchen. |
+| P4.5 | REST-API, CLI und offiziellen LLM-Skill für die vorgesehenen Clients bereitstellen. |
+| P4.6 | Docker Compose und native Installation mit Python und pip oder uv unterstützen. Die buildfreie UI bleibt optional und extern authentifiziert. |
+| P4.7 | GoBD-Dokumentation, Export, Wiederherstellung, Prüfungen und Freigabe erarbeiten. |
+
+Ab dem ersten verbindlichen Ausstellungsauftrag stehen Archivmodus und
+aufgelöstes Ziel fest. Ein Wechsel erfordert ein neues Konto. Zugangsdaten
+können rotieren. Bei `disabled` bleiben Daten, PDF und XML abrufbar. Der Client
+übernimmt die Archivierung. Je Beleg enthält das Archiv ausschließlich die
+unveränderte ZUGFeRD-PDF mit extrahierbarem Original-XML.
 
 ## Referenzen für die Umsetzung
 
