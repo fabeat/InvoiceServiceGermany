@@ -110,6 +110,20 @@ def verify(env: dict[str, str], folder: Path) -> None:
             "invoice:read",
         )
     )["key"]
+    compose(
+        env,
+        "exec",
+        "-T",
+        "api",
+        "python",
+        "-I",
+        "-c",
+        "from io import BytesIO; from PIL import Image; import pillow_heif; "
+        "from invoices.documents.photos import prepare_image; "
+        "buf = BytesIO(); pillow_heif.from_pillow(Image.new('RGB', (96, 64))).save(buf); "
+        "jpg, page = prepare_image(buf.getvalue(), 'image/heic', False); "
+        "assert Image.open(BytesIO(jpg)).format == 'JPEG' and Image.open(BytesIO(page)).size == (96, 64)",
+    )
     auth = {"X-API-Key": key}
     preview, _ = request(api, "/v1/invoices/preview", headers=auth, payload=PAYLOAD)
     fingerprint = preview.headers["X-Preview-Fingerprint"]

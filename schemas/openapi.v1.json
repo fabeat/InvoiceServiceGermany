@@ -72,7 +72,7 @@
           },
           "filename": {
             "maxLength": 120,
-            "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.[pP][dD][fF]$",
+            "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.(?:[pP][dD][fF]|[jJ][pP][eE]?[gG]|[pP][nN][gG]|[hH][eE][iI][cCfF])$",
             "title": "Filename",
             "type": "string"
           },
@@ -80,6 +80,11 @@
             "pattern": "^[a-zA-Z0-9_-]{1,40}$",
             "title": "Id",
             "type": "string"
+          },
+          "strip_metadata": {
+            "default": false,
+            "title": "Strip Metadata",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1378,7 +1383,7 @@
                 },
                 "properties": {
                   "invoice": {
-                    "description": "Rechnungs-JSON mit attachments. Pro ID ein PDF-Feld mit demselben Namen.",
+                    "description": "Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF.",
                     "type": "string"
                   }
                 },
@@ -1566,7 +1571,7 @@
                 },
                 "properties": {
                   "invoice": {
-                    "description": "Rechnungs-JSON mit attachments. Pro ID ein PDF-Feld mit demselben Namen.",
+                    "description": "Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF.",
                     "type": "string"
                   }
                 },
@@ -1829,7 +1834,9 @@
         "responses": {
           "200": {
             "content": {
-              "application/pdf": {}
+              "application/pdf": {},
+              "image/jpeg": {},
+              "image/png": {}
             },
             "description": "Successful Response",
             "headers": {

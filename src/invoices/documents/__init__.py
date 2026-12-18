@@ -188,7 +188,8 @@ def _render(preview: Preview) -> bytes:
             if attachment.description is not None
             else None,
             "pages": [
-                f"annex-{index}-{page_index}.png" for page_index in range(1, len(images) + 1)
+                f"annex-{index}-{page_index}.{'jpg' if attachment.mime_type == 'image/jpeg' else 'png'}"
+                for page_index in range(1, len(images) + 1)
             ],
         }
         for index, (attachment, images) in enumerate(zip(attachments, pages, strict=True), start=1)

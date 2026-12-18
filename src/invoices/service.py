@@ -4,8 +4,31 @@ from io import BytesIO
 
 from PIL import Image
 
-from invoices.contracts import InvoiceRequest, IssuerSnapshot, Preview
+from invoices.contracts import (
+    MAX_ATTACHMENT_BYTES,
+    AttachmentError,
+    InvoiceRequest,
+    IssuerSnapshot,
+    Preview,
+)
+from invoices.documents import photos
 from invoices.domain import calculate, calculation
+
+
+def _prepare_attachments(request: InvoiceRequest) -> InvoiceRequest:
+    if not any(item.mime_type != "application/pdf" for item in request.attachments):
+        return request
+    prepared = []
+    remaining = MAX_ATTACHMENT_BYTES
+    for item in request.attachments:
+        if item.mime_type != "application/pdf":
+            content, page = photos.prepare_image(item.content, item.mime_type, item.strip_metadata)
+            item = item.prepared_image(content, page)
+        remaining -= len(item.content)
+        if remaining < 0:
+            raise AttachmentError
+        prepared.append(item)
+    return request.model_copy(update={"attachments": prepared})
 
 
 def prepare_preview(request: InvoiceRequest, issuer: IssuerSnapshot, today: date) -> Preview:
@@ -13,7 +36,7 @@ def prepare_preview(request: InvoiceRequest, issuer: IssuerSnapshot, today: date
     if days is None:
         days = issuer.profile.payment_terms_days
     return Preview(
-        request=request,
+        request=_prepare_attachments(request),
         issuer=issuer,
         issue_date=today,
         due_date=today + timedelta(days=days),
@@ -31,6 +54,8 @@ def fingerprint(preview: Preview) -> str:
     digest.update(hashlib.sha256(preview.issuer.logo or b"").digest())
     digest.update(calculation.TAX_RULE_REVISION.encode())
     digest.update(attachment_hashes(preview.request))
+    for item in preview.request.attachments:
+        digest.update(item.upload_digest)
     return digest.hexdigest()
 
 

@@ -18,6 +18,7 @@ required = {
     "invoices/client.py",
     "invoices/uploads.py",
     "invoices/documents/annex.py",
+    "invoices/documents/photos.py",
     "invoices/checksum.py",
     "invoices/document_check.py",
     "invoices/ui/app.js",

@@ -6,11 +6,14 @@ Schreibwege unregistriert. Die REST-API unter `/v1` verlangt weiterhin
 API-Schlüssel. Ein Benutzer kann je Installation genau einem Aussteller
 zugeordnet werden.
 
-## PDF-Anlagen
+## PDF- und Bildanlagen
 
-In beiden Eingabemodi lassen sich [PDF-Anlagen](anlagen.md) auswählen, beschreiben
-und entfernen. Die Vorschau zeigt alle Seiten. Der Originaldownload steht nach
-Freigabe der Rechnung in der Belegansicht bereit.
+In beiden Eingabemodi lassen sich [PDF- und Bildanlagen](anlagen.md) auswählen,
+beschreiben, verschieben und entfernen. Die Vorschau zeigt alle Seiten. Bei
+JPG, JPEG und PNG kann je Bild die Metadatenentfernung gewählt werden. Die
+Oberfläche warnt vor möglichen GPS-Daten und zeigt die Konvertierung von HEIC
+und HEIF zu JPG an. Nach Freigabe steht die ausgegebene Datei in der
+Belegansicht zum Download bereit.
 
 ## Voraussetzungen
 

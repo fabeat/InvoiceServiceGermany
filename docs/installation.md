@@ -2,6 +2,9 @@
 
 Für die Entwicklungsfassung nur synthetische Daten verwenden. Beide Wege
 liefern dieselbe REST-API und optional die eingebaute UI ohne Frontend-Build.
+Für [PDF- und Bildanlagen](anlagen.md) am Reverse Proxy mindestens 6 MiB je
+Upload zulassen. Arbeitsspeicher und temporären Speicher für die lokale
+Dokumentverarbeitung begrenzen und ausreichend dimensionieren.
 Die folgenden Befehle beginnen im Projektverzeichnis.
 
 ## Docker Compose

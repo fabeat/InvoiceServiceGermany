@@ -120,9 +120,19 @@ export function postJson(url, payload, headers = {}) {
 export function postInvoice(url, payload, attachments, headers = {}) {
   if (!attachments.length) return postJson(url, payload, headers);
   const form = new FormData();
-  const metadata = attachments.map(({ id, file, description }) => ({ id, filename: file.name, description: description.trim() || null }));
+  const mediaTypes = {
+    pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+    heic: "image/heic", heif: "image/heif"
+  };
+  const metadata = attachments.map(({ id, file, description, stripMetadata }) => ({
+    id, filename: file.name, description: description.trim() || null,
+    ...(stripMetadata ? { strip_metadata: true } : {})
+  }));
   form.append("invoice", JSON.stringify({ ...payload, attachments: metadata }));
-  for (const { id, file } of attachments) form.append(id, new Blob([file], { type: "application/pdf" }), file.name);
+  for (const { id, file } of attachments) {
+    const extension = file.name.split(".").pop().toLowerCase();
+    form.append(id, new Blob([file], { type: mediaTypes[extension] }), file.name);
+  }
   return send(url, form, null, headers);
 }
 

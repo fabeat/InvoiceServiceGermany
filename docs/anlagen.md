@@ -1,56 +1,78 @@
-# PDF-Anlagen zu einer Rechnung
+# PDF- und Bildanlagen zu einer Rechnung
 
-Eine Rechnung über eine Reise kann die Fahrkarten und den Hotelbeleg enthalten.
-Wer das Rechnungs-PDF öffnet oder druckt, sieht alle Seiten. Buchhaltungssoftware
-kann die hochgeladenen Dateien bytegenau aus der E-Rechnung übernehmen.
+Eine Rechnung über eine Reise kann einen Hotelbeleg und ein Foto des
+Fahrscheins enthalten. Alle Anlagen erscheinen in Vorschau und Rechnung als
+sichtbare Seiten. Die ausgegebenen Dateien stehen zusätzlich im ZUGFeRD-XML
+zum Einzelabruf bereit.
 
-## Entscheidung für zwei Darstellungen
+## Darstellung und Dateiinhalte
 
-| Wo | Inhalt | Zweck |
-| --- | --- | --- |
-| Sichtbare Rechnungsseiten | Anlagenverzeichnis und je Quellseite ein proportional eingepasstes Bild auf einer eigenen Seite | Lesen, Prüfen und Drucken mit durchgehender Seitennummerierung |
-| ZUGFeRD-XML | Je Anlage einmal das vollständige Original als Base64 in BT-125 | Automatische Verarbeitung und unveränderter Einzelabruf |
+| Eingabe | Datei im XML und beim Download |
+| --- | --- |
+| PDF | Originalbytes der statischen PDF-Datei |
+| JPG, JPEG, PNG | Standardmäßig exakt die hochgeladenen Bytes einschließlich Bildmetadaten |
+| JPG, JPEG, PNG mit `strip_metadata: true` | Neu kodiertes Bild ohne EXIF und andere Bildmetadaten. JPEG wird verlustbehaftet neu kodiert. |
+| HEIC, HEIF | Immer ein ausgerichtetes JPEG mit der Endung `.jpg` ohne Quellmetadaten. Die HEIC- oder HEIF-Datei wird nicht in den Beleg übernommen und nicht zum Download angeboten. |
 
 **Die einzige eingebettete Datei im Rechnungs-PDF ist `factur-x.xml`.**
-`Reisekosten.pdf` wird weder als weiterer PDF-Dateianhang eingebettet noch
-separat per E-Mail verschickt. Diese dritte Kopie würde die Datei vergrößern
-und eine weitere Zuordnung erfordern. Die [FeRD-FAQ zu rechnungsbegründenden
+Bei HEIC und HEIF versucht der Dienst die JPEG-Kodierung mit den
+Qualitätsstufen 95, 90 und 85. Falls nötig, verkleinert er die Auflösung und
+versucht diese Stufen erneut. Überschreitet die gesamte Gruppe nach der
+Konvertierung 5 MiB, wird sie abgewiesen.
+
+Die Anlagendateien stehen je einmal als Base64 in BT-125 des XML. Es gibt
+keine zusätzlichen PDF-Dateianhänge. Die [FeRD-FAQ zu rechnungsbegründenden
 Unterlagen](https://www.ferd-net.de/standards/zugferd-faq) beschreibt die
 Einbettung im XML für EN 16931 und die optionale zusätzliche PDF-Einbettung.
 
-Die sichtbare Darstellung ist eine Rastergrafik mit höchstens 150 dpi und
-1.800 Pixeln an der längsten Seite. Textsuche, Vektoren und Metadaten der
-Quelldatei bleiben im Original erhalten. Die Seitenbilder übernehmen keine
-interaktiven Elemente. Wer die Originale bekommt, erhält auch darin enthaltene
-Metadaten und gegebenenfalls unsichtbare Inhalte. Vor der Freigabe prüfen, ob
-alle Informationen für den Empfänger bestimmt sind. Eine optische Abdeckung
-allein entfernt vertrauliche Daten aus einer PDF-Datei unter Umständen nicht.
+Das Anlagenverzeichnis nennt die Dateien in Ausgabereihenfolge. Jede PDF-Quellseite
+und jedes Bild erhält eine eigene Seite. Das Seitenbild wird proportional
+eingepasst und hat höchstens 1.800 Pixel an der längsten Kante. PDF-Seiten
+werden mit höchstens 150 dpi gerendert. Bei Bildern wird die Orientierung
+berücksichtigt, einschließlich EXIF. Transparente Bereiche erscheinen in der
+Sichtansicht auf Weiß. Die sichtbaren Seiten übernehmen keine interaktiven
+Elemente.
 
-Die Rechnung selbst muss die Leistung nachvollziehbar beschreiben. Für die
-Position eignet sich etwa „Reisekosten zum Vor-Ort-Termin in Berlin am
-12.11.2026, Einzelbelege siehe Anlage 1“. Die strukturierten Rechnungsfelder
-müssen die umsatzsteuerlichen Pflichtangaben enthalten. Die Anlage ergänzt
-diese Angaben. Siehe [BMF, FAQ zur E-Rechnung, Frage 7a](https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html).
+Bildmetadaten können GPS-Standorte enthalten. Vor der Freigabe prüfen, welche
+Dateien und Metadaten der Empfänger erhalten soll. Bei unveränderten Dateien
+können auch unsichtbare Inhalte enthalten sein. Eine optische Abdeckung
+entfernt vertrauliche Daten aus einer PDF-Datei unter Umständen nicht.
+
+Die Rechnung selbst muss die Leistung nachvollziehbar beschreiben, etwa
+„Reisekosten zum Vor-Ort-Termin in Berlin am 12.11.2026, Einzelbelege siehe
+Anlage 1“. Die strukturierten Rechnungsfelder müssen die umsatzsteuerlichen
+Pflichtangaben enthalten. Die Anlage ergänzt diese Angaben. Siehe
+[BMF, FAQ zur E-Rechnung, Frage 7a](https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html).
 
 ## Bedienung
 
-Unter **Neue Rechnung** PDFs auswählen oder in die Ablagefläche ziehen.
-Jede Anlage hat eine optionale Beschreibung. Auch im JSON-Modus werden die
-Dateien über die PDF-Auswahl verwaltet. Das JSON-Eingabefeld der Oberfläche
-enthält deshalb kein `attachments`. Das Formular lässt sich wechseln, ohne
-die Dateien erneut auszuwählen. Eine geänderte Auswahl oder Beschreibung
-erfordert eine neue Vorschau. Nach dem Neuladen müssen Dateien neu gewählt
-werden. Bei einem unklaren Ausstellungsstatus zuerst den Auftrag prüfen.
+Unter **Neue Rechnung** PDF- und Bilddateien auswählen oder in die Ablagefläche
+ziehen. Für jede Anlage sind eine Beschreibung, Verschieben nach oben oder
+unten und Entfernen möglich. Bei JPG, JPEG und PNG kann **Bildmetadaten
+entfernen** ausgewählt werden. Die Oberfläche weist auf mögliche GPS-Daten und
+die automatische HEIC- und HEIF-Konvertierung hin.
 
-Für den Einzelabruf in der Belegansicht **Original herunterladen** wählen.
-Ein üblicher PDF-Betrachter zeigt in seiner Dateiliste nur die XML-Datei.
+Auch im JSON-Modus werden Dateien über die Dateiauswahl verwaltet. Das
+JSON-Eingabefeld enthält deshalb kein `attachments`. Das Formular lässt sich
+wechseln, ohne Dateien erneut auszuwählen. Eine geänderte Auswahl, Reihenfolge,
+Beschreibung oder Metadatenoption erfordert eine neue Vorschau. Nach dem
+Neuladen müssen Dateien neu gewählt werden. Bei unklarem Ausstellungsstatus
+zuerst den Auftrag prüfen.
+
+Für den Einzelabruf in der Belegansicht **Anlage herunterladen** wählen.
+Bei HEIC und HEIF wird die ausgegebene JPG-Datei geladen.
 
 ## API
 
-Ohne Anlagen bleiben die JSON-Aufrufe unverändert. Mit Anlagen erwarten
+Ohne Anlagen genügt JSON. Mit Anlagen erwarten
 `POST /v1/invoices/preview` und `POST /v1/invoices` ein
 `multipart/form-data` mit einem UTF-8-Feld `invoice` für das vollständige
-Rechnungs-JSON und je ID einem Dateifeld mit `Content-Type: application/pdf`.
+Rechnungs-JSON und je ID einem Dateifeld. MIME-Typen sind `application/pdf`
+für PDF, `image/jpeg` für JPG und JPEG, `image/png` für PNG,
+`image/heic` für HEIC und `image/heif` für HEIF. Immer Originalnamen und
+Originalbytes hochladen, auch bei einer Wiederholung. Die Konvertierung
+übernimmt der Dienst.
+
 In [examples/invoice.json](../examples/invoice.json) dieses Feld auf oberster
 Ebene ergänzen und als `reise.json` speichern.
 
@@ -58,9 +80,19 @@ Ebene ergänzen und als `reise.json` speichern.
 {
   "attachments": [
     {
-      "id": "reise",
-      "filename": "Reisekosten.pdf",
-      "description": "Bahnfahrt und Übernachtung in Berlin"
+      "id": "hotel",
+      "filename": "Hotel.pdf",
+      "description": "Übernachtung in Berlin"
+    },
+    {
+      "id": "bahn",
+      "filename": "Bahn.jpg",
+      "description": "Fahrschein",
+      "strip_metadata": true
+    },
+    {
+      "id": "foto",
+      "filename": "Beleg.heic"
     }
   ]
 }
@@ -68,33 +100,40 @@ Ebene ergänzen und als `reise.json` speichern.
 
 Die Reihenfolge im JSON bestimmt die Anlagennummern. IDs sind eindeutig,
 bestehen aus 1 bis 40 ASCII-Buchstaben, Ziffern, Bindestrichen oder Unterstrichen
-und dürfen nicht `invoice` lauten. Dateinamen mit Endung `.pdf` haben höchstens
-120 Zeichen und dürfen weder Pfade enthalten noch sich allein durch Groß- und
-Kleinschreibung unterscheiden. Der übermittelte Dateiname muss exakt passen.
-Beschreibungen können entfallen oder bis zu 160 Zeichen haben. Zusätzliche,
-fehlende und doppelte Felder sind unzulässig.
+und dürfen nicht `invoice` lauten. Dateinamen haben höchstens 120 Zeichen,
+dürfen keine Pfade enthalten und müssen auch nach Konvertierung ohne Beachtung
+der Groß- und Kleinschreibung eindeutig sein. Der übermittelte Dateiname muss
+exakt zu `filename` passen. Beschreibungen sind optional und dürfen höchstens
+160 Zeichen haben. `strip_metadata` ist für Bilder optional und standardmäßig
+`false`. Bei HEIC und HEIF ist die Entfernung der Quellmetadaten immer aktiv.
+Zusätzliche, fehlende und doppelte Felder sind unzulässig.
 
-Die folgenden Beispiele verwenden eine geschützte curl-Konfigurationsdatei
+Die Beispiele verwenden eine geschützte curl-Konfigurationsdatei
 `$AUTH` mit dem Header `X-API-Key`. Die Zielpfade müssen frei und privat sein.
 
 ```sh
 umask 077
 curl --fail --config "$AUTH" --dump-header vorschau.headers --output vorschau.pdf \
   -F 'invoice=<reise.json;type=application/json' \
-  -F 'reise=@Reisekosten.pdf;type=application/pdf' \
+  -F 'hotel=@Hotel.pdf;type=application/pdf' \
+  -F 'bahn=@Bahn.jpg;type=image/jpeg' \
+  -F 'foto=@Beleg.heic;type=image/heic' \
   "$INVOICE_URL/v1/invoices/preview"
 ```
 
 Alle Seiten prüfen. Für die bestätigte Ausstellung den Wert von
 `X-Preview-Fingerprint` aus der Antwort als `FINGERPRINT` und eine neue,
 vorab gesicherte Idempotenzkennung als `KEY` verwenden. Bei einer Wiederholung
-denselben Schlüssel, Fingerabdruck, JSON-Inhalt und dieselben Dateien verwenden.
+denselben Schlüssel, Fingerabdruck, JSON-Inhalt und dieselben Originaldateien
+verwenden.
 
 ```sh
 curl --fail --config "$AUTH" \
   -H "X-Preview-Fingerprint: $FINGERPRINT" -H "Idempotency-Key: $KEY" \
   -F 'invoice=<reise.json;type=application/json' \
-  -F 'reise=@Reisekosten.pdf;type=application/pdf' \
+  -F 'hotel=@Hotel.pdf;type=application/pdf' \
+  -F 'bahn=@Bahn.jpg;type=image/jpeg' \
+  -F 'foto=@Beleg.heic;type=image/heic' \
   "$INVOICE_URL/v1/invoices"
 ```
 
@@ -103,56 +142,63 @@ den Status über `Location` bis zur Freigabe verfolgen. Mit `invoice:read`
 und der Beleg-ID des eigenen Unternehmens ist ab `issued` der Abruf möglich.
 
 ```sh
-curl --fail --config "$AUTH" --output abgerufene-anlage.pdf \
-  "$INVOICE_URL/v1/invoices/$INVOICE_ID/attachments/reise"
-cmp Reisekosten.pdf abgerufene-anlage.pdf
+curl --fail --config "$AUTH" --output abgerufenes-hotel.pdf \
+  "$INVOICE_URL/v1/invoices/$INVOICE_ID/attachments/hotel"
+cmp Hotel.pdf abgerufenes-hotel.pdf
+curl --fail --config "$AUTH" --output abgerufenes-beleg.jpg \
+  "$INVOICE_URL/v1/invoices/$INVOICE_ID/attachments/foto"
 ```
 
 ## CLI
 
 ```sh
-invoices preview reise.json --attachment reise=Reisekosten.pdf --output entwurf.pdf
+invoices preview reise.json --attachment hotel=Hotel.pdf \
+  --attachment bahn=Bahn.jpg --attachment foto=Beleg.heic --output entwurf.pdf
 ```
 
 Erst nach Prüfung und Freigabe ausstellen.
 
 ```sh
-invoices issue reise.json --attachment reise=Reisekosten.pdf \
+invoices issue reise.json --attachment hotel=Hotel.pdf \
+  --attachment bahn=Bahn.jpg --attachment foto=Beleg.heic \
   --fingerprint "$FINGERPRINT" --idempotency-key "$KEY" --confirm
 ```
 
 `--attachment ID=PFAD` ist wiederholbar. Ohne `attachments` im JSON erzeugt
 die CLI die Metadaten in Argumentreihenfolge aus Kennungen und Dateinamen.
-Bei expliziten Metadaten müssen IDs und Namen zu den Dateien passen.
+Bei expliziten Metadaten müssen IDs und Originalnamen zu den Dateien passen.
+Die JSON-Reihenfolge gilt auch bei abweichender Argumentreihenfolge.
 
 ## Prüfungen und Grenzen
 
-- Bis zu fünf PDFs, zusammen höchstens 5 MiB und 20 Seiten. Das JSON bleibt
-  auf 256 KiB begrenzt. Für den Multipart-Rahmen stehen zusätzlich 32 KiB zur
-  Verfügung. Am Reverse Proxy mindestens 6 MiB für die beiden Upload-Wege
-  zulassen. Das fertige Rechnungs-PDF mit Anlagen darf höchstens 12 MiB haben.
-  Größen von Datenbankpaketen, temporärem Speicher und E-Mail-Nachrichten
-  einschließlich Transportkodierung bei der Einrichtung berücksichtigen.
+- Bis zu fünf Dateien, zusammen höchstens 5 MiB vor und nach der Konvertierung,
+  jeweils vor Base64-Kodierung. Insgesamt sind höchstens 20 Anlagenseiten
+  möglich. Das JSON bleibt auf 256 KiB begrenzt. Für den Multipart-Rahmen stehen
+  zusätzlich 32 KiB zur Verfügung. Am Reverse Proxy mindestens 6 MiB für die
+  beiden Upload-Wege zulassen. Das fertige Rechnungs-PDF mit Anlagen darf
+  höchstens 12 MiB haben. Datenbankpakete, temporären Speicher und
+  E-Mail-Nachrichten einschließlich Transportkodierung berücksichtigen.
+- Pro Bild gelten höchstens 50 Millionen Pixel und 16.384 Pixel je Kante.
+  Animationen und Bildserien werden abgewiesen. AVIF wird nicht unterstützt.
 - Nur statische, unverschlüsselte PDFs verwenden. Die Strukturprüfung weist
   unter anderem Formulare, Annotationen einschließlich Links, aktive Aktionen
-  und eingebettete Dateien zurück. Auch formal lesbare PDFs können deshalb
-  ungeeignet sein. Ein lokaler Unterprozess prüft mit pypdf und rendert
-  mit PDFium. Laufzeit und Rastergröße sind begrenzt. Zusätzliche
+  und eingebettete Dateien zurück. Ein lokaler Unterprozess prüft mit pypdf und
+  rendert mit PDFium. Laufzeit und Rastergröße sind begrenzt.
   Betriebssystemlimits sind plattformabhängig. Das ist keine Garantie für
   Schadsoftwarefreiheit. Den Dienst mit minimalen Rechten und begrenzten
   Ressourcen betreiben.
-- Vorschauen bleiben flüchtig. Temporäre Rasterdaten werden nach Verarbeitung
-  verworfen. Die Freigabe und der Idempotenznachweis berücksichtigen die
-  SHA-256-Werte der Originale in Reihenfolge. Eine ausgetauschte Datei macht
-  die alte Freigabe ungültig. Bei ungültigen Anlagen wird keine Nummer verbraucht.
+- Vorschauen bleiben flüchtig. Der Fingerabdruck bindet auch die hochgeladenen
+  Quellbytes und die vorbereiteten Dateien. Die Idempotenzprüfung berücksichtigt
+  die Quellbytes. Eine ausgetauschte Datei macht die alte Freigabe ungültig.
+  Bei ungültigen Anlagen wird keine Nummer verbraucht. Die Ausgabe wird geprüft.
 - Der Dienst erzeugt pro Anlage eine BG-24 unter
   `ApplicableHeaderTradeAgreement/AdditionalReferencedDocument` mit
   `TypeCode` 916, `IssuerAssignedID` (BT-122), optional `Name` (BT-123) und
-  `AttachmentBinaryObject` (BT-125) mit `filename` und `mimeCode="application/pdf"`.
-  Das in `factur-x` 7.10 enthaltene Schematron zählt für CII-SR-475 und
-  CII-SR-476 über alle Anlagen. Bei genau diesen beiden alten Prüfausdrücken
-  wird die Kardinalität pro Anlage nach der [Korrektur in EN-16931-Prüfregeln
-  1.3.17](https://github.com/ConnectingEurope/eInvoicing-EN16931/issues/508)
+  `AttachmentBinaryObject` (BT-125) mit `filename` und dem MIME-Typ der
+  ausgegebenen Datei. Das in `factur-x` 7.10 enthaltene Schematron zählt für
+  CII-SR-475 und CII-SR-476 über alle Anlagen. Bei genau diesen beiden alten
+  Prüfausdrücken wird die Kardinalität pro Anlage nach der [Korrektur in
+  EN-16931-Prüfregeln 1.3.17](https://github.com/ConnectingEurope/eInvoicing-EN16931/issues/508)
   nachgeprüft. Ältere Fremdvalidatoren können bei mehreren Anlagen warnen.
   XSD, übrige Schematron-Regeln, Hybridprüfung und PDF/A-3b-Prüfung bleiben aktiv.
 - Die Datenbank hält im Rechnungsdatenstand nur Metadaten zu den Anlagen.
@@ -160,5 +206,5 @@ Bei expliziten Metadaten müssen IDs und Namen zu den Dateien passen.
   Einzelabruf prüft Unternehmenszuordnung, Freigabe und PDF-Prüfsumme und
   dekodiert die Datei daraus. Es gibt keinen separaten Anlagenspeicher.
   Bei deaktiviertem Archiv sichert der Client das vollständige Rechnungs-PDF.
-  Ein Vollstorno verweist auf das Original. Seine Anlagen bleiben dort abrufbar
-  und werden nicht erneut in den Stornobeleg übernommen.
+  Ein Vollstorno verweist auf das Original. Seine Anlagen bleiben dort
+  abrufbar und werden nicht erneut in den Stornobeleg übernommen.

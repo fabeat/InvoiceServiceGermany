@@ -1,7 +1,7 @@
 # Schnittstellen der ersten Version
 
 Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten
-Stand einschließlich [PDF-Anlagen](anlagen.md). Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
+Stand einschließlich [PDF- und Bildanlagen](anlagen.md). Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
 die geltenden Verträge erst mit Umsetzung und Abnahme.
 
 Die [CLI](cli.md) und der [LLM-Skill](../.agents/skills/invoice-service-germany/SKILL.md)
@@ -9,10 +9,12 @@ verwenden dieselben REST-Aufrufe und Zugriffsrechte. Für die CLI ist bei der
 Ausstellung der Fingerabdruck aus der Vorschau erforderlich. Er wird über
 `X-Preview-Fingerprint` an den Dienst übergeben.
 
-Bei [PDF-Anlagen](anlagen.md#api) übertragen beide POST-Aufrufe das JSON als
-Feld `invoice` in `multipart/form-data`. Je Eintrag in `attachments` kommt ein
-PDF-Feld mit dessen ID als Feldnamen hinzu. Die Freigabe und Idempotenz
-umfassen Metadaten, Reihenfolge und Originalbytes. Ohne Dateien genügt JSON.
+Bei [PDF- und Bildanlagen](anlagen.md#api) übertragen beide POST-Aufrufe das
+JSON als Feld `invoice` in `multipart/form-data`. Je Eintrag in `attachments`
+kommt ein Dateifeld mit dessen ID als Feldnamen hinzu. Dateiname, MIME-Typ und
+Bytes müssen zur Quelldatei passen. Auch bei Wiederholung die Originaldateien
+senden. Freigabe und Idempotenz umfassen Metadaten, Reihenfolge und Quellbytes.
+Die ausgegebenen Dateien werden geprüft. Ohne Dateien genügt JSON.
 
 ## Beispielauftrag für Vorschau und Ausstellung
 
@@ -102,7 +104,7 @@ lokaler Betreiber-CLI. Kein mandantenübergreifender API-Hauptschlüssel.
 | `POST /invoices` | `invoice:issue` | Auftrag mit `Idempotency-Key`, bei laufender Arbeit 202 und Status-URL |
 | `GET /invoices` | `invoice:read` | Stabile Cursor-Paginierung mit Zeitraum, Nummer, Status und Referenzfilter |
 | `GET /invoices/{id}` | `invoice:read` | Status, Summen, Ausstellungsdaten, Bezüge, Prüf- und Archivstatus |
-| `GET /invoices/{id}/attachments/{attachment_id}` | `invoice:read` | Ursprüngliche PDF-Anlage aus dem XML mit `Content-Digest` |
+| `GET /invoices/{id}/attachments/{attachment_id}` | `invoice:read` | Ausgegebene Anlage aus dem XML mit `Content-Digest` |
 | `GET /invoices/{id}/pdf`, `GET /invoices/{id}/xml` | `invoice:read` | Bestätigtes Original bzw. exakt eingebettetes XML |
 | `POST /invoices/{id}/cancellations` | `invoice:cancel` | Separater Stornobeleg mit Grund und Originalbezug, eigener Idempotenzschlüssel |
 | `GET /issuer/smtp`, `PUT /issuer/smtp` | `smtp:manage` | Versionierte SMTP-Einstellungen des eigenen Unternehmens |

@@ -115,6 +115,7 @@ def download(
         raise ledger.BillingConflict("Not issued")
     pdf = original_pdf(db, archive, issuer.issuer_id, info, info.sha256)
     disposition = f'attachment; filename="{info.number}.{extension}"'
+    media_type = f"application/{extension}"
     if attachment_id is None:
         data = pdf if extension == "pdf" else embedded_xml(pdf)
     else:
@@ -122,10 +123,11 @@ def download(
         if item is None:
             raise ledger.MissingInvoice
         data = attachment_bytes(embedded_xml(pdf), item)
+        media_type = item.mime_type
         disposition = "attachment; filename*=UTF-8''" + quote(item.filename, safe="")
     return Response(
         data,
-        media_type=f"application/{extension}",
+        media_type=media_type,
         headers={
             "Content-Disposition": disposition,
             "X-Content-Type-Options": "nosniff",
@@ -242,7 +244,12 @@ def billing_routes(
     @router.get(
         "/{invoice_id}/attachments/{attachment_id}",
         response_class=Response,
-        responses={200: {"headers": DIGEST_HEADER, "content": {"application/pdf": {}}}},
+        responses={
+            200: {
+                "headers": DIGEST_HEADER,
+                "content": {"application/pdf": {}, "image/jpeg": {}, "image/png": {}},
+            }
+        },
     )
     def attachment(
         invoice_id: UUID, attachment_id: str, issuer: Annotated[IssuerSnapshot, reader]

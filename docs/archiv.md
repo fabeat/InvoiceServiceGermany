@@ -13,9 +13,11 @@ Ein Konto ist der Aussteller. Ein Rechnungsempfänger hat keinen Zugriff auf die
 | `s3` | Versionierter Bucket mit Object Lock. Der Dienst fordert für jedes Objekt explizit `COMPLIANCE` und ein absolutes Sperrende an und prüft das Ergebnis. |
 
 Nur die unveränderte ZUGFeRD-PDF liegt im Archiv. Ihr XML bleibt extrahierbar.
-Darin enthaltene [PDF-Anlagen](anlagen.md) teilen sich Aufbewahrung, Zugriff
-und Integritätsprüfung mit der Rechnung. Beim Wiederherstellungstest auch die
-Originalanlagen aus dem XML abrufen und mit bekannten Prüfsummen vergleichen.
+Darin enthaltene [PDF- und Bildanlagen](anlagen.md) teilen sich Aufbewahrung,
+Zugriff und Integritätsprüfung mit der Rechnung. Beim Wiederherstellungstest
+die ausgegebenen Anlagen aus dem XML abrufen und mit bekannten Prüfsummen der
+Ausgabedateien vergleichen. HEIC und HEIF liegen dort als JPG vor. Bei gewählter
+Metadatenentfernung sind auch JPG, JPEG und PNG neu kodiert.
 Die Datenbank enthält das Original, Bezüge, Ereignisprüfsummen und bei S3 die
 technische Quittung. Datenbank und Archiv getrennt sichern und gemeinsam
 wiederherstellen. Lokale Dateirechte schützen nicht vor privilegierten Änderungen.

@@ -54,7 +54,7 @@ def attachment_bytes(xml: bytes, item: Attachment) -> bytes:
         if (
             binary is not None
             and binary.text
-            and binary.get("mimeCode") == "application/pdf"
+            and binary.get("mimeCode") == item.mime_type
             and binary.get("filename") == item.filename
         ):
             return base64.b64decode(binary.text, validate=True)
@@ -129,7 +129,7 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
             document,
             "AttachmentBinaryObject",
             base64.b64encode(item.content).decode("ascii"),
-            mimeCode="application/pdf",
+            mimeCode=item.mime_type,
             filename=item.filename,
         )
     delivery = _ram(transaction, "ApplicableHeaderTradeDelivery")

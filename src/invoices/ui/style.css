@@ -346,6 +346,13 @@ body [hidden] { display: none; }
 .attachment-heading, .attachment-summary li { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .attachment-heading > div, .attachment-summary li > div, .attachment-name, .attachment-summary strong { min-width: 0; overflow-wrap: anywhere; }
 .attachment-size { display: block; }
+.attachment-warning { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+.attachment-position { color: var(--muted); font-size: 13px; font-weight: 650; }
+.attachment-conversion { overflow-wrap: anywhere; }
+.attachment-strip:not([hidden]) { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; }
+.strip-metadata { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--teal); }
+.attachment-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.attachment-actions button:disabled { cursor: default; }
 .attachment-item .field { margin-top: 8px; }
 .attachment-summary li { padding: 10px 0; flex-wrap: wrap; }
 .attachment-summary li + li { border-top: 1px solid var(--line); }
@@ -354,4 +361,5 @@ body [hidden] { display: none; }
 @media (max-width: 760px) {
   .attachment-body { padding: 16px 17px 0; }
   .stored-attachments { padding: 10px 17px; }
+  .attachment-actions .button { flex: 1 1 auto; }
 }

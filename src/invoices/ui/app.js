@@ -149,25 +149,83 @@ if (invoiceForm) {
 
   const attachmentControls = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
 
+  function attachmentExtension(file) {
+    return file.name.split(".").pop().toLowerCase();
+  }
+
+  function convertsImage(file) {
+    return ["heic", "heif"].includes(attachmentExtension(file));
+  }
+
+  function outputName(file) {
+    return convertsImage(file) ? file.name.replace(/\.[^.]+$/, ".jpg") : file.name;
+  }
+
+  function updateAttachmentOrder() {
+    Array.from(attachmentList.children).forEach((row, index) => {
+      const name = attachments[index].file.name;
+      row.querySelector(".attachment-position").textContent = `Anlage ${index + 1} ·`;
+      const up = row.querySelector(".move-attachment-up");
+      const down = row.querySelector(".move-attachment-down");
+      up.disabled = index === 0;
+      down.disabled = index === attachments.length - 1;
+      up.setAttribute("aria-label", `${name} nach oben verschieben`);
+      down.setAttribute("aria-label", `${name} nach unten verschieben`);
+    });
+  }
+
+  function moveAttachment(row, direction) {
+    if (uncertainIssue || dialogBusy) return;
+    const index = Array.from(attachmentList.children).indexOf(row);
+    const next = index + direction;
+    if (next < 0 || next >= attachments.length) return;
+    const sibling = attachmentList.children[next];
+    if (direction < 0) attachmentList.insertBefore(row, sibling);
+    else attachmentList.insertBefore(sibling, row);
+    const [item] = attachments.splice(index, 1);
+    attachments.splice(next, 0, item);
+    updateAttachmentOrder();
+    invalidate();
+    const move = row.querySelector(direction < 0 ? ".move-attachment-up" : ".move-attachment-down");
+    (move.disabled ? row.querySelector(".attachment-description") : move).focus();
+  }
+
   function addAttachments(files) {
     if (uncertainIssue || dialogBusy) return;
     const problems = [];
     for (const file of files) {
-      if (!/^[^\s./\\:"<>|?*][^/\\:"<>|?*]*\.pdf$/iu.test(file.name) || file.name !== file.name.trim() ||
+      if (!/^[^\s./\\:"<>|?*][^/\\:"<>|?*]*\.(?:pdf|jpe?g|png|heic|heif)$/iu.test(file.name) || file.name !== file.name.trim() ||
           attachmentControls.test(file.name) ||
           Array.from(file.name).length > 120 || file.size === 0) {
-        problems.push("Bitte wählen Sie nicht leere PDF-Dateien mit gültigem Dateinamen bis 120 Zeichen.");
-      } else if (attachments.some(item => item.file.name.toLocaleLowerCase("de-DE") === file.name.toLocaleLowerCase("de-DE"))) {
-        problems.push("Jeder Dateiname darf nur einmal ausgewählt werden.");
+        problems.push("Bitte wählen Sie nicht leere PDF- oder Bilddateien mit gültigem Dateinamen bis 120 Zeichen.");
+      } else if (attachments.some(item => item.file.name.toLocaleLowerCase("de-DE") === file.name.toLocaleLowerCase("de-DE") ||
+          outputName(item.file).toLocaleLowerCase("de-DE") === outputName(file).toLocaleLowerCase("de-DE"))) {
+        problems.push("Jeder Dateiname darf nur einmal ausgewählt oder ausgegeben werden.");
       } else if (attachments.length >= 5 || attachments.reduce((sum, item) => sum + item.file.size, 0) + file.size > sizeLimit) {
-        problems.push("Es sind höchstens 5 PDFs mit insgesamt 5 MiB möglich.");
+        problems.push("Es sind höchstens 5 Dateien mit insgesamt 5 MiB möglich.");
       } else {
-        const item = { id: `a${++attachmentSequence}`, file, description: "" };
+        const item = { id: `a${++attachmentSequence}`, file, description: "", stripMetadata: false };
         attachments.push(item);
         const fragment = attachmentTemplate.content.cloneNode(true);
         const row = fragment.querySelector(".attachment-item");
         row.querySelector(".attachment-name").textContent = file.name;
         row.querySelector(".attachment-size").textContent = fileSize(file.size);
+        if (convertsImage(file)) {
+          const conversion = row.querySelector(".attachment-conversion");
+          conversion.textContent = `Ausgabe als ${outputName(file)} ohne Quellmetadaten.`;
+          conversion.hidden = false;
+        }
+        const strip = row.querySelector(".strip-metadata");
+        if (["jpg", "jpeg", "png"].includes(attachmentExtension(file))) {
+          strip.closest("label").hidden = false;
+          strip.setAttribute("aria-label", `Bildmetadaten für ${file.name} entfernen`);
+          strip.addEventListener("change", () => {
+            item.stripMetadata = strip.checked;
+            invalidate();
+          });
+        }
+        row.querySelector(".move-attachment-up").addEventListener("click", () => moveAttachment(row, -1));
+        row.querySelector(".move-attachment-down").addEventListener("click", () => moveAttachment(row, 1));
         const description = row.querySelector(".attachment-description");
         description.setAttribute("aria-label", `Beschreibung für ${file.name} (optional)`);
         description.addEventListener("input", () => {
@@ -182,11 +240,13 @@ if (invoiceForm) {
           if (uncertainIssue || dialogBusy) return;
           attachments.splice(attachments.indexOf(item), 1);
           row.remove();
+          updateAttachmentOrder();
           showMessage(attachmentError, "");
           invalidate();
           attachmentInput.focus();
         });
         attachmentList.appendChild(fragment);
+        updateAttachmentOrder();
         invalidate();
       }
     }
@@ -218,8 +278,15 @@ if (invoiceForm) {
     for (const item of items) {
       const row = document.createElement("li");
       const name = document.createElement("strong");
-      name.textContent = `${item.file.name} · ${fileSize(item.file.size)}`;
+      name.textContent = `${outputName(item.file)} · Uploadgröße: ${fileSize(item.file.size)}`;
       row.appendChild(name);
+      if (convertsImage(item.file) || item.stripMetadata) {
+        const note = document.createElement("p");
+        note.textContent = convertsImage(item.file)
+          ? `Aus ${item.file.name} als JPG ohne Quellmetadaten ausgegeben.`
+          : "Bildmetadaten werden entfernt.";
+        row.appendChild(note);
+      }
       if (item.description) {
         const description = document.createElement("p");
         description.textContent = item.description;
@@ -490,7 +557,7 @@ if (invoiceForm) {
   function readJson() {
     const data = JSON.parse(jsonInput.value);
     if (data && typeof data === "object" && Object.hasOwn(data, "attachments")) {
-      throw new RequestError("Bitte verwalten Sie Anlagen über die PDF-Auswahl. Entfernen Sie das Feld attachments aus der JSON-Eingabe.", 422, "invalid_input", "json");
+      throw new RequestError("Bitte verwalten Sie Anlagen über die Dateiauswahl. Entfernen Sie das Feld attachments aus der JSON-Eingabe.", 422, "invalid_input", "json");
     }
     return data;
   }
@@ -586,7 +653,7 @@ if (invoiceForm) {
     button.addEventListener("click", () => switchMode(button.dataset.mode));
   });
   function onEdit(event) {
-    if (event.target.classList.contains("attachment-description")) return;
+    if (event.target.classList.contains("attachment-description") || event.target.classList.contains("strip-metadata")) return;
     if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
     if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
     invalidate();

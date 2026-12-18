@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 from xml.etree import ElementTree as ET
 
+import pillow_heif
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -173,3 +174,152 @@ def test_anlagen_vorschau_ausstellung_abruf_wiederholung_und_storno(
     assert ET.fromstring(credit_xml.content).find(".//{*}AdditionalReferencedDocument") is None
     _problem(client.get(credit_path + "/attachments/a1", headers=auth), 404, "invoice_missing")
     assert client.get(path + "/pdf", headers=auth).content == pdf.content
+
+
+def _photo(fmt: str, marker: str) -> bytes:
+    buf = BytesIO()
+    image = Image.new("RGB", (192, 96), "orange")
+    exif = Image.Exif()
+    exif[274] = 6
+    exif[315] = marker
+    if fmt == "HEIC":
+        image.info["exif"] = exif.tobytes()
+        pillow_heif.from_pillow(image).save(buf)
+    else:
+        image.save(buf, format=fmt, exif=exif)
+    return buf.getvalue()
+
+
+def test_mixed_attachments_end_to_end(
+    api: tuple[TestClient, dict[str, str]],
+    invoice: dict[str, Any],
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, keys = api
+    headers = {"X-API-Key": keys["first"]}
+    files = {
+        "scan": ("Fahrkarte.PNG", _photo("PNG", "public"), "image/png"),
+        "hotel": ("Hotel.HEIC", _photo("HEIC", "private-heic"), "image/heic"),
+        "pdf": ("Bahn.pdf", _pdf("blue"), "application/pdf"),
+        "photo": ("Bild.JPEG", _photo("JPEG", "public"), "image/jpeg"),
+        "clean": ("Beleg.jpg", _photo("JPEG", "private-jpeg"), "image/jpeg"),
+    }
+    metadata: list[dict[str, Any]] = [
+        {"id": key, "filename": value[0]} for key, value in files.items()
+    ]
+    metadata[-1]["strip_metadata"] = True
+    payload = {"invoice": json.dumps(invoice | {"attachments": metadata})}
+    before = _counts(engine)
+    preview = client.post("/v1/invoices/preview", headers=headers, data=payload, files=files)
+    assert preview.status_code == 200, preview.text
+    reader = PdfReader(BytesIO(preview.content))
+    assert not reader.attachments and len(reader.pages) == 7
+    assert "Hotel.jpg" in reader.pages[0].extract_text()
+    assert _counts(engine) == before
+    approved = headers | {
+        "Idempotency-Key": "mixed",
+        "X-Preview-Fingerprint": preview.headers["x-preview-fingerprint"],
+    }
+    changed = files | {"clean": ("Beleg.jpg", _photo("JPEG", "other-private"), "image/jpeg")}
+    assert (
+        client.post("/v1/invoices", headers=approved, data=payload, files=changed).status_code
+        == 409
+    )
+    assert _counts(engine) == before
+    response = client.post(
+        "/v1/invoices", headers=approved, data=payload, files=dict(reversed(files.items()))
+    )
+    assert response.status_code == 200, response.text
+    record = response.json()
+    assert record["attachments"][1]["filename"] == "Hotel.jpg"
+    assert record["attachments"][1]["strip_metadata"]
+    path = f"/v1/invoices/{record['id']}"
+    reader = PdfReader(BytesIO(client.get(path + "/pdf", headers=headers).content))
+    associated = reader.root_object["/AF"]
+    assert len(reader.pages) == 7 and isinstance(associated, list) and len(associated) == 1
+    xml = client.get(path + "/xml", headers=headers).content
+    assert dict(reader.attachments) == {"factur-x.xml": [xml]}
+    assert check_xml(xml) == []
+    refs = ET.fromstring(xml).findall(".//{*}AdditionalReferencedDocument")
+    for node, key in zip(refs, files, strict=True):
+        assert node.findtext("{*}IssuerAssignedID") == key
+        binary = node.find("{*}AttachmentBinaryObject")
+        assert binary is not None
+        name, source, mime = files[key]
+        if key == "hotel":
+            name, mime = "Hotel.jpg", "image/jpeg"
+        assert binary.attrib == {"filename": name, "mimeCode": mime}
+        embedded = base64.b64decode(binary.text or "", validate=True)
+        download = client.get(path + "/attachments/" + key, headers=headers)
+        assert download.status_code == 200 and download.content == embedded
+        assert download.headers["content-type"] == mime
+        assert download.headers["content-disposition"].endswith(name)
+        if key in {"clean", "hotel"}:
+            assert embedded != source and b"private-" not in embedded
+            with Image.open(BytesIO(embedded)) as image:
+                assert image.format == "JPEG" and not image.getexif()
+                if key == "clean":
+                    assert image.size == (96, 192)
+        else:
+            assert embedded == source
+    assert (
+        client.get(path + "/attachments/hotel", headers={"X-API-Key": keys["second"]}).status_code
+        == 404
+    )
+    monkeypatch.setattr(
+        "invoices.documents.photos.prepare_image",
+        lambda *_: pytest.fail("Unexpected reconversion on replay"),
+    )
+    assert client.post("/v1/invoices", headers=approved, data=payload, files=files).json() == record
+    assert (
+        client.post("/v1/invoices", headers=approved, data=payload, files=changed).status_code
+        == 409
+    )
+
+
+def test_reject_invalid_images_and_collisions(
+    api: tuple[TestClient, dict[str, str]],
+    invoice: dict[str, Any],
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, keys = api
+    headers = {"X-API-Key": keys["first"], "Idempotency-Key": "invalid"}
+    before = _counts(engine)
+    jpeg = _photo("JPEG", "test")
+    item = {"id": "a", "filename": "Beleg.jpg"}
+    for mime, content in [
+        ("image/png", jpeg),
+        ("image/jpeg", _photo("PNG", "unexpected")),
+        ("image/jpeg", b"bad image"),
+    ]:
+        result = client.post(
+            "/v1/invoices",
+            headers=headers,
+            data={"invoice": json.dumps(invoice | {"attachments": [item]})},
+            files={"a": ("Beleg.jpg", content, mime)},
+        )
+        assert result.status_code == 422
+    body = invoice | {"attachments": [item, {"id": "b", "filename": "BELEG.heif"}]}
+    assert (
+        client.post(
+            "/v1/invoices/preview",
+            headers=headers,
+            data={"invoice": json.dumps(body)},
+            files={
+                "a": ("Beleg.jpg", jpeg, "image/jpeg"),
+                "b": ("BELEG.heif", _photo("HEIC", "test"), "image/heif"),
+            },
+        ).json()["code"]
+        == "invalid_input"
+    )
+    monkeypatch.setattr("invoices.service.MAX_ATTACHMENT_BYTES", len(jpeg) - 1)
+    result = client.post(
+        "/v1/invoices",
+        headers=headers,
+        data={"invoice": json.dumps(invoice | {"attachments": [item]})},
+        files={"a": ("Beleg.jpg", jpeg, "image/jpeg")},
+    )
+    assert result.status_code == 422
+    assert _counts(engine) == before

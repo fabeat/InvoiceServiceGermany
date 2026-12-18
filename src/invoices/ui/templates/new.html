@@ -87,20 +87,26 @@
       <div class="field"><label for="json-input">Rechnungsdaten</label><textarea id="json-input" rows="20" spellcheck="false"></textarea></div>
     </section>
     <section class="panel form-panel attachment-panel" aria-labelledby="attachments-title">
-      <div class="panel-heading"><div class="section-title"><span class="section-number">04</span><div><h2 id="attachments-title">PDF-Anlagen</h2><p>Optional für Formular und JSON-Eingabe</p></div></div></div>
+      <div class="panel-heading"><div class="section-title"><span class="section-number">04</span><div><h2 id="attachments-title">Anlagen</h2><p>Optional für Formular und JSON-Eingabe</p></div></div></div>
       <div class="attachment-body">
         <div class="attachment-drop" id="attachment-drop">
-          <label for="attachment-input">PDF-Dateien auswählen</label>
-          <input id="attachment-input" type="file" accept=".pdf,application/pdf" multiple aria-describedby="attachment-help">
-          <small id="attachment-help" class="field-help">Oder Dateien hier ablegen. Bis zu 5 PDFs, insgesamt 5 MiB und 20 Seiten.</small>
+          <label for="attachment-input">PDF- und Bilddateien auswählen</label>
+          <input id="attachment-input" type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,application/pdf,image/jpeg,image/png,image/heic,image/heif" multiple aria-describedby="attachment-help">
+          <small id="attachment-help" class="field-help">Oder Dateien hier ablegen. Bis zu 5 Dateien, insgesamt 5 MiB und 20 Seiten. Bilder zählen jeweils als eine Seite.</small>
         </div>
+        <p class="attachment-warning">Bildmetadaten können Standortdaten (GPS) enthalten. Prüfen Sie vor der Freigabe, welche Daten der Empfänger erhalten soll. HEIC- und HEIF-Dateien werden immer als JPG ohne Quellmetadaten ausgegeben.</p>
         <p id="attachment-error" class="notice notice-error" role="alert" hidden></p>
         <ul id="attachment-list" class="attachment-list" aria-label="Ausgewählte Anlagen"></ul>
         <template id="attachment-template">
           <li class="attachment-item">
-            <div class="attachment-heading"><div><strong class="attachment-name"></strong><small class="attachment-size field-help"></small></div>
-              <button type="button" class="button button-secondary button-small remove-attachment">Entfernen</button></div>
+            <div class="attachment-heading"><div><span class="attachment-position"></span> <strong class="attachment-name"></strong><small class="attachment-size field-help"></small><small class="attachment-conversion field-help" hidden></small></div></div>
             <div class="field"><label>Beschreibung <span class="optional">optional</span><input class="attachment-description" type="text" placeholder="Beschreibung der Anlage"></label></div>
+            <label class="attachment-strip" hidden><input class="strip-metadata" type="checkbox"> Bildmetadaten entfernen</label>
+            <div class="attachment-actions">
+              <button type="button" class="button button-secondary button-small move-attachment-up">Nach oben</button>
+              <button type="button" class="button button-secondary button-small move-attachment-down">Nach unten</button>
+              <button type="button" class="button button-secondary button-small remove-attachment">Entfernen</button>
+            </div>
           </li>
         </template>
       </div>

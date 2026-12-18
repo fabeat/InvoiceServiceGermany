@@ -1,5 +1,6 @@
 import re
 from datetime import date
+from hashlib import sha256
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -146,8 +147,19 @@ class Template(Record):
     )
 
 
+ATTACHMENT_TYPES = {
+    "pdf": "application/pdf",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "heic": "image/heic",
+    "heif": "image/heif",
+}
+_CONVERT_TO_JPEG = {"image/heic", "image/heif"}
+
+
 class AttachmentError(ValueError):
-    """The supplied PDF cannot be used as an invoice attachment."""
+    """The supplied file cannot be used as an invoice attachment."""
 
 
 class Attachment(Record):
@@ -155,10 +167,52 @@ class Attachment(Record):
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
     filename: str = Field(
         max_length=120,
-        pattern=r'^[^./\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069][^/\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]*\.[pP][dD][fF]$',
+        pattern=r'^[^./\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069][^/\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]*\.(?:[pP][dD][fF]|[jJ][pP][eE]?[gG]|[pP][nN][gG]|[hH][eE][iI][cCfF])$',
     )
     description: Label | None = None
+    strip_metadata: bool = Field(default=False, exclude_if=lambda value: not value)
     _content: bytes = PrivateAttr(default=b"")
+    _page: bytes | None = PrivateAttr(default=None)
+    _upload_digest: bytes = PrivateAttr(default=b"")
+
+    @property
+    def mime_type(self) -> str:
+        return ATTACHMENT_TYPES[self.filename.rsplit(".", 1)[1].lower()]
+
+    @property
+    def output_filename(self) -> str:
+        if self.mime_type in _CONVERT_TO_JPEG:
+            return self.filename.rsplit(".", 1)[0] + ".jpg"
+        return self.filename
+
+    @model_validator(mode="after")
+    def check_options(self) -> Self:
+        if self.strip_metadata and self.mime_type == "application/pdf":
+            raise ValueError("Metadata removal is only available for images")
+        return self
+
+    @property
+    def page(self) -> bytes | None:
+        return self._page
+
+    @property
+    def upload_digest(self) -> bytes:
+        return self._upload_digest
+
+    def prepared_image(self, content: bytes, page: bytes) -> Self:
+        result = self.model_copy(
+            update={
+                "filename": self.output_filename,
+                "strip_metadata": self.strip_metadata or self.mime_type in _CONVERT_TO_JPEG,
+            }
+        )
+        result._content = content
+        result._page = page
+        # The approved image may have lost EXIF or been converted from HEIC.
+        result._upload_digest = sha256(
+            self.model_dump_json().encode() + sha256(self.content).digest()
+        ).digest()
+        return result
 
     @property
     def content(self) -> bytes:
@@ -187,7 +241,7 @@ class InvoiceRequest(Record):
     @classmethod
     def distinct_attachments(cls, files: list[Attachment]) -> list[Attachment]:
         ids = {file.id for file in files}
-        names = {file.filename.casefold() for file in files}
+        names = {file.output_filename.casefold() for file in files}
         if "invoice" in ids or len(ids) != len(files) or len(names) != len(files):
             raise ValueError("Duplicate or reserved attachment identifier or filename")
         return files

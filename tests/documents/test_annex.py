@@ -339,3 +339,17 @@ def test_indirekte_aktive_namen_werden_aufgeloest(key, value):
 
     with pytest.raises(ValueError):
         annex._validate_pdf(pdf(mutation=mutate), 20)
+
+
+def test_mixed_page_and_byte_limits(monkeypatch):
+    photo = Attachment(id="photo", filename="picture.png").with_content(b"synthetic")
+    with pytest.raises(AttachmentError):
+        annex.render_pages([photo])
+    page = photo.prepared_image(b"image", b"page")
+    monkeypatch.setattr(annex, "_MAX_OUTPUT", 3)
+    with pytest.raises(AttachmentError):
+        annex.render_pages([page])
+    monkeypatch.setattr(annex, "_MAX_OUTPUT", 10000)
+    monkeypatch.setattr("invoices.contracts.MAX_ATTACHMENT_PAGES", 1)
+    with pytest.raises(AttachmentError):
+        annex.render_pages([page, attachment(pdf())])

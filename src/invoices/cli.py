@@ -71,7 +71,7 @@ def main() -> None:
                 action="append",
                 default=[],
                 metavar="ID=PFAD",
-                help="PDF-Anlage hinzufügen, mehrfach verwendbar",
+                help="PDF- oder Bildanlage hinzufügen, mehrfach verwendbar",
             )
         if action in {"preview", "issue", "cancel", "send"}:
             command.add_argument("input", help="JSON-Datei oder - für die Standardeingabe")

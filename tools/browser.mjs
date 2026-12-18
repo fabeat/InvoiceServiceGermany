@@ -87,21 +87,42 @@ function syntheticPdf(text) {
   return Buffer.from(pdf);
 }
 
-function checkMultipart(request, upload, original, description) {
-  const contentType = request.headers()["content-type"];
-  assert.match(contentType, /^multipart\/form-data; boundary=/);
+// A small synthetic HEIC image generated locally for the attachment checks.
+// HEIC is also a HEIF container, so the same fixture exercises both filename formats.
+const syntheticHeic = Buffer.from(
+  "AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVdtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABewABAAAAAAAAAQMAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA12lwcnAAAAC4aXBjbwAAAHlodmNDAQNwAAAAkAAAAAAAP/AA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAP7oCQGEAAQAsQgEBA3AAAAMAkAAAAwAAAwA/oAUCAWllupJKa5uAhoMCAAADADIAAAMAAhBiAAEAB0QBwXKwYkAAAAATY29scm5jbHgAAQANAAaAAAAAFGlzcGUAAAAAAAACgAAAAWgAAAAQcGl4aQAAAAADCAgIAAAAF2lwbWEAAAAAAAAAAQABBIECAwQAAAELbWRhdAAAAP8oAa8GMxtY33GoWvz9N/qmT/kfLXP//PfqrxCY+7ydWrzbibgWcOAAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAIuAGW4FnOsAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAsoAAADAM4AAAMAAAMAAAMAAAMAAAMAAAMAAAMAAAMAAaMAABOAAAADAAADAAADAAADAAADAAADAAADAADlgAAAXIAAAAMAAAMAAAMAAAMAAAMAAAMAAAMBYwCmTffXR+seqAAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAAAwAALKA=",
+  "base64"
+);
+
+function checkMultipart(request, upload, expected) {
+  assert.match(request.headers()["content-type"], /^multipart\/form-data; boundary=/);
   assert.ok(request.headers()["x-csrf-token"]);
   const payload = JSON.parse(upload.invoice);
-  assert.equal(payload.attachments.length, 1);
-  const [attachment] = payload.attachments;
-  assert.match(attachment.id, /^[A-Za-z0-9_-]{1,40}$/);
-  assert.equal(attachment.filename, "Reisekosten.pdf");
-  assert.equal(attachment.description, description);
-  assert.deepEqual(upload.files.map(file => file.id), [attachment.id]);
-  const [file] = upload.files;
-  assert.equal(file.name, attachment.filename);
-  assert.deepEqual(Buffer.from(file.bytes), original);
+  assert.equal(payload.attachments.length, expected.length);
+  assert.equal(upload.files.length, expected.length);
+  const ids = payload.attachments.map(attachment => attachment.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const [index, attachment] of payload.attachments.entries()) {
+    const wanted = expected[index];
+    const file = upload.files[index];
+    assert.match(attachment.id, /^[A-Za-z0-9_-]{1,40}$/);
+    assert.deepEqual(attachment, {
+      id: attachment.id, filename: wanted.name, description: wanted.description ?? null,
+      ...(wanted.strip ? { strip_metadata: true } : {})
+    });
+    assert.equal(file.id, attachment.id);
+    assert.equal(file.name, wanted.name);
+    assert.equal(file.type, wanted.type);
+    assert.deepEqual(Buffer.from(file.bytes), wanted.buffer);
+  }
   return payload;
+}
+
+async function checkAttachmentStatus(response, step) {
+  if (response.status() === 200) return;
+  const problem = await response.json().catch(() => ({}));
+  const code = typeof problem.code === "string" && /^[a-z_]{1,64}$/.test(problem.code) ? problem.code : "unbekannt";
+  assert.fail(`${step} fehlgeschlagen: HTTP ${response.status()} (Code: ${code})`);
 }
 
 async function checkAttachments(page, origin) {
@@ -116,81 +137,116 @@ async function checkAttachments(page, origin) {
         const form = options.body;
         const files = [];
         for (const [id, file] of form.entries()) {
-          if (id !== "invoice") files.push({ id, name: file.name, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) });
+          if (id !== "invoice") {
+            files.push({ id, name: file.name, type: file.type, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) });
+          }
         }
         await window.captureInvoiceUpload({ invoice: form.get("invoice"), files });
       }
       return fetchOriginal(url, options);
     };
   });
+  const imageData = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 24;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#12675e";
+    context.fillRect(4, 4, 24, 16);
+    return ["image/jpeg", "image/png"].map(type => canvas.toDataURL(type).split(",")[1]);
+  });
+  const pdf = { name: "Reisekosten.pdf", type: "application/pdf", buffer: syntheticPdf("Reisekosten Beispiel") };
+  const jpeg = { name: "Foto.JPEG", type: "image/jpeg", buffer: Buffer.from(imageData[0], "base64") };
+  const png = { name: "Skizze.png", type: "image/png", buffer: Buffer.from(imageData[1], "base64") };
+  const heic = { name: "Hotel.heic", type: "image/heic", buffer: syntheticHeic };
+  const heif = { name: "Beleg.heif", type: "image/heif", buffer: syntheticHeic };
+  // Supply an inaccurate browser MIME type to check that the upload uses the extension.
+  const inputFile = file => ({ name: file.name, mimeType: "application/octet-stream", buffer: file.buffer });
   await page.locator('[data-mode="json"]').click();
   const invoice = JSON.parse(await readFile(new URL("../examples/invoice.json", import.meta.url), "utf8"));
   await page.locator("#json-input").fill(JSON.stringify(invoice, null, 2));
-  const original = syntheticPdf("Reisekosten Beispiel");
-  const file = (name, buffer) => ({ name, mimeType: "application/pdf", buffer });
-  await page.locator("#attachment-input").setInputFiles([
-    file("Reisekosten.pdf", original), file("Zweiter-Beleg.pdf", syntheticPdf("Zweiter Beleg"))
-  ]);
-  assert.equal(await page.locator(".attachment-item").count(), 2);
-  await page.getByRole("button", { name: "Zweiter-Beleg.pdf entfernen" }).click();
-  assert.equal(await page.locator(".attachment-item").count(), 1);
-  await page.locator("#attachment-input").setInputFiles(file("Reisekosten.pdf", original));
-  await page.getByText(/Jeder Dateiname darf nur einmal ausgewählt werden/).waitFor();
-  assert.equal(await page.locator(".attachment-item").count(), 1);
-  await page.locator(".attachment-description").fill("x".repeat(161));
+  await page.locator("#attachment-input").setInputFiles([pdf, jpeg, png, heic, heif].map(inputFile));
+  assert.equal(await page.locator(".attachment-item").count(), 5);
+  assert.equal(await page.locator(".strip-metadata:visible").count(), 2);
+  assert.equal(await page.locator(".strip-metadata:checked").count(), 0);
+  assert.match(await page.locator(".attachment-item").nth(3).innerText(), /Hotel.jpg ohne Quellmetadaten/);
+  assert.match(await page.locator(".attachment-item").nth(4).innerText(), /Beleg.jpg ohne Quellmetadaten/);
+  await page.locator("#attachment-input").setInputFiles(inputFile({ ...jpeg, name: "Hotel.jpg" }));
+  await page.getByText(/Jeder Dateiname darf nur einmal ausgewählt oder ausgegeben werden/).waitFor();
+  await page.locator("#attachment-input").setInputFiles(inputFile({ ...pdf, name: "Sechster.pdf" }));
+  await page.getByText(/höchstens 5 Dateien/).waitFor();
+  await page.locator(".attachment-description").first().fill("x".repeat(161));
   await page.locator("#preview-button").click();
   await page.locator("#editor-error").waitFor();
-  assert.match(await page.locator(".attachment-description").evaluate(input => input.validationMessage), /160 Zeichen/);
-  await page.locator(".attachment-description").fill("Bahnfahrt nach Berlin");
+  assert.match(await page.locator(".attachment-description").first().evaluate(input => input.validationMessage), /160 Zeichen/);
+  await page.locator(".attachment-description").first().fill("Bahnfahrt nach Berlin");
+  await page.locator(".strip-metadata:visible").nth(0).check();
+  await page.getByRole("button", { name: "Foto.JPEG nach oben verschieben" }).click();
+  await page.getByRole("button", { name: "Foto.JPEG nach unten verschieben" }).click();
   await page.locator('[data-mode="form"]').click();
-  assert.equal(await page.locator(".attachment-description").inputValue(), "Bahnfahrt nach Berlin");
+  assert.equal(await page.locator(".attachment-description").first().inputValue(), "Bahnfahrt nach Berlin");
   await page.locator('[data-mode="json"]').click();
   const json = JSON.parse(await page.locator("#json-input").inputValue());
   assert.ok(!Object.hasOwn(json, "attachments"));
   await page.locator("#json-input").fill(JSON.stringify({ ...json, attachments: [] }));
   await page.locator("#preview-button").click();
-  await page.getByText(/Bitte verwalten Sie Anlagen über die PDF-Auswahl/).waitFor();
+  await page.getByText(/Bitte verwalten Sie Anlagen über die Dateiauswahl/).waitFor();
   await page.locator("#json-input").fill(JSON.stringify(json, null, 2));
-  async function attachmentPreview(description) {
+  const expected = [{ ...pdf, description: "Bahnfahrt nach Berlin" }, { ...jpeg, strip: true }, png, heic, heif];
+  async function attachmentPreview() {
     const response = page.waitForResponse(r => r.url().endsWith("/ui/preview"));
     await page.locator("#preview-button").click();
     const result = await response;
-    assert.equal(result.status(), 200);
-    const payload = checkMultipart(result.request(), uploads.at(-1), original, description);
+    await checkAttachmentStatus(result, "Anlagenvorschau");
+    const payload = checkMultipart(result.request(), uploads.at(-1), expected);
     await page.locator("#preview-attachments").waitFor();
-    assert.match(await page.locator("#preview-attachments").innerText(), /Reisekosten.pdf/);
+    assert.match(await page.locator("#preview-attachments").innerText(), /Hotel.jpg/);
     return payload;
   }
-  await attachmentPreview("Bahnfahrt nach Berlin");
-  await page.locator(".attachment-description").fill("Bahnfahrt und Übernachtung");
+  await attachmentPreview();
+  await checkWidth(page, 390, 844);
+  await page.locator("#preview-back").click();
+  await page.getByRole("button", { name: "Hotel.heic nach oben verschieben" }).click();
+  [expected[2], expected[3]] = [expected[3], expected[2]];
+  await checkWidth(page, 1366, 900);
+  const previewPayload = await attachmentPreview();
+  await page.locator(".strip-metadata:visible").nth(1).check();
+  expected[3] = { ...png, strip: true };
   assert.ok(await page.locator("#preview-panel").isHidden());
-  const previewPayload = await attachmentPreview("Bahnfahrt und Übernachtung");
-  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+  const finalPayload = await attachmentPreview();
+  assert.notDeepEqual(finalPayload.attachments, previewPayload.attachments);
   await page.locator("#issue-button").click();
   const issuing = page.waitForResponse(r => r.url().endsWith("/ui/issue"));
   await page.locator('#issue-form button[type="submit"]').click();
   const issued = await issuing;
-  assert.equal(issued.status(), 200);
-  assert.deepEqual(checkMultipart(issued.request(), uploads.at(-1), original, "Bahnfahrt und Übernachtung"), previewPayload);
-  assert.equal(uploads.length, 3);
+  await checkAttachmentStatus(issued, "Ausstellung mit Anlagen");
+  assert.deepEqual(checkMultipart(issued.request(), uploads.at(-1), expected), finalPayload);
+  assert.equal(uploads.length, 4);
   const invoiceId = (await issued.json()).id;
   await page.waitForURL(`${origin}/ui/invoices/${invoiceId}`);
-  const link = page.locator(`a[href^="/ui/invoices/${invoiceId}/attachments/"]`);
-  await link.waitFor();
-  const download = await link.evaluate(async anchor => {
-    const response = await fetch(anchor.href, { cache: "no-store", redirect: "error" });
-    return {
-      status: response.status,
-      contentType: response.headers.get("content-type"),
-      disposition: response.headers.get("content-disposition"),
-      bytes: Array.from(new Uint8Array(await response.arrayBuffer()))
-    };
-  });
-  assert.equal(download.status, 200);
-  assert.match(download.contentType, /^application\/pdf/);
-  assert.match(download.disposition, /^attachment;/i);
-  assert.deepEqual(Buffer.from(download.bytes), original);
-  assert.match(await page.locator("#stored-attachments-title").textContent(), /PDF-Anlagen/);
+  const links = page.locator(`a[href^="/ui/invoices/${invoiceId}/attachments/"]`);
+  assert.equal(await links.count(), 5);
+  const outputNames = ["Reisekosten.pdf", "Foto.JPEG", "Hotel.jpg", "Skizze.png", "Beleg.jpg"];
+  for (const [index, name] of outputNames.entries()) {
+    const link = links.nth(index);
+    assert.equal(await link.getAttribute("download"), name);
+    const download = await link.evaluate(async anchor => {
+      const response = await fetch(anchor.href, { cache: "no-store", redirect: "error" });
+      return {
+        status: response.status,
+        contentType: response.headers.get("content-type"),
+        disposition: response.headers.get("content-disposition"),
+        bytes: Array.from(new Uint8Array(await response.arrayBuffer()))
+      };
+    });
+    assert.equal(download.status, 200);
+    assert.match(download.contentType, index === 0 ? /^application\/pdf/ : index === 3 ? /^image\/png/ : /^image\/jpeg/);
+    assert.match(download.disposition, /^attachment;/i);
+    if (index === 0) assert.deepEqual(Buffer.from(download.bytes), pdf.buffer);
+    if (index === 3) assert.deepEqual(Buffer.from(download.bytes).subarray(0, 8), png.buffer.subarray(0, 8));
+    if ([1, 2, 4].includes(index)) assert.deepEqual(Buffer.from(download.bytes).subarray(0, 2), Buffer.from([0xff, 0xd8]));
+  }
+  assert.equal(await page.locator("#stored-attachments-title").textContent(), "Anlagen");
 }
 
 async function setTaxCategory(page, origin, category) {

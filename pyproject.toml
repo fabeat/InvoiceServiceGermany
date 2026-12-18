@@ -19,6 +19,7 @@ dependencies = [
   "cryptography>=46,<52",
   "pypdfium2>=5,<6",
   "python-multipart>=0.0.22,<1",
+  "pillow-heif>=1.1,<2",
 ]
 
 [project.scripts]

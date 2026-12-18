@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from PIL import Image
 from pypdf import PdfWriter
+from starlette.datastructures import UploadFile
 
 from invoices import client
 from invoices.cli import main
@@ -210,3 +212,121 @@ def test_deklarierte_anlagen_muessen_exakt_zu_den_dateien_passen(tmp_path):
         body = json.dumps({"attachments": declarations}).encode()
         with pytest.raises(client.ClientError):
             client._attachment_body(Namespace(attachment=specifications), body)
+
+
+@pytest.mark.parametrize("action", ["preview", "issue"])
+def test_gemischte_anlagen_und_metadaten_erreichen_den_parser(
+    monkeypatch, tmp_path, capsys, action
+):
+    files = [
+        ("a1", "Beleg.PDF", "application/pdf", synthetic_pdf()),
+    ]
+    for identifier, filename, format_name, mime_type in (
+        ("a2", "Foto.JPEG", "JPEG", "image/jpeg"),
+        ("a3", "Bild.png", "PNG", "image/png"),
+        ("a4", "Aufnahme.HEIC", None, "image/heic"),
+        ("a5", "Weitere.heif", None, "image/heif"),
+    ):
+        if format_name:
+            output = BytesIO()
+            Image.new("RGB", (16, 16), "blue").save(output, format=format_name)
+            content = output.getvalue()
+        else:
+            # The transport preserves these bytes; image decoding belongs to the service.
+            content = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"
+        files.append((identifier, filename, mime_type, content))
+    for _, filename, _, content in files:
+        (tmp_path / filename).write_bytes(content)
+    payload = json.loads(invoice_body())
+    payload["attachments"] = [
+        {
+            "id": identifier,
+            "filename": filename,
+            **(
+                {"strip_metadata": True, "description": "Reisekosten"}
+                if identifier in {"a2", "a3"}
+                else {}
+            ),
+        }
+        for identifier, filename, _, _ in reversed(files)
+    ]
+    source = tmp_path / "invoice.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    app = FastAPI()
+
+    @app.post("/upload")
+    async def receive(request: Request):
+        raw_body = await request.body()
+        form = await request.form()
+        types = {
+            key: part.content_type
+            for key, part in form.multi_items()
+            if key != "invoice" and isinstance(part, UploadFile)
+        }
+        await form.close()
+        raw = await unpack(request.scope, bytearray(raw_body))
+        invoice = bind(request, InvoiceRequest.model_validate_json(raw))
+        return {
+            "types": types,
+            "attachments": [
+                (item.id, item.filename, item.strip_metadata, item.content.hex())
+                for item in invoice.attachments
+            ],
+        }
+
+    with TestClient(app) as service:
+
+        class Connection:
+            def request(self, method, path, body, headers):
+                self.response = service.post("/upload", content=body, headers=headers)
+
+            def getresponse(self):
+                return self.response
+
+            def close(self):
+                pass
+
+        monkeypatch.setattr(client, "_connection", Connection)
+        monkeypatch.setattr(client, "_result", lambda args, response, key: response.text)
+        monkeypatch.setenv("INVOICE_KEY", "synthetic-key")
+        args = ["invoices", action, str(source)]
+        for identifier, filename, _, _ in files:
+            args += ["--attachment", f"{identifier}={tmp_path / filename}"]
+        if action == "preview":
+            args += ["--output", str(tmp_path / "preview.pdf")]
+        else:
+            args += ["--fingerprint", DIGEST, "--idempotency-key", "synthetic", "--confirm"]
+        monkeypatch.setattr(sys, "argv", args)
+        main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["types"] == {identifier: mime for identifier, _, mime, _ in files}
+    assert result["attachments"] == [
+        [identifier, filename, identifier in {"a2", "a3"}, content.hex()]
+        for identifier, filename, _, content in reversed(files)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("Foto.jpg", b"\x89PNG\r\n\x1a\n"),
+        ("Bild.png", b"\xff\xd8\xff"),
+        ("Foto.heic", b"not an image"),
+        ("Foto.heif", b""),
+        ("Beleg.pdf", b"\xff\xd8\xff"),
+    ],
+)
+def test_dateiendung_und_signatur_muessen_zusammenpassen(tmp_path, filename, content):
+    path = tmp_path / filename
+    path.write_bytes(content)
+    with pytest.raises(client.ClientError, match="Dateiformat"):
+        client._attachment_body(Namespace(attachment=[f"a1={path}"]), invoice_body())
+
+
+def test_abgeleitete_dateinamen_duerfen_nicht_kollidieren(tmp_path):
+    heic = tmp_path / "Reise.heic"
+    jpeg = tmp_path / "REISE.jpg"
+    heic.write_bytes(b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic")
+    jpeg.write_bytes(b"\xff\xd8\xff")
+    with pytest.raises(client.ClientError, match="eindeutig"):
+        client._attachment_body(Namespace(attachment=[f"a1={heic}", f"a2={jpeg}"]), invoice_body())

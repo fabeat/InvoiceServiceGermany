@@ -13,12 +13,15 @@ import sys
 import tempfile
 import time
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 from xml.etree import ElementTree as ET
 
+import pillow_heif
 from cryptography.fernet import Fernet
+from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from sqlalchemy.orm import Session
 
@@ -85,6 +88,10 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
             {"id": identifier, "filename": name, "description": target.stem}
         )
         options.extend(["--attachment", f"{identifier}={target}"])
+    photo = folder / "Fahrkarte.HEIC"
+    pillow_heif.from_pillow(Image.new("RGB", (192, 96), "teal")).save(str(photo))
+    payload["attachments"].append({"id": "ticket", "filename": photo.name})
+    options.extend(["--attachment", f"ticket={photo}"])
     data.write_text(json.dumps(payload))
     preview = run("preview", data, *options, "--output", "preview.pdf")
     assert not run("list-invoices")["items"]
@@ -112,11 +119,13 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     xml = (folder / "invoice.xml").read_bytes()
     reader = PdfReader(pdf)
     assert dict(reader.attachments) == {"factur-x.xml": [xml]}
-    assert len(reader.pages) == 3
-    assert [
-        base64.b64decode(node.text or "", validate=True)
-        for node in ET.fromstring(xml).findall(".//{*}AttachmentBinaryObject")
-    ] == originals
+    assert len(reader.pages) == 4
+    binaries = ET.fromstring(xml).findall(".//{*}AttachmentBinaryObject")
+    assert [base64.b64decode(node.text or "", validate=True) for node in binaries[:-1]] == originals
+    assert binaries[-1].attrib == {"mimeCode": "image/jpeg", "filename": "Fahrkarte.jpg"}
+    with Image.open(BytesIO(base64.b64decode(binaries[-1].text or "", validate=True))) as image:
+        assert image.format == "JPEG" and image.size == (192, 96)
+        assert not image.getexif()
     send = ("send", identifier, assets / "send.json", "--idempotency-key", "send-1", "--confirm")
     job = run(*send)
     assert run(*send)["id"] == job["id"]

@@ -6,6 +6,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.types import Scope
 
 from invoices.contracts import (
+    ATTACHMENT_TYPES,
     MAX_ATTACHMENT_BYTES,
     MAX_ATTACHMENTS,
     MAX_BODY_BYTES,
@@ -26,7 +27,7 @@ MULTIPART = {
                     "properties": {
                         "invoice": {
                             "type": "string",
-                            "description": "Rechnungs-JSON mit attachments. Pro ID ein PDF-Feld mit demselben Namen.",
+                            "description": "Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF.",
                         }
                     },
                     "additionalProperties": {"type": "string", "format": "binary"},
@@ -49,7 +50,7 @@ def invalid_upload() -> Problem:
     return Problem(
         422,
         "invalid_attachment",
-        "Bitte prüfen Sie die PDF-Anlagen, Dateinamen und Größenbeschränkungen.",
+        "Bitte prüfen Sie die PDF- oder Bildanlagen, Dateinamen und Größenbeschränkungen.",
         "body.attachments",
     )
 
@@ -80,11 +81,14 @@ async def unpack(scope: Scope, data: bytearray) -> bytes:
         for key, part in form.multi_items():
             if key == "invoice":
                 continue
-            if not isinstance(part, UploadFile) or part.content_type != "application/pdf":
+            if (
+                not isinstance(part, UploadFile)
+                or part.content_type not in ATTACHMENT_TYPES.values()
+            ):
                 raise invalid_upload()
             content = await part.read()
             total += len(content)
-            files[key] = (part.filename, content)
+            files[key] = (part.filename, part.content_type, content)
         if not files:
             raise invalid_upload()
         if total > MAX_ATTACHMENT_BYTES or len(body) > MAX_BODY_BYTES:
@@ -108,8 +112,8 @@ def bind[T: InvoiceRequest](request: Request, payload: T) -> T:
         return payload
     bound = []
     for item in payload.attachments:
-        name, data = files[item.id]
-        if name != item.filename or not data:
+        name, mime, data = files[item.id]
+        if name != item.filename or mime != item.mime_type or not data:
             raise AttachmentError
         bound.append(item.with_content(data))
     return payload.model_copy(update={"attachments": bound})

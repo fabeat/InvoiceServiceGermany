@@ -101,11 +101,11 @@
   {% endif %}
   {% if invoice.status == 'issued' and snapshot and snapshot.request.attachments is defined and snapshot.request.attachments %}
   <section class="panel positions-panel" aria-labelledby="stored-attachments-title">
-    <div class="panel-heading"><div><h2 id="stored-attachments-title">PDF-Anlagen</h2><p>Unverändert gespeicherte Originaldateien</p></div></div>
+    <div class="panel-heading"><div><h2 id="stored-attachments-title">Anlagen</h2><p>Im Beleg enthaltene Dateien in Ausgabereihenfolge. HEIC- und HEIF-Bilder werden als JPG ohne Quellmetadaten ausgegeben.</p></div></div>
     <ul class="attachment-summary stored-attachments">
       {% for attachment in snapshot.request.attachments %}
       <li><div><strong>{{ attachment.filename }}</strong>{% if attachment.description %}<p>{{ attachment.description }}</p>{% endif %}</div>
-        <a class="button button-secondary button-small" href="/ui/invoices/{{ invoice.id }}/attachments/{{ attachment.id }}" download>{{ icon('download', 16) }} Original herunterladen</a></li>
+        <a class="button button-secondary button-small" href="/ui/invoices/{{ invoice.id }}/attachments/{{ attachment.id }}" download="{{ attachment.filename }}">{{ icon('download', 16) }} Anlage herunterladen</a></li>
       {% endfor %}
     </ul>
   </section>

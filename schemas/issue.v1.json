@@ -16,7 +16,7 @@
         },
         "filename": {
           "maxLength": 120,
-          "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.[pP][dD][fF]$",
+          "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.(?:[pP][dD][fF]|[jJ][pP][eE]?[gG]|[pP][nN][gG]|[hH][eE][iI][cCfF])$",
           "title": "Filename",
           "type": "string"
         },
@@ -24,6 +24,11 @@
           "pattern": "^[a-zA-Z0-9_-]{1,40}$",
           "title": "Id",
           "type": "string"
+        },
+        "strip_metadata": {
+          "default": false,
+          "title": "Strip Metadata",
+          "type": "boolean"
         }
       },
       "required": [

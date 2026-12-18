@@ -79,64 +79,77 @@ def _body(args: argparse.Namespace) -> bytes:
     return data
 
 
+def _attachment_signature(mime_type: str, content: bytes) -> bool:
+    if mime_type == "application/pdf":
+        return content.startswith(b"%PDF-")
+    if mime_type == "image/jpeg":
+        return content.startswith(b"\xff\xd8\xff")
+    if mime_type == "image/png":
+        return content.startswith(b"\x89PNG\r\n\x1a\n")
+    if mime_type in {"image/heic", "image/heif"}:
+        return len(content) >= 12 and content[4:8] == b"ftyp"
+    return False
+
+
 def _attachment_body(args: argparse.Namespace, body: bytes) -> tuple[bytes, str]:
     specifications = getattr(args, "attachment", [])
     payload = json.loads(body)
     declared = payload.get("attachments", [])
     if not isinstance(declared, list):
-        raise ClientError("Die Angaben zu den PDF-Anlagen sind ungültig.")
+        raise ClientError("Die Angaben zu den Anlagen sind ungültig.")
     try:
         metadata = [Attachment.model_validate(item) for item in declared]
     except ValidationError:
-        raise ClientError("Die Angaben zu den PDF-Anlagen sind ungültig.") from None
+        raise ClientError("Die Angaben zu den Anlagen sind ungültig.") from None
     if any(
         item.id != raw["id"] or item.filename != raw["filename"]
         for item, raw in zip(metadata, declared, strict=True)
     ):
-        raise ClientError("Kennungen und Dateinamen der PDF-Anlagen müssen exakt übereinstimmen.")
+        raise ClientError("Kennungen und Dateinamen der Anlagen müssen exakt übereinstimmen.")
     if not specifications:
         if metadata:
-            raise ClientError("Bitte geben Sie die PDF-Dateien über --attachment an.")
+            raise ClientError("Bitte geben Sie die Dateien über --attachment an.")
         return body, "application/json"
     if len(specifications) > MAX_ATTACHMENTS or len(metadata) > MAX_ATTACHMENTS:
-        raise ClientError("Es sind höchstens fünf PDF-Anlagen erlaubt.")
+        raise ClientError("Es sind höchstens fünf Anlagen erlaubt.")
 
     files: dict[str, tuple[Attachment, bytes]] = {}
     ids: set[str] = set()
     names: set[str] = set()
+    output_names: set[str] = set()
     remaining = MAX_ATTACHMENT_BYTES
     for specification in specifications:
         identifier, separator, source = specification.partition("=")
         if not separator or not source:
-            raise ClientError("Bitte geben Sie PDF-Anlagen als ID=PFAD an.")
+            raise ClientError("Bitte geben Sie Anlagen als ID=PFAD an.")
         path = Path(source)
         try:
             item = Attachment(id=identifier, filename=path.name)
         except ValidationError:
-            raise ClientError(
-                "Die Kennung oder der Dateiname der PDF-Anlage ist ungültig."
-            ) from None
+            raise ClientError("Die Kennung oder der Dateiname der Anlage ist ungültig.") from None
         if (
             item.id != identifier
             or item.filename != path.name
             or item.id == "invoice"
             or item.id in ids
             or item.filename.casefold() in names
+            or item.output_filename.casefold() in output_names
         ):
-            raise ClientError("Kennungen und Dateinamen der PDF-Anlagen müssen eindeutig sein.")
+            raise ClientError("Kennungen und Dateinamen der Anlagen müssen eindeutig sein.")
         ids.add(item.id)
         names.add(item.filename.casefold())
+        output_names.add(item.output_filename.casefold())
         try:
             if not path.is_file():
                 raise OSError
             with path.open("rb") as stream:
                 content = stream.read(remaining + 1)
         except OSError:
-            raise ClientError("Eine PDF-Anlage konnte nicht gelesen werden.") from None
+            raise ClientError("Eine Anlage konnte nicht gelesen werden.") from None
         if len(content) > remaining:
-            raise ClientError("Die PDF-Anlagen sind zusammen zu groß.")
-        if not content.startswith(b"%PDF-"):
-            raise ClientError("Eine PDF-Anlage ist leer oder kein PDF-Dokument.")
+            raise ClientError("Die Anlagen sind zusammen zu groß.")
+        if not _attachment_signature(item.mime_type, content):
+            raise ClientError("Eine Anlage ist leer oder hat ein unpassendes Dateiformat.")
         remaining -= len(content)
         files[item.id] = (item, content)
 
@@ -146,12 +159,13 @@ def _attachment_body(args: argparse.Namespace, body: bytes) -> tuple[bytes, str]
             or {item.id for item in metadata} != files.keys()
             or any(item.filename != files[item.id][0].filename for item in metadata)
         ):
-            raise ClientError("Angaben und Dateien der PDF-Anlagen müssen exakt übereinstimmen.")
+            raise ClientError("Angaben und Dateien der Anlagen müssen exakt übereinstimmen.")
         ordered = [(item, files[item.id][1]) for item in metadata]
     else:
         ordered = list(files.values())
     payload["attachments"] = [
-        item.model_dump(mode="json", exclude_none=True) for item, _ in ordered
+        item.model_dump(mode="json", exclude_none=True, exclude_defaults=True)
+        for item, _ in ordered
     ]
     invoice = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     if len(invoice) > MAX_BODY_BYTES:
@@ -173,7 +187,7 @@ def _attachment_body(args: argparse.Namespace, body: bytes) -> tuple[bytes, str]
             marker
             + b"\r\n"
             + disposition.encode("utf-8")
-            + b"\r\nContent-Type: application/pdf\r\n\r\n"
+            + f"\r\nContent-Type: {item.mime_type}\r\n\r\n".encode("ascii")
             + content
             + b"\r\n"
         )

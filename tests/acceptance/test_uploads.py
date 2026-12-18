@@ -92,13 +92,15 @@ def test_bytes_limits(ui: UI) -> None:
         [ITEM, ITEM | {"id": "a2", "filename": "BÜRO.PDF"}],
         [ITEM, ITEM | {"filename": "a.pdf"}],
         [ITEM | {"id": "invoice"}],
+        [ITEM | {"strip_metadata": True}],
+        [ITEM | {"filename": "Büro.webp"}],
         [ITEM | {"filename": "../secret.pdf"}],
         [ITEM | {"id": "x/y"}],
         [ITEM | {"filename": "bad.pdf\r\nname.pdf"}],
         [{"id": str(i), "filename": f"{i}.pdf"} for i in range(6)],
     ],
 )
-def test_invalid_metadata(invoice: dict[str, Any], items: list[dict[str, str]]) -> None:
+def test_invalid_metadata(invoice: dict[str, Any], items: list[dict[str, Any]]) -> None:
     with pytest.raises(ValidationError):
         InvoiceRequest.model_validate(invoice | {"attachments": items})
 

@@ -236,7 +236,7 @@ def _worker_command(page_limit: int, byte_limit: int) -> list[str]:
 
 
 def render_pages(attachments: list[Attachment]) -> list[list[bytes]]:
-    """Return one list of PNG pages per attachment, preserving the input order."""
+    """Return one list of raster pages per attachment, preserving the input order."""
     from invoices.contracts import MAX_ATTACHMENT_BYTES, AttachmentError
 
     if not attachments:
@@ -262,6 +262,15 @@ def _render_pages(attachments: list[Attachment]) -> list[list[bytes]]:
             timeout = min(_WORKER_TIMEOUT, deadline - time.monotonic())
             if timeout <= 0 or remaining_pages <= 0 or remaining_output <= 0:
                 raise ValueError("Attachment processing limit exceeded")
+            if attachment.page is not None:
+                if len(attachment.page) > remaining_output:
+                    raise ValueError("Raster output limit exceeded")
+                result.append([attachment.page])
+                remaining_pages -= 1
+                remaining_output -= len(attachment.page)
+                continue
+            if attachment.mime_type != "application/pdf":
+                raise ValueError("Unprepared image attachment")
             # An anonymous file bounds output and avoids pipe buffering without exposing paths.
             with tempfile.TemporaryFile() as output:
                 process = subprocess.run(
