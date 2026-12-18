@@ -163,3 +163,11 @@ das Caddy-Image geladen. Im Zielsystem zusätzlich den echten Login mit beiden
 Rollen, Abmeldung, gesperrtem Benutzer und fremdem Mandanten testen.
 Prüfen, dass weder der Backend-Port noch `/ui/` am API-Eingang erreichbar sind.
 Bei Ausfall von Tinyauth darf keine Anfrage zum Dienst durchgelassen werden.
+
+## Archivwahl
+
+Nur `editor` mit explizitem `"manage_archive": true` in `UI_ACCESS` erhält
+den Link **Archiv** und Zugriff auf `/ui/archive`. Diese Berechtigung gilt
+unabhängig von der Profilpflege. Sie erlaubt das Abschalten der Archivierung
+bis zur ersten verbindlich gespeicherten Rechnung. Bei einem Konflikt die
+Seite neu laden und die [Archivwahl](vertraege.md#archivwahl-je-unternehmenskonto) prüfen.

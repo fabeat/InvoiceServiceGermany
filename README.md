@@ -5,12 +5,12 @@ Externe Dienste und Agents nutzen die [versionierte API](docs/vertraege.md).
 Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
 eigenständige Rechnungsstellung im Alltag.
 
-**Stand P4.1 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P4.3 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
-Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
+Originale wahlweise lokal oder in S3. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und vier Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
-Nummer, geprüfte PDF mit XML und Archivauftrag werden gemeinsam gespeichert.
-Wählbare Archivmodi und der Prüfungsexport folgen im weiteren Verlauf von P4. Eigene Vorlagen folgen erst nach P4.
+Nummer, geprüfte PDF mit XML und gegebenenfalls Archivauftrag werden gemeinsam gespeichert.
+Der Prüfungsexport folgt im weiteren Verlauf von P4. Eigene Vorlagen folgen erst nach P4.
 Umfang und Abnahme beschreibt der [P4-Plan](docs/p4.md).
 Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
 
@@ -52,6 +52,23 @@ Der Entwurf zeigt 32 Stunden zu 100,00 € netto, 608,00 € Umsatzsteuer und
 3.808,00 € brutto und im Nummernfeld „Rechnungsnummer · VORSCHAU“.
 Nur der Client speichert die PDF-Datei. Der Dienst legt
 weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
+
+## Archiv je Unternehmen
+
+Standard ist das lokale Archiv. Optional ist [S3 mit Object Lock](docs/archiv.md) möglich. Bei `disabled` übernimmt der Client die
+Archivierung. Die Originale bleiben abrufbar. Die erste gespeicherte Rechnung
+sperrt die Wahl, auch wenn die Archivierung noch läuft. Vorschau und
+Validierungsfehler sperren sie nicht. Die Betreiber-CLI verwendet die
+Archivversion aus dem ersten Befehl für den zweiten.
+
+```bash
+uv run invoices get-archive "$ISSUER_ID"
+uv run invoices set-archive "$ISSUER_ID" local --version 1
+```
+
+[API-Vertrag](docs/vertraege.md#archivwahl-je-unternehmenskonto) ·
+[UI-Berechtigung](docs/oberflaeche.md#archivwahl) ·
+[Upgrade mit bestehendem Archiv](docs/entwicklung.md#umstieg-auf-die-archivwahl)
 
 ## Vorlagen und Oberfläche
 
@@ -139,6 +156,7 @@ Widerruf über `uv run invoices revoke-key "$DIGEST"`.
 | `PUT /v1/issuer/logo` | `issuer:write` | Einzelnes PNG als Binärdaten, maximal 1024 × 1024 Pixel und nach Normalisierung 60 KiB |
 | `POST /v1/invoices/preview` | `invoice:preview` | [JSON-Beispiel](examples/invoice.json) als PDF mit Entwurfsvermerk |
 | `POST /v1/invoices` | `invoice:issue` | [Ausstellen](schemas/issue.v1.json) und archivieren |
+| `GET /v1/issuer/archive` und `PUT /v1/issuer/archive` | `archive:manage` | Archivwahl lesen und vor der ersten Rechnung ändern |
 | `GET /v1/invoices` | `invoice:read` | Liste mit `cursor`, `limit`, `start`, `end`, `number`, `reference` und `status` |
 | `GET /v1/invoices/{id}` | `invoice:read` | Status, Summen, Bezüge und SHA-256 |
 | `GET /v1/invoices/{id}/pdf` oder `/xml` | `invoice:read` | Gesichertes Original bzw. eingebettetes XML |

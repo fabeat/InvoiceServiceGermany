@@ -22,6 +22,7 @@ class Grant(BaseModel):
     issuer_id: UUID
     role: Literal["viewer", "editor"]
     manage_issuer: StrictBool = False
+    manage_archive: StrictBool = False
 
     @property
     def actor(self) -> str:
@@ -48,7 +49,10 @@ class Access:
 
     def token(self, grant: Grant, nonce: str | None = None) -> str:
         nonce = nonce or f"{int(time())}.{secrets.token_hex(16)}"
-        binding = f"ui-csrf|{self.origin}|{grant.actor}|{grant.issuer_id}|{grant.role}|{grant.manage_issuer}|{nonce}"
+        binding = (
+            f"ui-csrf|{self.origin}|{grant.actor}|{grant.issuer_id}|{grant.role}|"
+            f"{grant.manage_issuer}|{grant.manage_archive}|{nonce}"
+        )
         return nonce + "." + hmac.digest(self.secret, binding.encode(), "sha256").hex()
 
     def authorize(self, request: Request) -> Grant:
@@ -118,7 +122,7 @@ def _configuration() -> Access:
     for grant in TypeAdapter(list[Grant]).validate_json(os.environ["UI_ACCESS"]):
         if (
             grant.provider != provider
-            or (grant.manage_issuer and grant.role != "editor")
+            or ((grant.manage_issuer or grant.manage_archive) and grant.role != "editor")
             or not re.fullmatch(r"[!-~]{1,255}", grant.sub)
             or "," in grant.sub
             or grant.sub in grants

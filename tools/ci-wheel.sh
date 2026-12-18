@@ -15,6 +15,10 @@ from zipfile import ZipFile
 
 required = {
     "invoices/ui/app.js",
+    "invoices/migrations/versions/0004_archive_receipts.py",
+    "invoices/ui/archive.js",
+    "invoices/ui/templates/archive.html",
+    "invoices/migrations/versions/0003_archive_settings.py",
     "invoices/ui/http.js",
     "invoices/ui/issuer.js",
     "invoices/ui/issuer.css",

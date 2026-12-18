@@ -465,8 +465,23 @@ async function main() {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
+    await page.goto(`${server.origin}/ui/`);
+    await page.locator('a[href="/ui/archive"]').click();
+    await checkWidth(page, 320, 740);
+    const archive = page.locator("#archive-mode");
+    assert.equal(await archive.inputValue(), "local");
+    for (const mode of ["disabled", "local"]) {
+      await archive.selectOption(mode);
+      await page.locator("#archive-form button").click();
+      await page.getByText("Archivwahl gespeichert.").waitFor();
+      await page.reload();
+      assert.equal(await archive.inputValue(), mode);
+    }
     await checkIssuer(page, server.origin);
     await checkFlow(page, server.origin, observations);
+    await page.goto(`${server.origin}/ui/archive`);
+    assert.ok(await archive.isDisabled());
+    assert.ok(await page.locator("#archive-lock").isVisible());
     const blocked = await page.evaluate(() => fetch("/ui/new/").then(() => false, () => true));
     assert.ok(blocked, "Proxy redirects must not be followed");
     assert.deepEqual(observations.redirects, ["/ui/new/"]);

@@ -3,9 +3,11 @@ from hashlib import sha256
 from time import time
 from uuid import UUID
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, aliased
 
+from invoices.archive import LocalArchive
+from invoices.archive_settings import freeze_archive, local_archive
 from invoices.contracts import (
     InvoicePage,
     InvoiceView,
@@ -17,6 +19,7 @@ from invoices.documents import UnsupportedGlyph, template_hash
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable, validated_pdf
 from invoices.domain import calculation
 from invoices.persistence import Event, Invoice
+from invoices.persistence.archiving import lock_issuer
 from invoices.persistence.models import IssuerRecord
 from invoices.persistence.numbering import candidate_number, claim_number
 
@@ -53,7 +56,7 @@ def snapshot(row: Invoice) -> IssuanceSnapshot:
     return frozen.model_copy(update={"issuer": frozen.issuer.model_copy(update={"logo": row.logo})})
 
 
-def record(session: Session, row: Invoice, action: str, actor: str) -> None:
+def record(session: Session, row: Invoice, action: str, actor: str, reference: str = "") -> None:
     previous = session.scalar(
         select(Event.checksum)
         .where(Event.invoice_sequence == row.sequence)
@@ -65,6 +68,8 @@ def record(session: Session, row: Invoice, action: str, actor: str) -> None:
         f"{previous}|{row.id}|{row.issuer_id}|{action}|{actor}|{at}|{row.digest}|"
         f"{row.request_hash}|{row.rules}|{row.original_id}|{row.replaces_id}"
     )
+    if reference:
+        data += "|" + reference
     digest = sha256(data.encode() + row.snapshot + (row.logo or b"")).hexdigest()
     session.add(
         Event(invoice_sequence=row.sequence, actor=actor, at=at, action=action, checksum=digest)
@@ -233,6 +238,7 @@ def issue(
     request_hash: str,
     actor: str,
     *,
+    archive: LocalArchive | None = None,
     original_id: UUID | None = None,
     original: OriginalReference | None = None,
     replaces_id: UUID | None = None,
@@ -263,11 +269,7 @@ def issue(
             raise
         with Session(engine) as session, session.begin():
             # A first write serializes SQLite before any read and locks only this issuer in InnoDB.
-            session.execute(
-                update(IssuerRecord)
-                .where(IssuerRecord.id == issuer_id)
-                .values(current_version=IssuerRecord.current_version)
-            )
+            lock_issuer(session, issuer_id)
             previous = existing(session, issuer_id, key, request_hash)
             if previous:
                 return previous.id
@@ -279,6 +281,7 @@ def issue(
             _check_links(session, issuer_id, original_id, replaces_id)
             if not claim_number(session, issuer_id, year, number):
                 continue
+            enabled = freeze_archive(session, issuer_id, archive or local_archive())
             row = Invoice(
                 issuer_id=issuer_id,
                 number=number,
@@ -288,7 +291,7 @@ def issue(
                 reference=data.request.external_reference,
                 operation_key=key,
                 request_hash=request_hash,
-                status="archive_pending",
+                status="archive_pending" if enabled else "issued",
                 rules=rules,
                 link_active=1,
                 snapshot=data.model_dump_json().encode(),
@@ -299,7 +302,7 @@ def issue(
             session.add(row)
             session.flush()
             record(session, row, "validated", actor)
-            record(session, row, "archive_pending", actor)
+            record(session, row, row.status, actor)
             return row.id
     previous_id = existing_id(engine, issuer_id, key, request_hash)
     if previous_id is not None:

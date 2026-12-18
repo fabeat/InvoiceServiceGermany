@@ -20,6 +20,7 @@
       </a>
       <span class="topbar-divider" aria-hidden="true"></span>
       <span class="workspace-label">Belegverwaltung</span>
+      {% if can_manage_archive %}<a class="text-link archive-nav" href="/ui/archive">Archiv</a>{% endif %}
       {% if can_manage_issuer %}
       <a class="issuer-chip" href="/ui/issuer" aria-label="Ausstellerprofil bearbeiten" title="Ausstellerprofil bearbeiten">
       {% else %}

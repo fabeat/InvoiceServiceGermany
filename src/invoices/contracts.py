@@ -38,6 +38,7 @@ type TaxCategory = Literal["standard", "small_business"]
 type Scope = Literal[
     "issuer:read",
     "issuer:write",
+    "archive:manage",
     "invoice:preview",
     "invoice:issue",
     "invoice:cancel",

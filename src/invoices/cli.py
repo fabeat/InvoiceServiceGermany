@@ -8,6 +8,8 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invoices.archive import ArchiveError
+from invoices.archive_settings import ArchiveChange, get_settings, update_settings
 from invoices.contracts import Issuer
 from invoices.database import (
     SCOPES,
@@ -18,6 +20,7 @@ from invoices.database import (
     key_digest,
     migrate,
 )
+from invoices.errors import Problem
 from invoices.persistence import create_issuer, get_issuer
 
 
@@ -32,6 +35,12 @@ def main() -> None:
     subs.add_parser("migrate")
     subs.add_parser("check-db")
     subs.add_parser("create-issuer").add_argument("profile", type=Path)
+    for action in ("get-archive", "set-archive"):
+        command = subs.add_parser(action)
+        command.add_argument("issuer_id", type=UUID)
+        if action == "set-archive":
+            command.add_argument("mode", choices=("local", "disabled", "s3"))
+            command.add_argument("--version", type=int, required=True)
     key = subs.add_parser("create-key")
     key.add_argument("issuer_id", type=UUID)
     key.add_argument("--scope", choices=SCOPES, action="append", required=True)
@@ -41,6 +50,14 @@ def main() -> None:
     try:
         if args.action in {"migrate", "check-db"}:
             migrate(engine, check=args.action == "check-db")
+            return
+        if args.action in {"get-archive", "set-archive"}:
+            if args.action == "get-archive":
+                settings = get_settings(engine, args.issuer_id)
+            else:
+                changes = ArchiveChange(mode=args.mode, version=args.version)
+                settings = update_settings(engine, args.issuer_id, changes)
+            print(settings.model_dump_json())
             return
         with Session(engine) as session, session.begin():
             if args.action == "create-issuer":
@@ -59,6 +76,10 @@ def main() -> None:
                 session.delete(record)
                 result = {"revoked": record.digest}
         print(json.dumps(result))
+    except ArchiveError:
+        parser.exit(2, "Die Archivkonfiguration ist ungültig.\n")
+    except Problem as exc:
+        parser.exit(2, f"{exc.message}\n")
     except OSError, ValidationError, LookupError:
         parser.error("Invalid issuer profile, file or identifier")
     finally:

@@ -43,6 +43,7 @@ def main() -> None:
         port = listener.getsockname()[1]
         origin = f"https://127.0.0.1:{port}"
         env = os.environ.copy()
+        env.pop("ARCHIVE_S3_CONFIG", None)
         env.update(
             DATABASE_URL=f"sqlite:///{folder / 'invoices.sqlite'}",
             ARCHIVE_ROOT=str(folder / "archive"),
@@ -68,6 +69,7 @@ def main() -> None:
                     "issuer_id": issuer_id,
                     "role": "editor",
                     "manage_issuer": True,
+                    "manage_archive": True,
                 }
             ]
         )

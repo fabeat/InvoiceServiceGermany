@@ -78,6 +78,7 @@ def submit(
             operation_key,
             request_hash,
             actor,
+            archive=archive,
             original_id=original_id,
             original=original,
             replaces_id=replaces_id,

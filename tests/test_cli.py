@@ -31,6 +31,15 @@ def test_operator_lifecycle(
     run("migrate")
     run("check-db")
     issuer = json.loads(run("create-issuer", str(examples / "issuer.json")))
+    settings = json.loads(run("get-archive", issuer["issuer_id"]))
+    assert settings == {"mode": "local", "version": 1, "locked": False, "s3_available": False}
+    assert (
+        json.loads(run("set-archive", issuer["issuer_id"], "disabled", "--version", "1"))["mode"]
+        == "disabled"
+    )
+    with pytest.raises(SystemExit):
+        run("set-archive", issuer["issuer_id"], "local", "--version", "1")
+    assert "geändert" in capsys.readouterr().err
     credentials = json.loads(run("create-key", issuer["issuer_id"], "--scope", "issuer:read"))
     key = credentials["key"]
     digest = credentials["digest"]

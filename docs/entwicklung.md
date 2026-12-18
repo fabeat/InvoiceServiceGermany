@@ -64,6 +64,23 @@ eigene Instanz. Die [CI](../.github/workflows/check.yml) verwendet SQLite,
 MariaDB 11.8 und MySQL 8.4. Parallel konkurrierende Änderungen benutzen dieselbe
 erwartete Ausstellerversion. Nur eine darf gewinnen.
 
+## Umstieg auf die Archivwahl
+
+Alle Instanzen stoppen, Datenbank und Archiv sichern. Vor `invoices migrate`
+den bisherigen absoluten Pfad als `ARCHIVE_ROOT` setzen und mit dem Dienst
+abgleichen. Migration 0003 schreibt ihn für jedes Konto mit gespeicherter Original-PDF
+fest. Reine P3-Reservierungen und fehlgeschlagene Aufträge ohne Original
+sperren die Archivwahl nicht. Wenn ein alter Auftrag erfolgreich abgeschlossen
+wird, bindet der Dienst die dann gültige Wahl mit der Speicherung des Originals.
+Ein Pfad mit `..` stoppt die Migration vor dem Anlegen der Archivtabelle,
+wenn bereits lokale Originale vorliegen. Ohne Originale kann die Migration
+fortfahren. Die erste lokale Ausstellung prüft den Pfad vor dem Commit. Ohne Angabe gilt der absolute Pfad
+von `data/archive` ab dem Arbeitsverzeichnis der Migration. Alte Belege
+enthalten selbst keine Pfadangabe. Leere Konten bleiben frei konfigurierbar.
+Ein späterer Pfadwechsel leitet weder Downloads noch offene Aufträge um.
+Bei einer Fehlkonfiguration den ursprünglichen Pfad wiederherstellen.
+Das Downgrade verweigert das Verwerfen gespeicherter Archivwahlen.
+
 ## Archiv und Wiederanlauf
 
 - Die Reihe `RE-JJJJ-NNNNNN` zählt pro Aussteller und Kalenderjahr.
@@ -81,7 +98,7 @@ erwartete Ausstellerversion. Nur eine darf gewinnen.
   `Retry-After` erneut senden. SQLite wartet bis zu fünf Sekunden auf Schreibzugriff.
 - Die Datenbank speichert Nummer, unveränderlichen Datenstand, Logo, Vorlagen-
   und Regelversion, Idempotenznachweis, geprüfte PDF-Bytes und SHA-256 zusammen
-  mit `archive_pending`. Das lokale Archiv akzeptiert ein vorhandenes Original
+  bei aktivem Archiv mit `archive_pending`. Das lokale Archiv akzeptiert ein vorhandenes Original
   nur bei Bytegleichheit. Erst danach folgt `issued`. Der Download prüft die
   Datei erneut. Bei einem Konflikt Original sichern und Ursache klären.
 - Nach dem Commit werden ausstehende Archivierungen automatisch fortgesetzt.

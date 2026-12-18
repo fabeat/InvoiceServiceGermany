@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,7 +17,14 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from starlette.types import Scope as ASGIScope
 
 from invoices import jobs, ledger
-from invoices.archive import ArchiveError, LocalArchive
+from invoices.archive import ArchiveError
+from invoices.archive_settings import (
+    ArchiveChange,
+    ArchiveView,
+    get_settings,
+    local_archive,
+    update_settings,
+)
 from invoices.contracts import (
     InvoiceRequest,
     IssuerSnapshot,
@@ -96,7 +102,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     access = ui_access()
     db = engine if engine is not None else engine_for(database_url())
 
-    archive = LocalArchive(archive_root or Path(os.environ.get("ARCHIVE_ROOT", "data/archive")))
+    archive = local_archive(archive_root)
 
     async def retry_jobs(stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -253,6 +259,22 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         return error_response(
             Problem(409, "issuer_changed", "Die Ausstellerdaten wurden inzwischen geändert.")
         )
+
+    admin = Depends(authorize("archive:manage"))
+
+    @app.get("/v1/issuer/archive")
+    def archive_settings(
+        current: Annotated[IssuerSnapshot, admin], response: Response
+    ) -> ArchiveView:
+        response.headers["Cache-Control"] = "no-store"
+        return get_settings(db, current.issuer_id)
+
+    @app.put("/v1/issuer/archive")
+    def set_archive(
+        changes: ArchiveChange, current: Annotated[IssuerSnapshot, admin], response: Response
+    ) -> ArchiveView:
+        response.headers["Cache-Control"] = "no-store"
+        return update_settings(db, current.issuer_id, changes)
 
     @app.get("/v1/issuer")
     def issuer(

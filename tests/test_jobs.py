@@ -13,12 +13,14 @@ from sqlalchemy.orm import Session
 
 from invoices import jobs, ledger
 from invoices.archive import ArchiveError, LocalArchive
+from invoices.archive_settings import freeze_archive
 from invoices.contracts import InvoiceRequest, IssuanceSnapshot, Issuer, Preview
 from invoices.database import migrate
 from invoices.documents import finalize
 from invoices.documents.cii import build_xml
 from invoices.documents.validation import embedded_xml
 from invoices.persistence import Counter, Event, Invoice, create_issuer
+from invoices.persistence.archiving import change_setting, lock_issuer, read_setting
 from invoices.service import prepare_preview
 
 PDF = b"%PDF-1.7\nSynthetic validated invoice\n%%EOF"
@@ -33,9 +35,14 @@ def prepared(engine: Engine, examples: Path) -> Preview:
     return prepare_preview(request, issuer, date(2026, 12, 17))
 
 
-def seed_p3(engine: Engine, prepared: Preview, pdf: bytes | None = None) -> UUID:
+def seed_p3(
+    engine: Engine, prepared: Preview, archive: LocalArchive, pdf: bytes | None = None
+) -> UUID:
     snapshot = IssuanceSnapshot(**dict(prepared), number="RE-2026-000001")
     with Session(engine) as session, session.begin():
+        lock_issuer(session, prepared.issuer.issuer_id)
+        if pdf is not None:
+            freeze_archive(session, prepared.issuer.issuer_id, archive)
         session.add(Counter(issuer_id=prepared.issuer.issuer_id, year=2026, value=1))
         row = Invoice(
             issuer_id=prepared.issuer.issuer_id,
@@ -66,8 +73,8 @@ def seed_p3(engine: Engine, prepared: Preview, pdf: bytes | None = None) -> UUID
 
 
 @pytest.fixture
-def reserved(engine: Engine, prepared: Preview) -> tuple[UUID, UUID]:
-    return prepared.issuer.issuer_id, seed_p3(engine, prepared)
+def reserved(engine: Engine, prepared: Preview, archive: LocalArchive) -> tuple[UUID, UUID]:
+    return prepared.issuer.issuer_id, seed_p3(engine, prepared, archive)
 
 
 @pytest.fixture
@@ -112,8 +119,8 @@ def test_abgelaufene_lease_und_veralteter_worker_werden_getrennt(
     monkeypatch.setattr(jobs, "time", lambda: 1181)
     current = jobs._claim(engine, issuer, invoice)
     assert current is not None and current.token != old.token
-    assert not jobs._finish(engine, old, pdf=b"stale")
-    assert jobs._finish(engine, current, pdf=PDF)
+    assert not jobs._finish(engine, old, pdf=b"stale", archive=archive)
+    assert jobs._finish(engine, current, pdf=PDF, archive=archive)
     assert invoice_row(engine, invoice).status == "archive_pending"
     assert not jobs._finish(engine, old, error="validation_failed", permanent=True)
 
@@ -189,6 +196,9 @@ def test_validierungsfehler_und_ausfall_werden_unterschieden(
     assert row.available_at == 1030
     assert not archive.root.exists()
     documents.assert_called_once()
+    with Session(engine) as session, session.begin():
+        setting = change_setting(session, reserved[0], "disabled", 1)
+        assert (setting.mode, setting.version, setting.target) == ("disabled", 2, None)
 
 
 def test_regelwechsel_verhindert_neues_rendern(
@@ -215,7 +225,7 @@ def test_manipulierte_pruefsumme_verhindert_archivierung(
 ) -> None:
     issuer, invoice = reserved
     claim = jobs._claim(engine, issuer, invoice)
-    assert claim is not None and jobs._finish(engine, claim, pdf=PDF)
+    assert claim is not None and jobs._finish(engine, claim, pdf=PDF, archive=archive)
     with Session(engine) as session, session.begin():
         row = session.query(Invoice).filter_by(id=invoice).one()
         row.digest = "0" * 64
@@ -261,6 +271,8 @@ def test_lease_verlust_waehrend_rendern_verhindert_speicherung(
     assert (row.status, row.pdf, row.digest) == ("reserved", None, None)
     assert row.lease is not None
     assert not archive.root.exists()
+    with Session(engine) as session:
+        assert read_setting(session, issuer).target is None
 
 
 def test_falsche_archivquittung_fuehrt_nicht_zur_ausgabe(
@@ -314,6 +326,8 @@ def test_p3_reservierung_uebersteht_umstellung_und_wird_fortgesetzt(
     before = invoice_row(engine, invoice)
     events = _events(engine, invoice)
     assert [event[0] for event in events] == ["reserved"]
+    with Session(engine) as session:
+        assert read_setting(session, issuer).target is None
 
     # P3 already uses revision 0002. P4.1 upgrades it in place without rewriting rows.
     migrate(engine)
@@ -332,6 +346,8 @@ def test_p3_reservierung_uebersteht_umstellung_und_wird_fortgesetzt(
     assert row.digest is not None
     assert row.digest == sha256(PDF).hexdigest()
     assert archive.read(issuer, invoice, row.digest) == PDF
+    with Session(engine) as session:
+        assert read_setting(session, issuer).target == str(archive.root.absolute())
     assert [event[0] for event in _events(engine, invoice)] == [
         "reserved",
         "validated",
@@ -349,12 +365,14 @@ def test_p3_geprueftes_original_bleibt_bei_umstellung_und_retry_bytegleich(
     monkeypatch.setattr(finalize.validation, "check_pdfa", Mock())
     pdf = finalize.validated_pdf(snapshot)
     assert embedded_xml(pdf) == build_xml(snapshot)
-    invoice = seed_p3(engine, prepared, pdf)
+    invoice = seed_p3(engine, prepared, archive, pdf)
     issuer = prepared.issuer.issuer_id
     digest = sha256(pdf).hexdigest()
     archive.store(issuer, invoice, pdf)
     before = invoice_row(engine, invoice)
     events = _events(engine, invoice)
+    with Session(engine) as session:
+        assert read_setting(session, issuer).target == str(archive.root.absolute())
     render = Mock(side_effect=AssertionError("A saved original must not be rendered again"))
     monkeypatch.setattr(jobs, "validated_pdf", render)
 
@@ -373,6 +391,33 @@ def test_p3_geprueftes_original_bleibt_bei_umstellung_und_retry_bytegleich(
     assert (row.status, row.pdf, row.digest) == ("issued", pdf, digest)
     assert archive.read(issuer, invoice, digest) == pdf
     render.assert_not_called()
+
+
+def test_p3_reservierung_mit_deaktiviertem_archiv_wird_ohne_archivjob_ausgegeben(
+    engine: Engine,
+    reserved: tuple[UUID, UUID],
+    archive: LocalArchive,
+    documents: Mock,
+) -> None:
+    issuer, invoice = reserved
+    with Session(engine) as session, session.begin():
+        change_setting(session, issuer, "disabled", 1)
+
+    jobs.recover(engine, archive)
+
+    row = invoice_row(engine, invoice)
+    assert (row.status, row.pdf, row.digest, row.lease) == (
+        "issued",
+        PDF,
+        sha256(PDF).hexdigest(),
+        None,
+    )
+    assert [event[0] for event in _events(engine, invoice)] == ["reserved", "validated", "issued"]
+    with Session(engine) as session:
+        assert read_setting(session, issuer).target == "disabled"
+        assert session.scalar(select(Invoice).where(Invoice.status.in_(jobs.ACTIVE))) is None
+    assert not archive.root.exists()
+    documents.assert_called_once()
 
 
 def test_fehlgeschlagene_p3_nummer_wird_nie_wieder_vergeben(
@@ -394,7 +439,9 @@ def test_fehlgeschlagene_p3_nummer_wird_nie_wieder_vergeben(
         == (reserved[1])
     )
     render.assert_not_called()
-    next_id = ledger.issue(engine, prepared, ledger.operation_digest("new-key"), "b" * 64, "test")
+    next_id = ledger.issue(
+        engine, prepared, ledger.operation_digest("new-key"), "b" * 64, "test", archive=archive
+    )
     assert invoice_row(engine, next_id).number == "RE-2026-000002"
     assert invoice_row(engine, reserved[1]).status == "failed"
     render.assert_called_once()
@@ -443,3 +490,22 @@ def test_p3_reservierung_mit_neuen_steuerregeln_wird_nicht_gerendert(
     row = invoice_row(engine, reserved[1])
     assert (row.status, row.error, row.pdf) == ("failed", "rule_version_changed", None)
     documents.assert_not_called()
+
+
+def test_deaktiviert_ohne_job_und_nur_mit_passender_pruefsumme(
+    engine: Engine, prepared: Preview, archive: LocalArchive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from invoices.routes import download
+
+    issuer = prepared.issuer
+    with Session(engine) as session, session.begin():
+        change_setting(session, issuer.issuer_id, "disabled", 1)
+    monkeypatch.setattr(ledger, "validated_pdf", lambda _: PDF)
+    invoice = ledger.issue(engine, prepared, "key", "a" * 64, "test", archive=archive)
+    assert [entry[0] for entry in _events(engine, invoice)] == ["validated", "issued"]
+    with Session(engine) as session, session.begin():
+        assert session.scalar(select(Invoice).where(Invoice.status.in_(jobs.ACTIVE))) is None
+        ledger.find(session, issuer.issuer_id, invoice).pdf = b"corrupt"
+    with pytest.raises(ArchiveError):
+        download(engine, archive, invoice, issuer, "pdf")
+    assert not archive.root.exists()

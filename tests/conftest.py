@@ -12,6 +12,11 @@ from invoices.database import engine_for, migrate
 from invoices.persistence import Base, Invoice
 
 
+@pytest.fixture(autouse=True)
+def isolate_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ARCHIVE_S3_CONFIG", raising=False)
+
+
 @pytest.fixture(scope="session")
 def database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Engine]:
     path = tmp_path_factory.mktemp("sqlite") / "test.db"

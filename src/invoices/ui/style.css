@@ -319,3 +319,8 @@ tbody tr:hover { background: #f8faf3; }
   .button { transition: background .15s, border-color .15s; }
 }
 body [hidden] { display: none; }
+
+.archive-nav { font-size: 14px; }
+@media (max-width: 760px) {
+  .topbar-inner:has(.archive-nav) { flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+}

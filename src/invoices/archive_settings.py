@@ -1,0 +1,126 @@
+import os
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from invoices.archive import ArchiveError, LocalArchive
+from invoices.contracts import Record
+from invoices.errors import Problem
+from invoices.persistence.archiving import (
+    ArchiveChanged,
+    ArchiveLocked,
+    ArchiveSetting,
+    change_setting,
+    freeze_setting,
+    read_setting,
+)
+from invoices.s3_config import S3Target, s3_target
+
+type ArchiveMode = Literal["local", "disabled", "s3"]
+
+
+class ArchiveChange(Record):
+    mode: ArchiveMode
+    version: int = Field(ge=1)
+
+
+class ArchiveView(ArchiveChange):
+    locked: bool
+    s3_available: bool
+
+
+def local_archive(root: Path | None = None) -> LocalArchive:
+    return LocalArchive((root or Path(os.environ.get("ARCHIVE_ROOT", "data/archive"))).absolute())
+
+
+def _view(setting: ArchiveSetting) -> ArchiveView:
+    try:
+        target = s3_target(setting.issuer_id)
+    except ArchiveError:
+        target = None
+    return ArchiveView.model_validate(
+        {
+            "mode": setting.mode,
+            "version": setting.version,
+            "locked": setting.target is not None,
+            "s3_available": target is not None
+            and (setting.mode != "s3" or setting.target in (None, target.identity)),
+        }
+    )
+
+
+def get_settings(db: Engine, issuer_id: UUID) -> ArchiveView:
+    with Session(db) as session:
+        return _view(read_setting(session, issuer_id))
+
+
+def _check_s3(issuer_id: UUID) -> None:
+    try:
+        target = s3_target(issuer_id)
+        if target is None:
+            raise ArchiveError("Missing S3 target")
+        with target.open() as storage:
+            storage.check_bucket()
+    except ArchiveError:
+        raise Problem(
+            409,
+            "archive_unavailable",
+            "Das S3-Archiv ist nicht verfügbar oder die Objektsperre fehlt.",
+        ) from None
+
+
+def update_settings(db: Engine, issuer_id: UUID, changes: ArchiveChange) -> ArchiveView:
+    try:
+        if changes.mode == "s3":
+            current = get_settings(db, issuer_id)
+            if current.locked:
+                raise ArchiveLocked
+            if current.version != changes.version:
+                raise ArchiveChanged
+            _check_s3(issuer_id)
+        with Session(db) as session, session.begin():
+            return _view(change_setting(session, issuer_id, changes.mode, changes.version))
+    except ArchiveLocked:
+        raise Problem(
+            409, "archive_locked", "Die Archivwahl ist bereits festgeschrieben."
+        ) from None
+    except ArchiveChanged:
+        raise Problem(409, "archive_changed", "Die Archivwahl wurde inzwischen geändert.") from None
+
+
+type Destination = LocalArchive | S3Target | None
+
+
+def _resolve(archive: LocalArchive, setting: ArchiveSetting) -> tuple[Destination, str]:
+    if setting.mode == "disabled":
+        return None, "disabled"
+    if setting.mode == "local":
+        if ".." in archive.root.parts:
+            raise ArchiveError("Invalid archive path")
+        return archive, str(archive.root.absolute())
+    if setting.mode == "s3":
+        target = s3_target(setting.issuer_id)
+        if target is not None:
+            return target, target.identity
+    raise ArchiveError("Unknown archive destination")
+
+
+def freeze_archive(session: Session, issuer_id: UUID, archive: LocalArchive) -> bool:
+    setting = read_setting(session, issuer_id)
+    destination, target = _resolve(archive, setting)
+    if setting.target is not None and setting.target != target:
+        raise ArchiveError("Archive destination changed")
+    freeze_setting(session, issuer_id, target)
+    return destination is not None
+
+
+def destination_for(session: Session, issuer_id: UUID, archive: LocalArchive) -> Destination:
+    setting = read_setting(session, issuer_id)
+    destination, target = _resolve(archive, setting)
+    if setting.target != target:
+        raise ArchiveError("Archive destination not bound")
+    return destination

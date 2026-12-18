@@ -1,7 +1,7 @@
 # Schnittstellen der ersten Version
 
 Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten
-Stand P4.1. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
+Stand P4.3. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
 die geltenden Verträge erst mit Umsetzung und Abnahme.
 
 ## Beispielauftrag für Vorschau und Ausstellung
@@ -129,7 +129,7 @@ genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
   `body.lines.1.tax_category` die Steuerkategorie der zweiten Position.
   Rundet sich diese Position auf null Cent, verweist `body.lines.1` auf
   das Zusammenspiel aus Menge und Einzelpreis.
-- Neue Belege folgen der Statusfolge `archive_pending → issued`. Das Ereignis
+- Bei aktiver Archivierung folgen neue Belege der Statusfolge `archive_pending → issued`. Das Ereignis
   `validated`, der Archivauftrag, der Idempotenznachweis, die Nummer und das
   geprüfte Original werden zusammen gespeichert. Bei ausstehender Archivierung
   liefert der Dienst 202 mit `Location` und `Retry-After`. Der Abruf von PDF
@@ -152,7 +152,21 @@ genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
 | `IssuanceSnapshot` | Anwendungsfall | Zusammengeführte Ausgabe mit Datum, Nummer, Typ, Vorlage und Referenzen |
 | `InvoiceView` | API | Bezüge, Summen, Bearbeitungsstatus und SHA-256 |
 
-## Geplanter Belegabruf ab P4.2
+## Archivwahl je Unternehmenskonto
 
-Bei `disabled` sollen Belegdaten, PDF und XML ohne Archivauftrag abrufbar
-bleiben. Die vollständigen Abnahmekriterien stehen im [P4-Plan](p4.md).
+`GET /v1/issuer/archive` und `PUT /v1/issuer/archive` erfordern `archive:manage`.
+Der Schlüssel legt das Konto fest. Der Standard bei GET ist
+`{"mode":"local","version":1,"locked":false,"s3_available":false}`.
+Bei PUT die gelesene Archivversion mitsenden, etwa
+`{"mode":"disabled","version":1}`. Jede Änderung erhöht die Archivversion
+unabhängig von der Profilversion. Bei HTTP 409 den aktuellen Stand lesen.
+`archive_changed` bezeichnet einen Versionskonflikt, `archive_locked` die
+endgültige Sperre, `archive_unavailable` eine fehlende S3-Konfiguration oder fehlgeschlagene Bucket-Prüfung.
+Die [S3-Anleitung](archiv.md) beschreibt `s3_available`, Sperrfrist und Wiederanlauf.
+
+Die erste erfolgreich gespeicherte Rechnung bindet Modus und Ziel atomar,
+auch während `archive_pending`. Vorschauen und fehlgeschlagene Prüfungen
+ändern die Einstellung nicht. Bei `disabled` bleibt die Archivierung beim
+Client. Rechnung und Storno erreichen direkt `issued`. Der Dienst liefert
+die gespeicherte PDF nach Hashprüfung und das daraus extrahierte XML.
+Ein abweichendes Archivziel sperrt den Zugriff auf das Original mit HTTP 503.

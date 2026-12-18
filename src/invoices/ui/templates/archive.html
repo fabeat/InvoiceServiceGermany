@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}Archiveinstellungen{% endblock %}
+{% block assets %}<script src="/ui/archive.js" type="module"></script>{% endblock %}
+{% block content %}
+  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> Einstellungen</p>
+      <h1>Archivierung</h1>
+      <p class="lead">Wählen Sie, wie die Originale dieses Kontos archiviert werden.</p>
+    </div>
+    <span class="badge">Version <span id="archive-version">{{ settings.version }}</span></span>
+  </div>
+  <section class="panel form-panel" aria-labelledby="archive-title">
+    <div class="panel-heading"><h2 id="archive-title">Archivwahl</h2></div>
+    <div class="form-grid">
+      <div class="field span-all">
+        <p id="archive-help">Ab der ersten verbindlich gespeicherten Rechnung sind Archivart und Speicherziel für dieses Konto unveränderlich. Vorschauen und fehlgeschlagene Prüfungen sperren die Wahl nicht. Für ein anderes Ziel benötigen Sie ein neues Konto.</p>
+        <p id="archive-lock" class="notice notice-info" role="status" {% if not settings.locked %}hidden{% endif %}>Die Archivwahl ist gesperrt. Die angezeigte Einstellung bleibt bestehen.</p>
+        <form id="archive-form" method="post" action="/ui/archive" data-version="{{ settings.version }}" data-locked="{{ 'true' if settings.locked else 'false' }}">
+          <div class="field">
+            <label for="archive-mode">Archivart</label>
+            <select id="archive-mode" name="mode" aria-describedby="archive-help archive-options" {% if settings.locked %}disabled{% endif %}>
+              <option value="local" {% if settings.mode == 'local' %}selected{% endif %}>Lokal (Standard)</option>
+              <option value="disabled" {% if settings.mode == 'disabled' %}selected{% endif %}>Deaktiviert</option>
+              {% if settings.s3_available or settings.mode == 's3' %}
+              <option value="s3" {% if settings.mode == 's3' %}selected{% endif %} {% if not settings.s3_available %}disabled{% endif %}>S3{% if not settings.s3_available %} (nicht verfügbar){% endif %}</option>
+              {% endif %}
+            </select>
+            <ul id="archive-options">
+              <li><strong>Lokal</strong> speichert das unveränderte Rechnungsoriginal im lokalen Archiv.</li>
+              <li><strong>Deaktiviert</strong> überlässt die Archivierung dem Client. Belegdaten, PDF und XML bleiben abrufbar.</li>
+              {% if settings.s3_available %}<li><strong>S3</strong> speichert das unveränderte Rechnungsoriginal im konfigurierten S3-Archiv.</li>{% elif settings.mode == 's3' %}<li><strong>S3</strong> ist derzeit nicht konfiguriert und kann nicht ausgewählt werden. Die gespeicherte Archivwahl bleibt sichtbar.</li>{% endif %}
+            </ul>
+          </div>
+          <div class="notice notice-error" role="alert" hidden></div>
+          <div class="notice notice-info" role="status" hidden></div>
+          <p><a id="archive-reload" class="text-link" href="/ui/archive" hidden>Aktuellen Stand neu laden</a></p>
+          {% if not settings.locked %}<button class="button button-primary" type="submit" disabled>Archivwahl speichern</button>{% endif %}
+        </form>
+        {% if not settings.locked %}<noscript><p class="notice notice-error">Zum Speichern muss JavaScript aktiviert sein.</p></noscript>{% endif %}
+      </div>
+    </div>
+  </section>
+{% endblock %}

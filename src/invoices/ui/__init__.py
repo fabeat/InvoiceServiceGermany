@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from invoices import ledger
 from invoices.archive import LocalArchive
+from invoices.archive_settings import ArchiveChange, ArchiveView, get_settings, update_settings
 from invoices.contracts import (
     Cancellation,
     InvoiceRequest,
@@ -112,6 +113,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             can_issue=editor,
             can_cancel=editor,
             can_manage_issuer=user.grant.manage_issuer,
+            can_manage_archive=editor and user.grant.manage_archive,
             **context,
         )
         return HTMLResponse(
@@ -185,6 +187,27 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         expected: Annotated[int, Depends(version)],
     ) -> IssuerView:
         return change_logo(db, issuer, expected, logo)
+
+    def archive_manager(user: Annotated[User, auth]) -> User:
+        if user.grant.role != "editor" or not user.grant.manage_archive:
+            raise denied()
+        return user
+
+    @router.get("/archive")
+    def archive_page(user: Annotated[User, Depends(archive_manager)]) -> HTMLResponse:
+        settings = get_settings(db, user.grant.issuer_id)
+        return page("archive.html", user, settings=settings)
+
+    @router.post("/archive")
+    def archive_settings(
+        changes: ArchiveChange, user: Annotated[User, Depends(archive_manager)], response: Response
+    ) -> ArchiveView:
+        response.headers["Cache-Control"] = "no-store"
+        return update_settings(db, user.grant.issuer_id, changes)
+
+    @router.get("/archive.js", dependencies=[Depends(archive_manager)])
+    def archive_script() -> Response:
+        return asset("archive.js", "text/javascript")
 
     @router.get("/")
     def listing(

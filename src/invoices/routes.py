@@ -1,15 +1,18 @@
 import secrets
 from collections.abc import Callable
 from datetime import date, datetime
+from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from invoices import issuance, jobs, ledger
-from invoices.archive import LocalArchive
+from invoices.archive import ArchiveError, LocalArchive
+from invoices.archive_settings import destination_for
 from invoices.contracts import (
     Cancellation,
     InvoicePage,
@@ -22,6 +25,8 @@ from invoices.contracts import (
 from invoices.documents import render_preview
 from invoices.documents.validation import embedded_xml
 from invoices.errors import Problem
+from invoices.persistence.receipts import load_receipt
+from invoices.s3_config import S3Target
 from invoices.service import fingerprint, prepare_preview
 
 type Key = Annotated[
@@ -93,13 +98,38 @@ def dispatch(
     return view
 
 
+def _original(
+    db: Engine, archive: LocalArchive, issuer_id: UUID, info: InvoiceView, digest: str
+) -> bytes:
+    with Session(db) as session:
+        destination = destination_for(session, issuer_id, archive)
+        if destination is None:
+            pdf = ledger.find(session, issuer_id, info.id).pdf
+            if pdf is None or sha256(pdf).hexdigest() != digest:
+                raise ArchiveError("Invalid stored original")
+            return pdf
+        if isinstance(destination, S3Target):
+            row = ledger.find(session, issuer_id, info.id)
+            receipt = load_receipt(session, row, destination.identity)
+            if receipt.retain_until < destination.retention(info.issue_date):
+                raise ArchiveError("Invalid retention period")
+            remote = (destination, receipt)
+        else:
+            remote = None
+    if remote is None:
+        return archive.read(issuer_id, info.id, digest)
+    target, receipt = remote
+    with target.open() as storage:
+        return storage.read(issuer_id, info.id, receipt)
+
+
 def download(
     db: Engine, archive: LocalArchive, invoice_id: UUID, issuer: IssuerSnapshot, extension: str
 ) -> Response:
     info = ledger.detail(db, issuer.issuer_id, invoice_id)
     if info.status != "issued" or not info.sha256:
         raise ledger.BillingConflict("Not issued")
-    pdf = archive.read(issuer.issuer_id, info.id, info.sha256)
+    pdf = _original(db, archive, issuer.issuer_id, info, info.sha256)
     data = pdf if extension == "pdf" else embedded_xml(pdf)
     return Response(
         data,

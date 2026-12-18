@@ -7,16 +7,22 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from invoices.archive import ArchiveError, LocalArchive
+from invoices.archive.s3 import S3Receipt
+from invoices.archive_settings import destination_for, freeze_archive, local_archive
 from invoices.documents import UnsupportedGlyph
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable, validated_pdf
 from invoices.ledger import record, rule_version, snapshot
 from invoices.persistence import Invoice
+from invoices.persistence.archiving import lock_issuer
+from invoices.persistence.receipts import save_receipt
+from invoices.s3_config import S3Target
 
 ACTIVE = ("reserved", "archive_pending")
 
 
 @dataclass(frozen=True)
 class Job:
+    issuer_id: UUID
     sequence: int
     token: UUID
 
@@ -40,7 +46,7 @@ def _claim(db: Engine, issuer_id: UUID, invoice_id: UUID) -> Job | None:
                 Invoice.issuer_id == issuer_id, Invoice.id == invoice_id, Invoice.lease == token
             )
         )
-        return Job(sequence, token) if sequence is not None else None
+        return Job(issuer_id, sequence, token) if sequence is not None else None
 
 
 def _finish(
@@ -50,23 +56,32 @@ def _finish(
     error: str | None = None,
     permanent: bool = False,
     pdf: bytes | None = None,
+    confirmation: tuple[S3Receipt, str] | None = None,
+    archive: LocalArchive | None = None,
 ) -> bool:
     with Session(db) as session, session.begin():
+        if pdf is not None:
+            lock_issuer(session, job.issuer_id)
         # The lease token fences off an earlier worker that lost ownership during I/O.
-        session.execute(
-            update(Invoice)
-            .where(Invoice.sequence == job.sequence, Invoice.lease == job.token)
-            .values(error=error)
+        owned = (
+            Invoice.issuer_id == job.issuer_id,
+            Invoice.sequence == job.sequence,
+            Invoice.lease == job.token,
         )
-        row = session.scalar(
-            select(Invoice).where(Invoice.sequence == job.sequence, Invoice.lease == job.token)
-        )
+        session.execute(update(Invoice).where(*owned).values(error=error))
+        row = session.scalar(select(Invoice).where(*owned))
         if row is None:
             return False
         if pdf is not None:
             row.pdf = pdf
             row.digest = sha256(pdf).hexdigest()
             record(session, row, "validated", "worker")
+            if not freeze_archive(session, job.issuer_id, archive or local_archive()):
+                row.status = "issued"
+                row.lease = None
+                row.available_at = 0
+                record(session, row, row.status, "worker")
+                return False
             row.status = "archive_pending"
         else:
             row.lease = None
@@ -77,7 +92,11 @@ def _finish(
                 row.link_active = None
             elif not error:
                 row.status = "issued"
-        record(session, row, error or row.status, "worker")
+        reference = ""
+        if confirmation is not None:
+            receipt = save_receipt(session, row, *confirmation)
+            reference = f"{receipt.target_hash}|{receipt.version_id}|{receipt.retain_until}|{receipt.legal_hold}"
+        record(session, row, error or row.status, "worker", reference)
         return True
 
 
@@ -87,9 +106,10 @@ def process(db: Engine, archive: LocalArchive, issuer_id: UUID, invoice_id: UUID
         return
     with Session(db) as session:
         row = session.get_one(Invoice, job.sequence)
+        issued = row.issue_date
         pdf = row.pdf
         digest = row.digest
-        legacy = row.status == "reserved"
+        legacy = row.status == "reserved" and pdf is None
         data = snapshot(row) if legacy else None
         rules = row.rules
     if pdf is None:
@@ -109,12 +129,22 @@ def process(db: Engine, archive: LocalArchive, issuer_id: UUID, invoice_id: UUID
         except ValidationFailed, UnsupportedGlyph:
             _finish(db, job, error="validation_failed", permanent=True)
             return
-        if not _finish(db, job, pdf=pdf):
-            return
-        digest = sha256(pdf).hexdigest()
     try:
-        if digest != sha256(pdf).hexdigest() or archive.store(issuer_id, invoice_id, pdf) != digest:
+        if legacy:
+            if not _finish(db, job, pdf=pdf, archive=archive):
+                return
+            digest = sha256(pdf).hexdigest()
+        if digest != sha256(pdf).hexdigest():
             raise ArchiveError("Hash mismatch")
+        with Session(db) as session:
+            destination = destination_for(session, issuer_id, archive)
+        if isinstance(destination, S3Target):
+            with destination.open() as storage:
+                receipt = storage.store(issuer_id, invoice_id, pdf, destination.retention(issued))
+            _finish(db, job, confirmation=(receipt, destination.identity))
+            return
+        if destination is None or destination.store(issuer_id, invoice_id, pdf) != digest:
+            raise ArchiveError("Invalid archive acknowledgement")
     except ArchiveError:
         _finish(db, job, error="archive_failed")
         return
