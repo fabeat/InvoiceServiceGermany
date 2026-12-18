@@ -67,6 +67,7 @@ def main() -> None:
                     "sub": "browser",
                     "issuer_id": issuer_id,
                     "role": "editor",
+                    "manage_issuer": True,
                 }
             ]
         )

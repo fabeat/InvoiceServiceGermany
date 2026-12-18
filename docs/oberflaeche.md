@@ -73,14 +73,42 @@ und übernimmt nur `Remote-Sub` aus der erfolgreichen Antwort. Erst am internen
 Eingang des Dienstes ergänzt Caddy den geheimen Header `X-UI-Proxy-Secret`.
 Der UI-Host veröffentlicht keine API-Routen.
 
+## Ausstellerprofil freischalten
+
+Für Zugriff auf Anschrift, Steuerdaten, Zahlungsziel, IBAN und Logo
+in `UI_ACCESS` **nur** bei ausgewählten Editoren das zusätzliche Recht setzen.
+Dazu den jeweiligen Eintrag ersetzen. Beispiel für den ersten Benutzer oben
+
+```json
+{"provider":"https://id.example.org","sub":"benutzer-123","issuer_id":"108894ce-8863-4296-b322-e2a4b0861cfb","role":"editor","manage_issuer":true}
+```
+
+Ohne das Feld oder bei `false` bleibt der Zugang zur Profilseite gesperrt.
+Das Recht muss ein JSON-Boolean sein. Bei `viewer` mit `true` bricht der Start
+ab. Nach dem Ändern der Berechtigungen alle Instanzen neu starten und die
+Seite neu laden. Die CSRF-Nachweise sind an die vergebenen Rechte gebunden.
+
+Über den Ausstellernamen im Kopf der Seite öffnet sich `/ui/issuer`.
+Profil und Logo separat speichern. Das Logo muss ein einzelnes PNG mit
+höchstens 1024 × 1024 Pixeln und 256 KiB Eingabegröße sein. Nach der
+Normalisierung sind höchstens 60 KiB erlaubt. Ein leeres IBAN-Feld entfernt
+die Bankverbindung. Ausgestellte Rechnungen behalten ihren Datenstand.
+
+Beide Aktionen schreiben nur mit der angezeigten Versionsnummer. Bei einem
+Konflikt bleiben die eigenen Eingaben sichtbar. Den aktuellen Stand über den
+Link im zweiten Tab öffnen, abgleichen und dort nur die gewünschten Änderungen
+übernehmen. Vor einer Ausstellung mit geändertem Profil eine neue Vorschau
+prüfen.
+
 ## Im Browser
 
 - `viewer` kann Nummern und Referenzen exakt suchen, nach Status filtern,
   Details lesen sowie bestätigte PDF-Originale und XML herunterladen.
 - `editor` kann zusätzlich eine Rechnung eingeben, die Vorlage wählen,
-  die Vorschau prüfen und die Ausstellung bestätigen. Die Vorschau reserviert
-  keine Nummer. Bei geänderten Stammdaten, Vorlage oder anderem Ausstellungsdatum
-  eine neue Vorschau erstellen.
+  die Vorschau prüfen und die Ausstellung bestätigen. Im Nummernfeld steht
+  „Rechnungsnummer · VORSCHAU“. Die Vorschau reserviert keine Nummer. Bei
+  geänderten Stammdaten, Vorlage oder anderem Ausstellungsdatum eine neue
+  Vorschau erstellen.
 - Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
   Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
   oder Archivierung ist, führt ein Link zum laufenden Vorgang.
@@ -94,8 +122,20 @@ Der UI-Host veröffentlicht keine API-Routen.
   Nummernvergabe ab. Namen im Fehlerfall nicht eigenmächtig abändern.
 - Der Dienst speichert keine UI-Sitzung und setzt keine eigenen Cookies.
   Schreibzugriffe erfordern denselben Origin, einen eine Stunde gültigen
-  benutzergebundenen CSRF-Nachweis und JSON. Eine offene Eingabe vor dem
+  benutzergebundenen CSRF-Nachweis und JSON. Auf `POST /ui/issuer/logo`
+  ist ausschließlich `image/png` zulässig. Eine offene Eingabe vor dem
   Neuladen selbst sichern. Der Entwurf wird nicht auf dem Server gespeichert.
+
+Ab 1050 CSS-Pixeln steht der Entwurf neben der Eingabe. In der schmalen
+Ansicht kehrt „Zurück zur Eingabe“ ohne Datenverlust zum Formular oder JSON
+zurück. Über „PDF öffnen“ lässt sich der Entwurf separat prüfen. Beim Wechsel
+zur Eingabe oder Ändern des Auftrags verfällt die Vorschau. Die Ausstellung
+bleibt eine eigene Bestätigung.
+
+In der Detailansicht stehen Beleg-ID, Referenz, Status und gegebenenfalls
+ein Verarbeitungshinweis. Für eine Fehlermeldung zu einer Anfrage den
+Fehlercode und die Vorgangs-ID angeben. Keine Belegdaten oder Zugangsdaten
+in Fehlermeldungen an Dritte übernehmen.
 
 ## Wenn die Antwort nach dem Ausstellen fehlt
 

@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlencode
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from sqlalchemy import Engine
@@ -21,6 +21,8 @@ from invoices.contracts import (
     IssueRequest,
     IssuerSnapshot,
 )
+from invoices.errors import Problem
+from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile
 from invoices.persistence import get_issuer
 from invoices.routes import berlin_today, dispatch, download, preview_response
 from invoices.ui.access import Access, Grant, denied, single
@@ -109,6 +111,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             csrf=access.token(user.grant),
             can_issue=editor,
             can_cancel=editor,
+            can_manage_issuer=user.grant.manage_issuer,
             **context,
         )
         return HTMLResponse(
@@ -136,6 +139,52 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     @router.get("/app.js")
     def script() -> Response:
         return asset("app.js", "text/javascript")
+
+    @router.get("/http.js")
+    def http_script() -> Response:
+        return asset("http.js", "text/javascript")
+
+    @router.get("/issuer.js")
+    def issuer_script() -> Response:
+        return asset("issuer.js", "text/javascript")
+
+    @router.get("/issuer.css")
+    def issuer_style() -> Response:
+        return asset("issuer.css", "text/css")
+
+    def manager(user: Annotated[User, auth]) -> IssuerSnapshot:
+        if not user.grant.manage_issuer:
+            raise denied()
+        return user.issuer
+
+    def version(request: Request, response: Response) -> int:
+        values = request.headers.getlist("X-Issuer-Version")
+        if len(values) != 1 or not re.fullmatch(r"[1-9][0-9]{0,9}", values[0]):
+            raise Problem(422, "invalid_version", "Bitte prüfen Sie die Profilversion.")
+        response.headers["Cache-Control"] = "no-store"
+        return int(values[0])
+
+    @router.get("/issuer", dependencies=[Depends(manager)])
+    def issuer_page(user: Annotated[User, auth]) -> HTMLResponse:
+        return page(
+            "issuer.html", user, version=user.issuer.version, has_logo=user.issuer.logo is not None
+        )
+
+    @router.post("/issuer")
+    def issuer_profile(
+        changes: IssuerPatch,
+        issuer: Annotated[IssuerSnapshot, Depends(manager)],
+        expected: Annotated[int, Depends(version)],
+    ) -> IssuerView:
+        return change_profile(db, issuer, expected, changes)
+
+    @router.post("/issuer/logo")
+    def issuer_logo(
+        logo: Annotated[bytes, Body(media_type="image/png")],
+        issuer: Annotated[IssuerSnapshot, Depends(manager)],
+        expected: Annotated[int, Depends(version)],
+    ) -> IssuerView:
+        return change_logo(db, issuer, expected, logo)
 
     @router.get("/")
     def listing(

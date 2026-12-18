@@ -1,10 +1,8 @@
 """Black-box acceptance tests for the optional, tenant-scoped UI."""
 
 import json
-from collections.abc import Iterator
 from hashlib import sha256
 from html import unescape
-from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import Path
 from time import time
@@ -20,43 +18,9 @@ from sqlalchemy.orm import Session
 
 from invoices import ledger
 from invoices.api import create_app
-from invoices.contracts import Issuer
-from invoices.database import SCOPES, issue_key
-from invoices.persistence import create_issuer
 from invoices.persistence.billing import Invoice
 
-ORIGIN = "https://invoices.example.test"
-PROVIDER = "https://id.example.test"
-SECRET = "UiProxySecretForSyntheticTests0123456789ABCDEF"
-UI_VARIABLES = ("UI_ENABLED", "UI_ORIGIN", "UI_PROXY_SECRET", "UI_PROVIDER", "UI_ACCESS")
-
-
-class CsrfMetadata(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__()
-        self.token: str | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attributes = dict(attrs)
-        if tag == "meta" and attributes.get("name") == "csrf-token":
-            self.token = attributes.get("content")
-
-
-def proxy(subject: str = "user-123") -> dict[str, str]:
-    return {"Remote-Sub": subject, "X-UI-Proxy-Secret": SECRET}
-
-
-def csrf(client: TestClient, subject: str = "user-123") -> str:
-    response = client.get("/ui/", headers=proxy(subject))
-    assert response.status_code == 200
-    metadata = CsrfMetadata()
-    metadata.feed(response.text)
-    assert metadata.token
-    return metadata.token
-
-
-def post_headers(client: TestClient, subject: str = "user-123") -> dict[str, str]:
-    return {**proxy(subject), "Origin": ORIGIN, "X-CSRF-Token": csrf(client, subject)}
+from .ui_client import ORIGIN, PROVIDER, SECRET, UI_VARIABLES, post_headers, proxy
 
 
 def issue_headers(
@@ -73,59 +37,6 @@ def issue_headers(
     }
 
 
-@pytest.fixture
-def ui(
-    engine: Engine, examples: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[tuple[TestClient, dict[str, str]]]:
-    monkeypatch.setattr("invoices.documents.validation.check_pdfa", lambda _: None)
-    profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
-    with Session(engine) as session, session.begin():
-        first = create_issuer(session, profile)
-        second = create_issuer(session, profile.model_copy(update={"name": "Andere Kanzlei"}))
-        api_key = issue_key(session, first.issuer_id, SCOPES)
-    access = [
-        {
-            "provider": PROVIDER,
-            "sub": "user-123",
-            "issuer_id": str(first.issuer_id),
-            "role": "editor",
-        },
-        {
-            "provider": PROVIDER,
-            "sub": "editor-456",
-            "issuer_id": str(first.issuer_id),
-            "role": "editor",
-        },
-        {
-            "provider": PROVIDER,
-            "sub": "viewer-123",
-            "issuer_id": str(first.issuer_id),
-            "role": "viewer",
-        },
-        {
-            "provider": PROVIDER,
-            "sub": "other-123",
-            "issuer_id": str(second.issuer_id),
-            "role": "editor",
-        },
-    ]
-    for name, value in {
-        "UI_ENABLED": "true",
-        "UI_ORIGIN": ORIGIN,
-        "UI_PROXY_SECRET": SECRET,
-        "UI_PROVIDER": PROVIDER,
-        "UI_ACCESS": json.dumps(access),
-    }.items():
-        monkeypatch.setenv(name, value)
-    with TestClient(create_app(engine, archive_root=tmp_path), base_url=ORIGIN) as client:
-        yield client, {"api_key": api_key}
-
-
-@pytest.fixture
-def invoice(examples: Path) -> dict[str, Any]:
-    return json.loads((examples / "invoice.json").read_text())
-
-
 @pytest.mark.parametrize("enabled", [None, "false"])
 def test_ausgeschaltete_oberflaeche_hat_keine_wege(
     enabled: str | None, engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -135,9 +46,25 @@ def test_ausgeschaltete_oberflaeche_hat_keine_wege(
     if enabled is not None:
         monkeypatch.setenv("UI_ENABLED", enabled)
     with TestClient(create_app(engine, archive_root=tmp_path), base_url=ORIGIN) as client:
-        for path in ("/ui/", "/ui/new", "/ui/style.css", "/ui/app.js", f"/ui/invoices/{uuid4()}"):
+        for path in (
+            "/ui/",
+            "/ui/new",
+            "/ui/style.css",
+            "/ui/app.js",
+            "/ui/http.js",
+            "/ui/issuer",
+            "/ui/issuer.js",
+            "/ui/issuer.css",
+            f"/ui/invoices/{uuid4()}",
+        ):
             assert client.get(path, headers=proxy()).status_code == 404
-        for path in ("/ui/preview", "/ui/issue", f"/ui/invoices/{uuid4()}/cancel"):
+        for path in (
+            "/ui/preview",
+            "/ui/issue",
+            "/ui/issuer",
+            "/ui/issuer/logo",
+            f"/ui/invoices/{uuid4()}/cancel",
+        ):
             assert client.post(path, headers=proxy(), json={}).status_code == 404
 
 
@@ -192,6 +119,10 @@ def test_identitaet_und_api_schluessel_bleiben_getrennt(ui, invoice) -> None:
         "/ui/new",
         "/ui/style.css",
         "/ui/app.js",
+        "/ui/http.js",
+        "/ui/issuer.js",
+        "/ui/issuer.css",
+        "/ui/issuer",
         f"/ui/invoices/{document}",
         f"/ui/invoices/{document}/pdf",
         f"/ui/invoices/{document}/xml",
@@ -202,7 +133,7 @@ def test_identitaet_und_api_schluessel_bleiben_getrennt(ui, invoice) -> None:
             {"X-UI-Proxy-Secret": SECRET},
             {"Remote-Sub": "user-123", "X-UI-Proxy-Secret": "forged"},
             proxy("unknown-user"),
-            {"X-API-Key": tokens["api_key"]},
+            {"X-API-Key": tokens["first"]},
         ):
             assert client.get(path, headers=auth).status_code == 403
     assert client.get("/ui/new", headers=proxy()).status_code == 200
@@ -369,13 +300,14 @@ def test_vorschau_ausstellung_abruf_storno_und_api_vertrag(ui, invoice, template
     client, tokens = ui
     invoice = invoice | {"template": {"id": template}}
     auth = post_headers(client)
-    api_auth = {"X-API-Key": tokens["api_key"]}
+    api_auth = {"X-API-Key": tokens["first"]}
     preview = client.post("/ui/preview", json=invoice, headers=auth)
     assert preview.status_code == 200, preview.text[:200] if preview.status_code != 200 else ""
     assert preview.headers["content-type"].startswith("application/pdf")
     assert preview.headers["cache-control"] == "no-store"
     text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(preview.content)).pages)
     assert "ENTWURF" in text
+    assert "Rechnungsnummer · VORSCHAU" in text
     fingerprint = preview.headers["x-preview-fingerprint"]
     api_preview = client.post("/v1/invoices/preview", json=invoice, headers=api_auth)
     assert api_preview.status_code == 200
@@ -490,13 +422,19 @@ def test_ausgabe_und_liste_zeigen_texte_escaped_und_ausstellergebunden(ui, invoi
 
 def test_ui_assets_sind_nur_fuer_angemeldete_nutzer_verfuegbar(ui) -> None:
     client, tokens = ui
-    for url, mime in [("/ui/style.css", "text/css"), ("/ui/app.js", "text/javascript")]:
+    for url, mime in [
+        ("/ui/style.css", "text/css"),
+        ("/ui/app.js", "text/javascript"),
+        ("/ui/http.js", "text/javascript"),
+        ("/ui/issuer.js", "text/javascript"),
+        ("/ui/issuer.css", "text/css"),
+    ]:
         result = client.get(url, headers=proxy("viewer-123"))
         assert result.status_code == 200 and result.content
         assert result.headers["content-type"].startswith(mime)
         assert result.headers["cache-control"] == "no-store"
         assert result.headers["x-content-type-options"] == "nosniff"
-        assert SECRET not in result.text and tokens["api_key"] not in result.text
+        assert SECRET not in result.text and tokens["first"] not in result.text
 
 
 def test_ui_bestaetigung_erfordert_eindeutigen_auftrag(ui, invoice) -> None:
@@ -536,7 +474,7 @@ def test_ausstehendes_storno_zeigt_beleg_und_verhindert_doppelte_aktion(
             pending = ledger.pending_cancellation(session, issuer_id, original_id)
             assert ledger.pending_cancellation(session, uuid4(), original_id) is None
         api_detail = client.get(
-            f"/v1/invoices/{original_id}", headers={"X-API-Key": tokens["api_key"]}
+            f"/v1/invoices/{original_id}", headers={"X-API-Key": tokens["first"]}
         )
         assert api_detail.status_code == 200
         assert api_detail.json()["cancellation_id"] == (
@@ -604,8 +542,25 @@ def test_form_settings_follow_profile_without_changing_scope(
     changes = {"tax_category": "small_business", "payment_terms_days": 30}
     updated = client.patch(
         "/v1/issuer",
-        headers={"X-API-Key": tokens["api_key"], "X-Issuer-Version": "1"},
+        headers={"X-API-Key": tokens["first"], "X-Issuer-Version": "1"},
         json=changes,
     )
     assert updated.is_success
     assert client.get(url, headers=proxy()).json() == {"scope": scope, **changes}
+
+
+def test_diagnose_zeigt_nur_bekannte_fehlercodes(ui, invoice, engine: Engine) -> None:
+    client, _ = ui
+    headers = issue_headers(client, invoice)
+    document = client.post("/ui/issue", json=invoice, headers=headers).json()["id"]
+    for error in ("archive_failed", "internal_test_diagnostic"):
+        with Session(engine) as session, session.begin():
+            row = session.scalar(select(Invoice).where(Invoice.id == UUID(document)))
+            assert row
+            row.status = "archive_pending"
+            row.error = error
+        detail = client.get(f"/ui/invoices/{document}", headers=proxy("viewer-123"))
+        assert detail.status_code == 200
+        assert document in detail.text and "archive_pending" in detail.text
+        assert (error in detail.text) == (error == "archive_failed")
+        assert "internal_test_diagnostic" not in detail.text

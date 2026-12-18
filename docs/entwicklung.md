@@ -41,7 +41,9 @@ Mit `CHROMIUM_EXECUTABLE` lässt sich ein vorhandener Browser auswählen. Der Te
 startet einen temporären HTTPS-Dienst auf Loopback mit eigener SQLite-Datenbank,
 lokalem Archiv und simulierten Proxy-Headern. Er prüft mobile Breiten, eine
 veraltete Steuerkategorie, die Vorschaufreigabe, eine verlorene Antwort nach
-der Ausstellung, Vollstorno, JSON-Standardwerte und Feldfehler. Der echte
+der Ausstellung, Vollstorno, JSON-Standardwerte und Feldfehler. Außerdem
+prüft er konkurrierende Profiländerungen, PNG-Uploads, Tastatureingabe,
+die Akzentfarbe, Beleg-ID und Vorschau bei 320, 390 und 1366 Pixeln. Der echte
 Login bleibt Teil der [Betriebsabnahme](oberflaeche.md).
 
 ## Datenbanken und Verträge
@@ -81,7 +83,10 @@ erwartete Ausstellerversion. Nur eine darf gewinnen.
   wartet er mindestens 30 Sekunden, nach einem Absturz bis zum Ablauf der
   Übernahmefrist von 180 Sekunden. Alle Instanzen benötigen dieselbe Datenbank,
   denselben Archivpfad und dieselben Werkzeuge. Vor Versionswechseln offene
-  Aufträge abschließen.
+  Aufträge abschließen. P3 ändert durch die gemeinsam genutzte Farbpalette
+  die Hashes aller drei Vorlagen. Vor dem Update besonders `reserved` prüfen.
+  Bei abweichendem Hash vor dem Rendern scheitert ein offener Auftrag mit
+  `rule_version_changed`. Bereits archivierte Originale bleiben unverändert.
 - SQLite wartet bis zu fünf Sekunden auf Schreibzugriff. Bei HTTP 503 die
   angegebene Wartezeit beachten und denselben Auftrag mit identischem Schlüssel
   erneut senden.

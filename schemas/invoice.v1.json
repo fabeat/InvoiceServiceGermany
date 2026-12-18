@@ -119,6 +119,23 @@
     "Template": {
       "additionalProperties": false,
       "properties": {
+        "accent": {
+          "anyOf": [
+            {
+              "enum": [
+                "teal",
+                "navy",
+                "berry"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Accent"
+        },
         "id": {
           "default": "classic",
           "enum": [

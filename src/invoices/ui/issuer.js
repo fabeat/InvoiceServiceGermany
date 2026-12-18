@@ -1,0 +1,68 @@
+import { postJson, postPng, RequestError, showMessage } from "./http.js";
+
+const settings = document.querySelector(".issuer-settings");
+const profile = document.getElementById("issuer-form");
+const logo = document.getElementById("logo-form");
+const version = document.getElementById("issuer-version");
+const conflict = document.getElementById("issuer-conflict");
+
+function profileData() {
+  const values = Object.fromEntries(new FormData(profile));
+  values.payment_terms_days = Number(values.payment_terms_days);
+  values.iban = values.iban.replace(/\s/g, "").toUpperCase() || null;
+  return values;
+}
+
+function saved(form, result) {
+  version.textContent = String(result.version);
+  if (form === profile) {
+    for (const input of profile.querySelectorAll("[name]")) {
+      input.value = result.profile[input.name] ?? "";
+    }
+    document.querySelector(".issuer-text strong").textContent = result.profile.name;
+  } else {
+    logo.reset();
+    document.getElementById("logo-status").textContent = "Logo hinterlegt";
+    logo.querySelector("button").textContent = "Logo ersetzen";
+  }
+  showMessage(form.querySelector('[role="status"]'), form === profile ? "Profil gespeichert." : "Logo gespeichert.");
+}
+
+async function save(event) {
+  event.preventDefault();
+  if (settings.inert || !conflict.hidden) return;
+  const form = event.currentTarget;
+  const error = form.querySelector('[role="alert"]');
+  const headers = { "X-Issuer-Version": version.textContent };
+  settings.inert = true;
+  showMessage(error, "");
+  try {
+    const response = await (form === profile
+      ? postJson(form.action, profileData(), headers)
+      : postPng(form.action, logo.elements.logo.files[0], headers));
+    saved(form, await response.json());
+  } catch (problem) {
+    settings.inert = false;
+    if (problem.code === "issuer_changed") {
+      conflict.querySelector("span").textContent = problem.message;
+      conflict.hidden = false;
+      for (const button of settings.querySelectorAll("button")) button.disabled = true;
+      conflict.querySelector("a").focus();
+    } else {
+      showMessage(error, problem instanceof RequestError ? problem.message : "Bitte prüfen Sie den aktuellen Stand vor dem erneuten Speichern.");
+      const field = problem.field?.replace(/^body\./, "");
+      if (field) form.elements.namedItem(field)?.focus();
+    }
+  } finally {
+    settings.inert = false;
+  }
+}
+
+for (const form of [profile, logo]) {
+  form.addEventListener("submit", save);
+  form.addEventListener("input", () => {
+    for (const notice of form.querySelectorAll(".notice")) showMessage(notice, "");
+  });
+}
+
+settings.inert = false;

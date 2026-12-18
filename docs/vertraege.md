@@ -40,6 +40,17 @@ Für den synthetischen Testfall mit 19 % gelten 320000 Cent netto, 60800 Cent
 Steuer und 380800 Cent brutto. Unbekannte Felder und nicht unterstützte Fälle
 scheitern eindeutig. Auch bei einer einzelnen Position keine Gleitkommazahlen.
 
+## Gestaltung
+
+`template.id` wählt `classic`, `modern` oder `minimal`. Optional setzt
+`template.accent` eine der fest hinterlegten Akzentfarben `teal` (Petrol),
+`navy` (Marineblau) oder `berry` (Beere). Ein fehlender Wert oder `null` erhält
+die Standardfarben der jeweiligen Vorlage. Beide Varianten haben denselben
+Auftrags-Hash wie bisher. Die Farbe ist Teil der Eingabe und damit des
+Prüffingerabdrucks und der gespeicherten Rechnung. Das Vollstorno übernimmt
+die ursprüngliche Gestaltung. Andere Werte, Dateipfade und Typst-Quelltext
+werden als Vorlagenangaben abgewiesen.
+
 ## API
 
 Alle Routen unter `/v1`. Ein API-Schlüssel gehört genau einem Aussteller und

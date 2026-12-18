@@ -11,7 +11,6 @@ from fastapi import Body, Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
-from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -22,20 +21,17 @@ from invoices import jobs, ledger
 from invoices.archive import ArchiveError, LocalArchive
 from invoices.contracts import (
     InvoiceRequest,
-    Issuer,
     IssuerSnapshot,
-    Label,
     Record,
     Scope,
-    TaxCategory,
 )
 from invoices.database import ApiKey, database_url, engine_for, key_digest
 from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
 from invoices.errors import Problem
-from invoices.persistence import Conflict, get_issuer, update_issuer
+from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
+from invoices.persistence import Conflict, get_issuer
 from invoices.routes import Digest, billing_routes, preview_response
-from invoices.service import normalize_logo
 from invoices.ui import ui_routes
 from invoices.ui.access import ui_access
 
@@ -89,29 +85,6 @@ class BodyLimit:
             return {"type": "http.request", "body": bytes(data), "more_body": False}
 
         await self.app(scope, replay, send)
-
-
-class IssuerPatch(Record):
-    name: Label | None = None
-    street: Label | None = None
-    postal_code: str | None = None
-    city: Label | None = None
-    tax_number: str | None = None
-    tax_category: TaxCategory | None = None
-    payment_terms_days: int | None = None
-    iban: str | None = None
-
-
-class IssuerView(Record):
-    version: int
-    profile: Issuer
-    has_logo: bool
-
-
-def view(snapshot: IssuerSnapshot) -> IssuerView:
-    return IssuerView(
-        version=snapshot.version, profile=snapshot.profile, has_logo=snapshot.logo is not None
-    )
 
 
 credential = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -255,15 +228,6 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
         return current
 
-    def save(
-        current: IssuerSnapshot, version: int, profile: Issuer, logo: bytes | None
-    ) -> IssuerView:
-        if version != current.version:
-            raise Conflict()
-        with Session(db) as session, session.begin():
-            updated = update_issuer(session, current.issuer_id, version, profile, logo)
-        return view(updated)
-
     @app.exception_handler(Conflict)
     async def conflict_handler(_: Request, exc: Conflict) -> JSONResponse:
         return error_response(
@@ -281,33 +245,21 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     def patch(
         changes: IssuerPatch,
         version: Version,
+        response: Response,
         current: Annotated[IssuerSnapshot, Depends(authorize("issuer:write"))],
     ) -> IssuerView:
-        if not changes.model_fields_set:
-            raise Problem(422, "empty_patch", "Bitte geben Sie Änderungen an.")
-        try:
-            profile = Issuer.model_validate(
-                current.profile.model_dump() | changes.model_dump(exclude_unset=True)
-            )
-        except ValidationError:
-            raise Problem(422, "invalid_issuer", "Bitte prüfen Sie die Ausstellerdaten.") from None
-        return save(current, version, profile, current.logo)
+        response.headers["Cache-Control"] = "no-store"
+        return change_profile(db, current, version, changes)
 
     @app.put("/v1/issuer/logo")
     def upload(
         logo: Annotated[bytes, Body(media_type="image/png")],
         version: Version,
+        response: Response,
         current: Annotated[IssuerSnapshot, Depends(authorize("issuer:write"))],
     ) -> IssuerView:
-        try:
-            clean = normalize_logo(logo)
-            return save(current, version, current.profile, clean)
-        except ValueError:
-            raise Problem(
-                422,
-                "invalid_logo",
-                "PNG mit höchstens 1024 × 1024 Pixeln und 60 KiB nach Verarbeitung erforderlich.",
-            ) from None
+        response.headers["Cache-Control"] = "no-store"
+        return change_logo(db, current, version, logo)
 
     @app.post(
         "/v1/invoices/preview",

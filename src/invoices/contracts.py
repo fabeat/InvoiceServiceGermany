@@ -54,13 +54,19 @@ class Issuer(Address):
     payment_terms_days: int = Field(default=14, ge=0, le=365)
     iban: str | None = Field(default=None, pattern=r"^DE[0-9]{20}$")
 
-    @model_validator(mode="after")
-    def check_payment_data(self) -> Self:
-        if not 10 <= sum(c.isdigit() for c in self.tax_number) <= 13:
+    @field_validator("tax_number")
+    @classmethod
+    def check_tax_number(cls, value: str) -> str:
+        if not 10 <= sum(c.isdigit() for c in value) <= 13:
             raise ValueError("Invalid tax number length")
-        if self.iban and int(self.iban[4:] + "1314" + self.iban[2:4]) % 97 != 1:
+        return value
+
+    @field_validator("iban")
+    @classmethod
+    def check_iban(cls, value: str | None) -> str | None:
+        if value and int(value[4:] + "1314" + value[2:4]) % 97 != 1:
             raise ValueError("Invalid IBAN checksum")
-        return self
+        return value
 
 
 class IssuerSnapshot(Record):
@@ -103,6 +109,10 @@ class InvoiceLine(Record):
 
 class Template(Record):
     id: Literal["classic", "modern", "minimal"] = "classic"
+    # Preserve the serialized request hash for retries of pre-accent invoices.
+    accent: Literal["teal", "navy", "berry"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class InvoiceRequest(Record):

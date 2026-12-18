@@ -130,7 +130,16 @@ def test_vorschauen_sind_fluechtig_und_fingerabdruck_bindet_stand(api, invoice, 
     text = "\n".join(
         page.extract_text() for page in PdfReader(BytesIO(responses[-1].content)).pages
     )
-    assert all(value in text for value in ("ENTWURF", "3.200,00 €", "608,00 €", "3.808,00 €"))
+    assert all(
+        value in text
+        for value in (
+            "ENTWURF",
+            "Rechnungsnummer · VORSCHAU",
+            "3.200,00 €",
+            "608,00 €",
+            "3.808,00 €",
+        )
+    )
     with engine.connect() as connection:
         after = {
             table.name: connection.scalar(select(func.count()).select_from(table))

@@ -10,7 +10,7 @@ import typst
 from PIL import Image
 from pydantic import ValidationError
 from pypdf import PdfReader
-from pypdf.generic import DictionaryObject, StreamObject
+from pypdf.generic import ContentStream, DictionaryObject, StreamObject
 
 from invoices.contracts import (
     CalculatedInvoice,
@@ -104,7 +104,7 @@ def test_standardvorschau_enthaelt_pflichtangaben(vorschau: Preview) -> None:
         "Musterfirma GmbH",
         "Beispielweg 5",
         "10115 Berlin",
-        "wird bei Ausstellung vergeben",
+        "Rechnungsnummer · VORSCHAU",
         "17.12.2026",
         "01.11.2026",
         "30.11.2026",
@@ -214,6 +214,7 @@ def test_ausgestellte_rechnung_traegt_nummer_und_pdfa_kennung(vorschau: Preview)
     text = "\n".join(page.extract_text() for page in reader.pages)
     assert "ENTWURF" not in text
     assert "Rechnungsvorschau" not in text
+    assert "VORSCHAU" not in text
     assert "Rechnungsnummer · RE-2026-001" in text
     assert "17.12.2026" in text
     assert "Zahlbar bis 31.12.2026" in text
@@ -241,7 +242,7 @@ def test_stornorechnung_zeigt_positive_betraege_mit_mindernder_wirkung(vorschau:
     )
     for expected in (
         "Stornorechnung",
-        "ST-2026-002",
+        "Rechnungsnummer · ST-2026-002",
         "Stornorechnung (381)",
         "RE-2026-001 vom 16.12.2026",
         "Falscher Leistungszeitraum",
@@ -250,7 +251,7 @@ def test_stornorechnung_zeigt_positive_betraege_mit_mindernder_wirkung(vorschau:
         "keine Zahlung",
     ):
         assert expected in text
-    for absent in ("ENTWURF", "Zahlbar bis", "31.12.2026", "IBAN"):
+    for absent in ("ENTWURF", "VORSCHAU", "Zahlbar bis", "31.12.2026", "IBAN"):
         assert absent not in text
 
 
@@ -353,7 +354,7 @@ def test_vorlagen_sind_versioniert_und_unbekannte_ids_werden_abgewiesen(
     assert len(hashes) == 3
     assert (
         template_hash("classic")
-        == "0bcbc6cbbde2429be1ddb2859d76b89438d31cb7c754762004f856dedf24032a"
+        == "2094b9acc3c1eef92d1e395c8d79f00cec21a4f82856531744a4bfef44171dc8"
     )
     with pytest.raises(ValidationError):
         Template.model_validate({"id": "../classic"})
@@ -423,3 +424,66 @@ def test_echte_xml_einbettung_bei_umlauten_und_seitenumbruechen(
     for expected in ("Überprüfung & Söhne GmbH", "Müller & Töchter", "Beratung für Qualität"):
         assert expected in text
     assert "ENTWURF" not in text
+
+
+def _pdf_colors(reader: PdfReader) -> set[tuple[int, ...]]:
+    colors = set()
+    for page in reader.pages:
+        content = ContentStream(page.get_contents(), reader)
+        for operands, operator in content.operations:
+            if operator in (b"scn", b"SCN") and len(operands) == 3:
+                colors.add(tuple(round(float(component) * 255) for component in operands))
+    return colors
+
+
+@pytest.mark.parametrize(
+    ("akzent", "farbe"),
+    [("teal", (23, 104, 94)), ("navy", (32, 60, 104)), ("berry", (134, 40, 82))],
+)
+@pytest.mark.parametrize("storno", [False, True])
+def test_feste_akzente_aendern_keine_rechnungsdaten_auf_mehreren_seiten(
+    vorschau: Preview, akzent: str, farbe: tuple[int, int, int], storno: bool
+) -> None:
+    line = vorschau.request.lines[0].model_copy(update={"description": "Beratung für Qualität"})
+    request = vorschau.request.model_copy(update={"lines": [line] * 60})
+    totals = calculate(request, vorschau.issuer.profile)
+    original = (
+        OriginalReference(
+            number="RE-2026-001", issue_date=date(2026, 12, 16), reason="Falsche Zuordnung"
+        )
+        if storno
+        else None
+    )
+    snapshot = IssuanceSnapshot(
+        **vorschau.model_copy(update={"request": request, "totals": totals}).model_dump(),
+        number="ST-2026-002" if storno else "RE-2026-001",
+        original=original,
+    )
+    selected = Template.model_validate({"id": request.template.id, "accent": akzent})
+    accented = snapshot.model_copy(
+        update={"request": request.model_copy(update={"template": selected})}
+    )
+    baseline = PdfReader(BytesIO(render_invoice(snapshot)))
+    result = PdfReader(BytesIO(render_invoice(accented)))
+    assert len(result.pages) == len(baseline.pages) > 2
+    assert [page.extract_text() for page in result.pages] == [
+        page.extract_text() for page in baseline.pages
+    ]
+    assert farbe in _pdf_colors(result)
+    text = " ".join(page.extract_text() for page in result.pages)
+    assert ("Stornorechnung (381)" if storno else "Rechnungsnummer · RE-2026-001") in text
+
+
+def test_akzente_erscheinen_auch_in_der_vorschau_und_freie_werte_sind_verboten(
+    vorschau: Preview,
+) -> None:
+    selected = Template(id=vorschau.request.template.id, accent="berry")
+    preview = vorschau.model_copy(
+        update={"request": vorschau.request.model_copy(update={"template": selected})}
+    )
+    reader = PdfReader(BytesIO(render_preview(preview)))
+    assert (134, 40, 82) in _pdf_colors(reader)
+    assert "ENTWURF" in reader.pages[0].extract_text()
+    for value in ("#ffffff", '#read("/etc/passwd")', "../palette.typ"):
+        with pytest.raises(ValidationError):
+            Template.model_validate({"id": vorschau.request.template.id, "accent": value})

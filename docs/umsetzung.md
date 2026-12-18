@@ -167,10 +167,21 @@ Fehlerhinweise pro Position müssen in beiden Eingabearten funktionieren.
 Host und Port werden vor der Prüfung des Ursprungs eindeutig behandelt.
 Nicht zuverlässig darstellbarer bidirektionaler Text scheitert vor der
 Nummernvergabe. Die [Prüfläufe](entwicklung.md) umfassen auch den Browser.
-Die API für externe Dienste und Agents bleibt der Hauptzugang. Als nächste
-UI-Erweiterung folgen Ausstellerprofil und Logo. Danach stehen Formular und
-Vorschau auf dem Desktop nebeneinander. Mobil bleibt die Vorschau ein eigener
-Schritt. Der [Frontend-Plan](frontend.md) beschreibt Abnahme und offene Rechtefragen.
+
+### P3.2 bis P3.4 · Profil, Vorschau und technische Diagnose
+
+Die optionale UI verwendet für Profil und Logo dieselben Anwendungsfälle
+wie die API. Nur Editoren mit dem Zusatzrecht `manage_issuer` können die
+versionierten Daten pflegen. Die Vorschau erscheint auf breiten Bildschirmen
+neben der Eingabe und mobil in einem eigenen Schritt. Technische Angaben,
+Feldhinweise und Fehlercodes unterstützen die Integration. Der
+[Frontend-Überblick](frontend.md) beschreibt die Abnahme.
+
+Die eingeschränkte Gestaltung über `template.accent` belässt den
+Rechnungsblock bei den drei geprüften Vorlagen. Das Ausführen fremden
+Typst-Codes bleibt wie in [C2](agenten.md) als eigener Folgeauftrag
+gesperrt. Vor einer Freigabe sind die oben beschriebenen Isolationsgrenzen,
+Ressourcenlimits und ein Prüfverfahren je Vorlagenversion nachzuweisen.
 
 ## P4 · Betrieb und Freigabe
 

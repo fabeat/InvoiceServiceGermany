@@ -5,10 +5,10 @@ Externe Dienste und Agents nutzen die [versionierte API](docs/vertraege.md).
 Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
 eigenständige Rechnungsstellung im Alltag.
 
-**Stand P3.1 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P3 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
-Oberfläche hinter Tinyauth und drei feste Typst-Vorlagen sind integriert.
+Oberfläche hinter Tinyauth und drei Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
 Freie Vorlagen, S3 Object Lock und der Prüfungsexport sind noch offen.
 Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
 
@@ -47,23 +47,27 @@ curl --fail --silent --show-error \
 ```
 
 Der Entwurf zeigt 32 Stunden zu 100,00 € netto, 608,00 € Umsatzsteuer und
-3.808,00 € brutto. Nur der Client speichert die PDF-Datei. Der Dienst legt
+3.808,00 € brutto und im Nummernfeld „Rechnungsnummer · VORSCHAU“.
+Nur der Client speichert die PDF-Datei. Der Dienst legt
 weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
 
 ## Vorlagen und Oberfläche
 
 Das Feld `template.id` wählt `classic` (Standard), `modern` oder `minimal`.
+Für eine Akzentfarbe ist etwa `"template": {"id": "modern", "accent": "berry"}`
+möglich. Ohne Angabe bleibt die Standardgestaltung erhalten.
 Das Layout ist Teil der Vorschaufreigabe. Die Server-API und die Oberfläche
 verwenden dieselben Berechnungen, Dokumentprüfungen und Archivfunktionen.
 Hochgeladener Typst-Code wird nicht ausgeführt.
 
 Die [optionale Oberfläche mit Tinyauth](docs/oberflaeche.md) bietet eine
 Belegliste mit Suche, die Rechnungseingabe mit Vorschau und eine Detailansicht
-mit Downloads und Vollstorno. Sie bleibt ohne Aktivierung ausgeschaltet.
+mit kopierbarer Beleg-ID, Downloads und Vollstorno. Das Ausstellerprofil und
+das Logo lassen sich mit der Zusatzberechtigung `manage_issuer` pflegen.
+Die UI bleibt ohne Aktivierung ausgeschaltet.
 Ein [Caddyfile](examples/Caddyfile) zeigt die Proxy-Konfiguration.
 FastAPI liefert HTML, Vanilla CSS und JavaScript direkt aus. Der
-[Frontend-Plan](docs/frontend.md) trennt den aktuellen Umfang von den Vorschlägen
-für die nächsten Schritte. Die [Entwicklungsanleitung](docs/entwicklung.md)
+[Frontend-Überblick](docs/frontend.md) beschreibt Bedienung und Abnahme. Die [Entwicklungsanleitung](docs/entwicklung.md)
 beschreibt die lokalen Prüfungen und GitHub Actions.
 
 ## Ausstellung ausprobieren

@@ -1,0 +1,15 @@
+.issuer-settings { align-items: start; }
+.issuer-settings .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.issuer-settings .span-all { grid-column: 1 / -1; }
+.issuer-settings form { min-width: 0; }
+.issuer-actions { padding: 22px 26px 0; }
+.issuer-actions .notice { margin: 0 0 16px; }
+#issuer-conflict { margin: 0 0 18px; }
+#logo-help { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+@media (max-width: 760px) {
+  .issuer-actions { padding: 18px 17px 0; }
+  .issuer-settings { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .issuer-settings .form-grid { grid-template-columns: minmax(0, 1fr); }
+}

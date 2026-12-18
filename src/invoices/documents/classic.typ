@@ -1,9 +1,11 @@
 // All invoice values are decoded as data and passed to text(), never evaluated.
 #let data = json(bytes(sys.inputs.at("payload")))
+#import "palette.typ": accent-colors
 #let ink = rgb("#19364a")
-#let accent = rgb("#17685e")
 #let muted = rgb("#526675")
-#let pale = rgb("#e9f1f0")
+#let colors = accent-colors(data.accent, rgb("#17685e"), rgb("#e9f1f0"))
+#let accent = colors.strong
+#let pale = colors.soft
 
 #let issued = data.number != none
 #let cancellation = data.original != none
@@ -56,7 +58,7 @@
 #if issued [
   #text(fill: muted)[Rechnungsnummer · #text(data.number)]
 ] else [
-  #text(fill: muted)[Rechnungsnummer · wird bei Ausstellung vergeben]
+  #text(fill: muted)[Rechnungsnummer · VORSCHAU]
 ]
 #linebreak()
 #text[Ausstellungsdatum · #text(data.issue_date)]

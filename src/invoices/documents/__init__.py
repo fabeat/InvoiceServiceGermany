@@ -21,9 +21,13 @@ __all__ = [
 
 _DIRECTORY = Path(__file__).parent
 _TEMPLATES = {
-    "classic": (_DIRECTORY / "classic.typ",),
-    "modern": (_DIRECTORY / "modern.typ", _DIRECTORY / "standard.typ"),
-    "minimal": (_DIRECTORY / "minimal.typ", _DIRECTORY / "standard.typ"),
+    "classic": (_DIRECTORY / "classic.typ", _DIRECTORY / "palette.typ"),
+    "modern": (_DIRECTORY / "modern.typ", _DIRECTORY / "standard.typ", _DIRECTORY / "palette.typ"),
+    "minimal": (
+        _DIRECTORY / "minimal.typ",
+        _DIRECTORY / "standard.typ",
+        _DIRECTORY / "palette.typ",
+    ),
 }
 _BIDI_CONTROLS = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f]")
 
@@ -76,6 +80,7 @@ def _payload(preview: Preview) -> dict[str, Any]:
     issued = preview if isinstance(preview, IssuanceSnapshot) else None
     original = issued.original if issued else None
     return {
+        "accent": preview.request.template.accent,
         "number": _breakable(issued.number) if issued else None,
         "original": {
             "number": _breakable(original.number),

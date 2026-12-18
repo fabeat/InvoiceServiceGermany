@@ -8,6 +8,7 @@
   <title>{% block title %}Rechnungen{% endblock %} · Rechnungsservice</title>
   <link rel="stylesheet" href="/ui/style.css">
   <script src="/ui/app.js" type="module"></script>
+  {% block assets %}{% endblock %}
 </head>
 <body>
   <a class="skip-link" href="#main">Zum Inhalt springen</a>
@@ -19,10 +20,14 @@
       </a>
       <span class="topbar-divider" aria-hidden="true"></span>
       <span class="workspace-label">Belegverwaltung</span>
+      {% if can_manage_issuer %}
+      <a class="issuer-chip" href="/ui/issuer" aria-label="Ausstellerprofil bearbeiten" title="Ausstellerprofil bearbeiten">
+      {% else %}
       <div class="issuer-chip">
+      {% endif %}
         <span class="issuer-icon">{{ icon('building', 18) }}</span>
         <span class="issuer-text"><span class="issuer-caption">Aussteller</span><strong>{{ issuer.name }}</strong></span>
-      </div>
+      {% if can_manage_issuer %}{{ icon('chevron', 15) }}</a>{% else %}</div>{% endif %}
     </div>
   </header>
   <main id="main" class="main">

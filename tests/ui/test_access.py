@@ -163,3 +163,38 @@ def test_ursprung_wird_kanonisiert_und_host_bleibt_gebunden(
     with pytest.raises(Problem) as error:
         access.authorize(request("attacker.example.org"))
     assert error.value.status == 403
+
+
+@pytest.mark.parametrize(
+    ("role", "permission"),
+    [
+        ("viewer", True),
+        ("editor", "true"),
+        ("editor", "false"),
+        ("editor", 0),
+        ("editor", 1),
+        ("editor", None),
+    ],
+)
+def test_profilrecht_nur_explizit_fuer_editoren(settings, monkeypatch, role, permission):
+    grants = json.loads(settings["UI_ACCESS"])
+    grants[0].update(role=role, manage_issuer=permission)
+    monkeypatch.setenv("UI_ACCESS", json.dumps(grants))
+    with pytest.raises(ValueError):
+        ui_access()
+
+
+def test_profilrecht_invalidiert_fruehere_csrf_nachweise(settings, monkeypatch):
+    grants = json.loads(settings["UI_ACCESS"])
+    grants[0]["role"] = "editor"
+    monkeypatch.setenv("UI_ACCESS", json.dumps(grants))
+    original = ui_access()
+    assert original is not None
+    grant = original.grants["x"]
+    assert grant.manage_issuer is False
+    token = original.token(grant)
+    grants[0]["manage_issuer"] = True
+    monkeypatch.setenv("UI_ACCESS", json.dumps(grants))
+    updated = ui_access()
+    assert updated is not None
+    assert updated.token(updated.grants["x"], token.rsplit(".", 1)[0]) != token

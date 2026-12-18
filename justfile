@@ -33,9 +33,9 @@ types:
     uv run --locked pyright
 
 js-check:
-    node --check src/invoices/ui/app.js
+    for script in src/invoices/ui/*.js; do node --check "$script" || exit 1; done
     node --check tools/browser.mjs
-    npx --yes @biomejs/biome@2.3.15 lint --error-on-warnings src/invoices/ui/app.js src/invoices/ui/style.css tools/browser.mjs
+    npx --yes @biomejs/biome@2.3.15 lint --error-on-warnings src/invoices/ui/*.js src/invoices/ui/*.css tools/browser.mjs
 
 semgrep-python:
     uvx --python 3.12 --from semgrep==1.189.0 semgrep scan --config p/python --metrics=off --disable-version-check --strict --error src tools

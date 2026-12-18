@@ -63,11 +63,133 @@ async function preview(page) {
   await page.locator("#preview-panel").waitFor({ state: "visible" });
 }
 
+async function setTaxCategory(page, origin, category) {
+  const settings = await page.context().newPage();
+  try {
+    await settings.goto(`${origin}/ui/issuer`);
+    await settings.locator("#issuer-category").selectOption(category);
+    await settings.locator("#issuer-form button").click();
+    await settings.getByText("Profil gespeichert.").waitFor();
+  } finally {
+    await settings.close();
+  }
+}
+
+async function checkStaleIssue(page, code, label) {
+  await page.locator("#issue-button").click();
+  const response = page.waitForResponse(r => r.url().endsWith("/ui/issue"));
+  await page.locator('#issue-form button[type="submit"]').click();
+  const result = await response;
+  assert.equal(result.status(), 422);
+  const problem = await result.json();
+  assert.equal(problem.code, code);
+  assert.match(problem.request_id, /^[a-f0-9]{32}$/);
+  const error = page.locator("#editor-error");
+  await error.waitFor({ state: "visible" });
+  const message = await error.innerText();
+  assert.match(message, label);
+  assert.ok(message.includes(`Code: ${code}`));
+  assert.ok(message.includes(`Vorgangs-ID: ${problem.request_id}`));
+  assert.match(message, /eine neue Vorschau/);
+  assert.ok(await page.locator("#issue-dialog").isHidden());
+  assert.ok(await page.locator("#preview-panel").isHidden());
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+}
+
+async function checkIssuer(page, origin) {
+  await page.goto(`${origin}/ui/`);
+  await page.locator('a[href="/ui/issuer"]').click();
+  await page.waitForLoadState("load");
+  await checkWidth(page, 320, 740);
+  const stale = await page.context().newPage();
+  try {
+    await stale.goto(page.url());
+    await stale.locator("#issuer-name").fill("Änderung im zweiten Tab");
+    await page.locator("#issuer-iban").fill("DE00000000000000000000");
+    await page.locator("#issuer-form button").click();
+    const error = page.locator('#issuer-form [role="alert"]');
+    await error.waitFor();
+    assert.match(await error.innerText(), /IBAN .*invalid_issuer .*Vorgangs-ID/);
+    await page.locator("#issuer-iban").fill("DE36 0000 0000 0000 0000 00");
+    await page.locator("#issuer-name").fill("Büro Nord & Süd");
+    await page.locator("#issuer-form button").click();
+    await page.getByText("Profil gespeichert.").waitFor();
+    assert.equal(await page.locator("#issuer-version").innerText(), "2");
+    assert.equal(await page.locator(".issuer-text strong").innerText(), "Büro Nord & Süd");
+
+    await stale.locator("#issuer-form button").click();
+    await stale.locator("#issuer-conflict").waitFor();
+    assert.equal(await stale.locator("#issuer-name").inputValue(), "Änderung im zweiten Tab");
+    assert.ok(await stale.locator("#issuer-form button").isDisabled());
+    assert.ok(await stale.locator("#logo-form button").isDisabled());
+  } finally {
+    await stale.close();
+  }
+  await checkWidth(page, 1366, 900);
+  await page.locator("#issuer-city").fill("Ungespeicherte Eingabe");
+  async function upload(buffer) {
+    await page.locator("#issuer-logo").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer });
+    await page.locator("#logo-form button").click();
+  }
+  await upload(Buffer.from("invalid"));
+  await page.locator('#logo-form [role="alert"]').waitFor();
+  assert.equal(await page.locator("#issuer-version").innerText(), "2");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABwAAAAOCAIAAACzcetTAAAAJUlEQVR4nGNkaGhgoDZgorqJDKOGMoyGKbUBE9VNZBg1lIEGAADpdgEcVdHgcwAAAABJRU5ErkJggg==", "base64");
+  await upload(png);
+  await page.getByText("Logo gespeichert.").waitFor();
+  assert.equal(await page.locator("#issuer-city").inputValue(), "Ungespeicherte Eingabe");
+  assert.equal(await page.locator("#issuer-version").innerText(), "3");
+  await page.reload();
+  assert.equal(await page.locator("#issuer-city").inputValue(), "Hamburg");
+  assert.equal(await page.locator("#issuer-iban").inputValue(), "DE36000000000000000000");
+  assert.equal(await page.locator("#logo-status").innerText(), "Logo hinterlegt");
+  assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
+}
+
+async function checkPreviewLayout(page) {
+  const panel = page.locator("#preview-panel");
+  const form = page.locator("#invoice-form");
+  const input = page.locator('[data-line="description"]').first();
+  const description = "Änderungen an der Software · ".repeat(5).trim();
+  await input.fill(description);
+  await page.locator("#template-accent").selectOption("berry");
+  await page.locator('[data-mode="json"]').click();
+  await page.locator("#json-fields").waitFor();
+  assert.equal(JSON.parse(await page.locator("#json-input").inputValue()).template.accent, "berry");
+  await page.locator('[data-mode="form"]').click();
+  await page.locator("#form-fields").waitFor();
+  assert.equal(await page.locator("#template-accent").inputValue(), "berry");
+  await preview(page);
+  await checkWidth(page, 1366, 900);
+  const inline = await page.evaluate(() => navigator.pdfViewerEnabled !== false);
+  assert.equal(await page.locator("#preview-frame").isVisible(), inline);
+  assert.equal(await page.locator("#preview-fallback").isVisible(), !inline);
+  const left = await form.boundingBox();
+  const right = await panel.boundingBox();
+  assert.ok(left && right && left.x + left.width <= right.x && right.width > 400);
+  assert.ok(await page.locator("#preview-back").isHidden());
+  for (const width of [390, 320]) {
+    await checkWidth(page, width, 844);
+    assert.ok(await form.isHidden());
+    assert.ok(await page.locator("#preview-open").isVisible());
+    assert.match(await page.locator("#preview-open").getAttribute("href"), /^blob:/);
+    await page.locator("#preview-back").click();
+    assert.ok(await panel.isHidden());
+    assert.equal(await input.inputValue(), description);
+    assert.equal(await page.locator("#preview-open").getAttribute("href"), null);
+    await preview(page);
+  }
+  await checkWidth(page, 1366, 900);
+  await input.fill("Softwareentwicklung");
+  assert.ok(await panel.isHidden());
+}
+
 async function checkFlow(page, origin, observations) {
   await page.goto(`${origin}/ui/`);
   await page.getByText("Noch keine Belege").waitFor();
   await checkWidth(page, 390, 844);
   await page.locator('a[href="/ui/new"]').first().click();
+  await page.waitForLoadState("load");
   await checkWidth(page, 320, 740);
   await page.setViewportSize({ width: 1366, height: 900 });
 
@@ -80,16 +202,52 @@ async function checkFlow(page, origin, observations) {
   await field("description").fill("Softwareentwicklung");
   await field("quantity").fill("32");
   await field("price").fill("100,00");
-  await page.locator("#add-line").click();
+  await page.locator("#add-line").press("Enter");
+  assert.ok(await page.locator('[data-line="description"]').last().evaluate(input => input === document.activeElement));
   await page.locator(".remove-line").last().click();
   await page.locator(".art-modern").click();
   await page.locator("#preview-button").click();
   await page.getByText(/Steuerkategorie wurde geändert/).waitFor();
   assert.equal(await field("description").inputValue(), "Softwareentwicklung");
   assert.ok(await page.locator("#preview-panel").isHidden());
+  await checkPreviewLayout(page);
   await preview(page);
   await page.locator("#reference").fill("Projekt Nord");
   assert.ok(await page.locator("#preview-panel").isHidden());
+  await preview(page);
+
+  assert.ok(await page.locator("#form-fields").isVisible());
+  await setTaxCategory(page, origin, "small_business");
+  await checkStaleIssue(page, "invalid_lines", /Position 1 · Steuerkategorie/);
+  assert.equal(await page.locator("#reference").inputValue(), "Projekt Nord");
+  assert.equal(await field("description").inputValue(), "Softwareentwicklung");
+  assert.equal(await field("quantity").inputValue(), "32");
+  assert.equal(await field("price").inputValue(), "100,00");
+  assert.equal(observations.validationIssueKeys.length, 1);
+  assert.equal(observations.issueKeys.length, 0);
+
+  await page.locator('[data-mode="json"]').click();
+  const smallBusinessInput = JSON.parse(await page.locator("#json-input").inputValue());
+  assert.ok(smallBusinessInput.lines.every(line => line.tax_category === "small_business"));
+  assert.equal(smallBusinessInput.external_reference, "Projekt Nord");
+  assert.equal(smallBusinessInput.lines[0].description, "Softwareentwicklung");
+  const changedJson = { ...smallBusinessInput };
+  changedJson.service_period = { start: "2020-06-30", end: "2020-07-01" };
+  const smallBusinessPeriodJson = JSON.stringify(changedJson, null, 2);
+  await page.locator("#json-input").fill(smallBusinessPeriodJson);
+  await preview(page);
+  await setTaxCategory(page, origin, "standard");
+  await checkStaleIssue(page, "unsupported_period", /Leistungszeitraum/);
+  assert.equal(await page.locator("#json-input").inputValue(), smallBusinessPeriodJson);
+  assert.equal(observations.validationIssueKeys.length, 2);
+  assert.equal(observations.issueKeys.length, 0);
+  await page.locator("#json-input").fill(JSON.stringify({
+    ...smallBusinessInput,
+    lines: smallBusinessInput.lines.map(line => ({ ...line, tax_category: "standard" }))
+  }, null, 2));
+  await page.locator('[data-mode="form"]').click();
+  assert.equal(await page.locator("#reference").inputValue(), "Projekt Nord");
+  assert.equal(await field("description").inputValue(), "Softwareentwicklung");
   await preview(page);
 
   await page.locator("#issue-button").click();
@@ -97,11 +255,32 @@ async function checkFlow(page, origin, observations) {
   await page.locator("#issue-error").waitFor({ state: "visible", timeout: 120000 });
   assert.equal(observations.issueKeys.length, 1);
   assert.ok(observations.savedId, observations.errors.join(", "));
+  assert.ok(!observations.validationIssueKeys.includes(observations.issueKeys[0]));
   assert.deepEqual(await page.evaluate(() => Object.values(sessionStorage)), observations.issueKeys);
-  await page.reload();
+  const previewUrl = await page.locator("#preview-open").getAttribute("href");
+  await checkWidth(page, 390, 844);
+  await page.locator('#issue-dialog [data-close-dialog]').last().click();
+  assert.ok(await page.locator("#issue-dialog").isHidden());
+  assert.ok(await page.locator("#preview-back").isDisabled());
+  await page.locator("#issue-recovery").waitFor({ state: "visible" });
+  assert.match(await page.locator("#issue-recovery").innerText(), /im selben Tab neu/);
+  await page.locator("#preview-back").dispatchEvent("click");
+  assert.ok(await page.locator("#preview-panel").isVisible());
+  assert.equal(await page.locator("#preview-open").getAttribute("href"), previewUrl);
+  await page.locator("#issue-button").click();
+  await page.locator('#issue-form button[type="submit"]').click();
+  await page.locator("#issue-error").waitFor({ state: "visible", timeout: 120000 });
+  assert.deepEqual(observations.issueKeys, [observations.issueKeys[0], observations.issueKeys[0]]);
+  assert.deepEqual(observations.issueIds, [observations.savedId, observations.savedId]);
+  await page.locator('#issue-dialog [data-close-dialog]').last().click();
+  await page.locator("#reload-issue").click();
   await page.waitForURL(`${origin}/ui/invoices/${observations.savedId}`, { timeout: 30000 });
   assert.equal(await page.evaluate(() => sessionStorage.length), 0);
-  assert.equal(observations.issueKeys.length, 1, "Reload must not reissue the invoice");
+  assert.equal(await page.locator("#invoice-id").inputValue(), observations.savedId);
+  await page.locator("#copy-invoice-id").click();
+  await page.locator("#copy-status").waitFor();
+  assert.match(await page.locator("main").innerText(), /Projekt Nord/);
+  assert.equal(observations.issueKeys.length, 2, "Reload must not reissue the invoice");
   assert.deepEqual(observations.statusKeys, [observations.issueKeys[0]]);
   assert.ok((await page.locator("main").innerText()).includes("3.808,00"));
   await checkWidth(page, 390, 844);
@@ -110,6 +289,7 @@ async function checkFlow(page, origin, observations) {
   assert.equal(await page.locator("tbody tr").count(), 1, "Exactly one invoice must exist");
   await page.locator(`a[href="/ui/invoices/${observations.savedId}"]`).first().click();
 
+  await page.waitForLoadState("load");
   await page.locator('[data-open-dialog="cancel-dialog"]').click();
   await page.locator("#cancel-reason").fill("Auftrag aufgehoben");
   await page.locator('#cancel-form button[type="submit"]').click();
@@ -120,11 +300,17 @@ async function checkFlow(page, origin, observations) {
   assert.equal(await page.locator("tbody tr").count(), 2);
   await checkWidth(page, 390, 844);
   await page.locator('a[href="/ui/new"]').first().click();
+  await page.waitForLoadState("load");
   await page.locator('[data-mode="json"]').click();
+  await page.locator("#json-fields").waitFor();
   assert.ok(await page.locator("#form-fields").isHidden());
   assert.ok(await page.locator("#json-fields").isVisible());
 
   const payload = JSON.parse(await readFile(new URL("../examples/invoice.json", import.meta.url), "utf8"));
+  await page.locator("#json-input").fill(JSON.stringify(payload, null, 2));
+  await preview(page);
+  await page.locator("#preview-back").click();
+  assert.deepEqual(JSON.parse(await page.locator("#json-input").inputValue()), payload);
   delete payload.template;
   delete payload.payment_terms_days;
   payload.lines[0].quantity = "0";
@@ -136,6 +322,9 @@ async function checkFlow(page, origin, observations) {
     const error = page.locator("#editor-error");
     await error.waitFor({ state: "visible" });
     assert.match(await error.innerText(), label);
+    assert.match(await error.innerText(), /Code: (invalid_input|invalid_lines).*Vorgangs-ID: [a-f0-9]{32}/);
+    await page.locator("#editor-error-link").click();
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-invalid")), "true");
   }
   await checkPositionError(/Position 1 · Menge/);
 
@@ -143,10 +332,14 @@ async function checkFlow(page, origin, observations) {
   payload.lines.push({ ...payload.lines[0], tax_category: "small_business" });
   await page.locator("#json-input").fill(JSON.stringify(payload, null, 2));
   await checkPositionError(/Position 2 · Steuerkategorie/);
+  await page.locator('[data-mode="form"]').click();
+  await page.getByText(/Steuerkategorie der Positionen/).waitFor();
+  assert.ok(await page.locator("#json-fields").isVisible());
   payload.lines[1] = { ...payload.lines[0], quantity: "0.0001", unit_net_cents: 1 };
   await page.locator("#json-input").fill(JSON.stringify(payload, null, 2));
   await checkPositionError(/Position 2/);
   await page.locator('[data-mode="form"]').click();
+  await page.locator("#form-fields").waitFor();
   assert.ok(await page.locator("#form-fields").isVisible());
   assert.ok(await page.locator("#json-fields").isHidden());
   assert.equal(await page.locator('input[name="template"]:checked').inputValue(), "classic");
@@ -170,8 +363,10 @@ async function main() {
       viewport: { width: 1366, height: 900 }
     });
     const errors = [];
-    const observations = { issueKeys: [], statusKeys: [], savedId: null, redirects: [], errors };
-    await context.route("**/*", async route => {
+    const observations = {
+      issueKeys: [], issueIds: [], validationIssueKeys: [], statusKeys: [], savedId: null, redirects: [], errors
+    };
+    await context.route(/^https?:/, async route => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin !== server.origin || !url.pathname.startsWith("/ui/")) {
@@ -197,10 +392,16 @@ async function main() {
           return;
         }
         if (url.pathname === "/ui/issue") {
+          if (response.status() === 422) {
+            observations.validationIssueKeys.push(headers["idempotency-key"]);
+            await route.fulfill({ response });
+            return;
+          }
           observations.issueKeys.push(headers["idempotency-key"]);
           const invoice = await response.json();
           assert.equal(response.status(), 200, `Unexpected invoice status: ${invoice.status}`);
           assert.equal(invoice.status, "issued");
+          observations.issueIds.push(invoice.id);
           observations.savedId = invoice.id;
           await route.fulfill({
             status: 502,
@@ -218,6 +419,7 @@ async function main() {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
+    await checkIssuer(page, server.origin);
     await checkFlow(page, server.origin, observations);
     const blocked = await page.evaluate(() => fetch("/ui/new/").then(() => false, () => true));
     assert.ok(blocked, "Proxy redirects must not be followed");

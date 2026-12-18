@@ -12,7 +12,8 @@
   </div>
   <noscript><div class="notice notice-error">Für die Eingabe und Vorschau muss JavaScript aktiviert sein.</div></noscript>
   <div id="recovery" class="notice notice-info" role="status" hidden></div>
-  <form id="invoice-form" method="post" action="/ui/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}">
+  <div id="editor-workspace" class="editor-workspace">
+  <form id="invoice-form" inert method="post" action="/ui/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}">
     <div class="editor-toolbar">
       <div class="mode-switch" role="group" aria-label="Eingabemethode">
         <button type="button" class="mode-button active" data-mode="form" aria-pressed="true">Formular</button>
@@ -71,13 +72,19 @@
             {% endfor %}
           </div>
         </fieldset>
+        <div class="field template-accent"><label for="template-accent">Akzentfarbe <span class="optional">optional</span></label>
+          <select id="template-accent"><option value="">Vorlagenstandard</option><option value="teal">Petrol</option><option value="navy">Marineblau</option><option value="berry">Beere</option></select>
+        </div>
       </section>
     </div>
     <section class="panel form-panel" id="json-fields" hidden>
       <div class="panel-heading"><div><h2>JSON-Eingabe</h2><p>Bearbeiten Sie den Rechnungsauftrag direkt.</p></div></div>
       <div class="field"><label for="json-input">Rechnungsdaten</label><textarea id="json-input" rows="20" spellcheck="false"></textarea></div>
     </section>
-    <div id="editor-error" class="notice notice-error" role="alert" hidden></div>
+    <div id="editor-error" class="notice notice-error" role="alert" hidden>
+      <span id="editor-error-message"></span>
+      <button type="button" class="error-link" id="editor-error-link" hidden>Zum Feld wechseln</button>
+    </div>
     <div class="editor-actions">
       <a class="button button-secondary" href="/ui/">Zur Übersicht</a>
       <button class="button button-primary" type="submit" id="preview-button">{{ icon('eye', 19) }} Vorschau erstellen</button>
@@ -85,12 +92,19 @@
   </form>
   <section class="panel preview-panel" id="preview-panel" hidden aria-labelledby="preview-title">
     <div class="panel-heading preview-heading">
-      <div><p class="eyebrow"><span class="eyebrow-line"></span> Entwurf</p><h2 id="preview-title">Rechnungsvorschau</h2><p>Prüfen Sie das PDF vor der verbindlichen Ausstellung.</p></div>
+      <div><p class="eyebrow"><span class="eyebrow-line"></span> Entwurf</p><h2 id="preview-title" tabindex="-1">Rechnungsvorschau</h2><p>Prüfen Sie das PDF vor der verbindlichen Ausstellung.</p></div>
       <a class="button button-secondary button-small" id="preview-open" target="_blank" rel="noopener">{{ icon('document', 16) }} PDF öffnen</a>
     </div>
+    <button type="button" id="preview-back" class="button button-secondary">Zurück zur Eingabe</button>
+    <p id="preview-fallback" class="detail-body" hidden>Dieser Browser unterstützt keine eingebetteten PDFs. Wählen Sie „PDF öffnen“, um den Entwurf zu prüfen.</p>
     <iframe id="preview-frame" title="PDF-Vorschau der Rechnung"></iframe>
+    <div id="issue-recovery" class="notice notice-info" role="status" hidden>
+      Der Ausstellungsstatus ist unklar. Wiederholen Sie die Bestätigung mit demselben Auftragsschlüssel oder laden Sie diese Seite im selben Tab neu, um den Belegstatus zu prüfen.
+      <button type="button" class="text-link" id="reload-issue">Seite neu laden</button>
+    </div>
     <div class="preview-actions"><p>Die Vorschau vergibt noch keine Belegnummer.</p><button class="button button-primary" type="button" id="issue-button">{{ icon('check', 18) }} Rechnung ausstellen</button></div>
   </section>
+  </div>
   <dialog id="issue-dialog" class="dialog" aria-labelledby="issue-title">
     <form id="issue-form" method="post" action="/ui/issue">
       <div class="dialog-heading"><span class="dialog-icon">{{ icon('document', 21) }}</span><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">{{ icon('close', 19) }}</button></div>

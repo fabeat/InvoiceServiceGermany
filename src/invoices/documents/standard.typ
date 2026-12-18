@@ -1,5 +1,6 @@
 // Required invoice fields are rendered here for both standard designs.
 // Values arrive as JSON and are always passed to text(), never evaluated.
+#import "palette.typ": accent-colors
 #let ink = rgb("#172c40")
 #let blue = rgb("#156b83")
 #let light = rgb("#eaf3f6")
@@ -7,6 +8,8 @@
 #let black = rgb("#222222")
 #let rule = rgb("#d5d9dc")
 #let mono = "DejaVu Sans Mono"
+
+#let colors(data) = accent-colors(data.accent, blue, light)
 
 #let logo(data) = {
   if data.logo != none {
@@ -61,7 +64,7 @@
     font: if modern { mono } else { "New Computer Modern" },
     size: if modern { 18pt } else { 25pt },
     weight: if modern { "bold" } else { "regular" },
-    fill: if modern { blue } else { black },
+    fill: if modern or data.accent != none { colors(data).strong } else { black },
     title,
   )
 }
@@ -80,7 +83,7 @@
   if data.number != none {
     text[Rechnungsnummer · #text(data.number)]
   } else {
-    text[Rechnungsnummer · wird bei Ausstellung vergeben]
+    text[Rechnungsnummer · VORSCHAU]
   }
   linebreak()
   text[Ausstellungsdatum · #text(data.issue_date)]
@@ -133,8 +136,8 @@
     columns: if wide { (1fr, 29mm, 33mm, 37mm) } else { (1fr, 22mm, 30mm, 30mm) },
     align: (left, right, right, right),
     inset: (x: 4pt, y: if modern { 7pt } else { 5pt }),
-    stroke: (x, y) => if modern { (bottom: 0.4pt + rule) } else if y == 0 { (bottom: 0.6pt + black) } else { none },
-    fill: (x, y) => if modern and y == 0 { ink } else if modern and calc.odd(y) { light } else { none },
+    stroke: (x, y) => if modern { (bottom: 0.4pt + rule) } else if y == 0 { (bottom: 0.6pt + if data.accent != none { colors(data).strong } else { black }) } else { none },
+    fill: (x, y) => if modern and y == 0 { ink } else if modern and calc.odd(y) { colors(data).soft } else { none },
     table.header(
       ..("Leistung", "Menge", "Einzelpreis", "Netto").map(label =>
         text(weight: "bold", fill: if modern { white } else { black }, label)
@@ -150,10 +153,10 @@
     #linebreak()
     #text[Umsatzsteuer #text(str(data.tax_rate)) % · #text(data.tax)]
     #v(2mm)
-    #text(size: 15pt, weight: "bold", fill: if modern { blue } else { black })[Gesamtbetrag · #text(data.gross)]
+    #text(size: 15pt, weight: "bold", fill: if modern or data.accent != none { colors(data).strong } else { black })[Gesamtbetrag · #text(data.gross)]
   ]
   if modern {
-    align(right, block(fill: light, inset: 9pt, radius: 3pt, summary))
+    align(right, block(fill: colors(data).soft, inset: 9pt, radius: 3pt, summary))
   } else {
     align(right, summary)
   }
@@ -190,7 +193,7 @@
         #align(right)[#text(font: mono, size: 9pt, weight: "bold", fill: if modern { blue } else { gray })[ENTWURF]]
       ]
       #v(2mm)
-      #line(length: 100%, stroke: if modern { 1.4pt + blue } else { 0.4pt + rule })
+      #line(length: 100%, stroke: if modern { 1.4pt + colors(data).strong } else if data.accent != none { 0.4pt + colors(data).strong } else { 0.4pt + rule })
     ],
     footer: context [
       #line(length: 100%, stroke: 0.4pt + rule)

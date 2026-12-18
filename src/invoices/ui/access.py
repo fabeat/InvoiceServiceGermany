@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict, StrictBool, TypeAdapter
 
 from invoices.errors import Problem
 
@@ -21,6 +21,7 @@ class Grant(BaseModel):
     sub: str
     issuer_id: UUID
     role: Literal["viewer", "editor"]
+    manage_issuer: StrictBool = False
 
     @property
     def actor(self) -> str:
@@ -47,7 +48,7 @@ class Access:
 
     def token(self, grant: Grant, nonce: str | None = None) -> str:
         nonce = nonce or f"{int(time())}.{secrets.token_hex(16)}"
-        binding = f"ui-csrf|{self.origin}|{grant.actor}|{grant.issuer_id}|{grant.role}|{nonce}"
+        binding = f"ui-csrf|{self.origin}|{grant.actor}|{grant.issuer_id}|{grant.role}|{grant.manage_issuer}|{nonce}"
         return nonce + "." + hmac.digest(self.secret, binding.encode(), "sha256").hex()
 
     def authorize(self, request: Request) -> Grant:
@@ -67,10 +68,13 @@ class Access:
         if request.method == "POST":
             if grant.role != "editor" or single(request, "Origin") != self.origin:
                 raise denied()
-            if (
-                single(request, "Content-Type").split(";", 1)[0].strip().lower()
-                != "application/json"
-            ):
+            media_type = single(request, "Content-Type").split(";", 1)[0].strip().lower()
+            if getattr(request.scope.get("route"), "name", None) == "issuer_logo":
+                if media_type != "image/png":
+                    raise Problem(
+                        415, "png_required", "Bitte senden Sie eine PNG-Datei.", "body.logo"
+                    )
+            elif media_type != "application/json":
                 raise Problem(415, "json_required", "Bitte senden Sie JSON.")
             csrf = single(request, "X-CSRF-Token")
             if not re.fullmatch(r"[0-9]{10}\.[0-9a-f]{32}\.[0-9a-f]{64}", csrf):
@@ -114,6 +118,7 @@ def _configuration() -> Access:
     for grant in TypeAdapter(list[Grant]).validate_json(os.environ["UI_ACCESS"]):
         if (
             grant.provider != provider
+            or (grant.manage_issuer and grant.role != "editor")
             or not re.fullmatch(r"[!-~]{1,255}", grant.sub)
             or "," in grant.sub
             or grant.sub in grants

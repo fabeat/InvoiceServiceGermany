@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}Ausstellerprofil{% endblock %}
+{% block assets %}
+  <link rel="stylesheet" href="/ui/issuer.css">
+  <script src="/ui/issuer.js" type="module"></script>
+{% endblock %}
+{% block content %}
+  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> Einstellungen</p>
+      <h1>Ausstellerprofil</h1>
+      <p class="lead">Änderungen gelten für neue Rechnungen. Bereits ausgestellte Belege bleiben unverändert.</p>
+    </div>
+    <span class="badge">Version <span id="issuer-version">{{ version }}</span></span>
+  </div>
+  <noscript><div class="notice notice-error">Zum Speichern muss JavaScript aktiviert sein.</div></noscript>
+  <div id="issuer-conflict" class="notice notice-error" role="alert" hidden>
+    <span></span> Ihre Eingaben bleiben hier sichtbar.
+    <a class="text-link" href="/ui/issuer" target="_blank" rel="noopener">Aktuellen Stand in neuem Tab öffnen</a>
+    und die Änderungen dort prüfen und übernehmen.
+  </div>
+  <div class="detail-grid issuer-settings" inert>
+    <form id="issuer-form" class="panel form-panel" method="post" action="/ui/issuer" autocomplete="off">
+      <div class="panel-heading"><div><h2>Firmenangaben</h2><p>Name und Anschrift in Deutschland</p></div></div>
+      <div class="form-grid">
+        <div class="field span-all"><label for="issuer-name">Name oder Firmenname</label><input id="issuer-name" name="name" value="{{ issuer.name }}" required maxlength="160"></div>
+        <div class="field span-all"><label for="issuer-street">Straße und Hausnummer</label><input id="issuer-street" name="street" value="{{ issuer.street }}" required maxlength="160"></div>
+        <div class="field"><label for="issuer-postal">Postleitzahl</label><input id="issuer-postal" name="postal_code" value="{{ issuer.postal_code }}" required pattern="[0-9]{5}" maxlength="5" inputmode="numeric"></div>
+        <div class="field"><label for="issuer-city">Ort</label><input id="issuer-city" name="city" value="{{ issuer.city }}" required maxlength="160"></div>
+      </div>
+      <div class="panel-heading"><h2>Steuern und Zahlung</h2></div>
+      <div class="form-grid">
+        <div class="field"><label for="issuer-tax">Steuernummer</label><input id="issuer-tax" name="tax_number" value="{{ issuer.tax_number }}" maxlength="18" required></div>
+        <div class="field"><label for="issuer-category">Besteuerung</label>
+          <select id="issuer-category" name="tax_category">
+            <option value="standard" {% if issuer.tax_category == 'standard' %}selected{% endif %}>Regelbesteuerung</option>
+            <option value="small_business" {% if issuer.tax_category == 'small_business' %}selected{% endif %}>Kleinunternehmerregelung</option>
+          </select>
+        </div>
+        <div class="field"><label for="issuer-terms">Zahlungsziel in Tagen</label><input id="issuer-terms" name="payment_terms_days" type="number" min="0" max="365" step="1" value="{{ issuer.payment_terms_days }}" required></div>
+        <div class="field"><label for="issuer-iban">IBAN (optional)</label><input id="issuer-iban" name="iban" value="{{ issuer.iban or '' }}" placeholder="DE…" spellcheck="false"></div>
+      </div>
+      <div class="issuer-actions">
+        <div class="notice notice-error" role="alert" hidden></div>
+        <div class="notice notice-info" role="status" hidden></div>
+        <button class="button button-primary" type="submit">{{ icon('check', 17) }} Profil speichern</button>
+      </div>
+    </form>
+    <form id="logo-form" class="panel form-panel" method="post" action="/ui/issuer/logo">
+      <div class="panel-heading"><div><h2>Logo</h2><p id="logo-status">{{ 'Logo hinterlegt' if has_logo else 'Kein Logo hinterlegt' }}</p></div></div>
+      <div class="form-grid">
+        <div class="field span-all">
+          <label for="issuer-logo">PNG-Datei auswählen</label>
+          <input id="issuer-logo" name="logo" type="file" accept="image/png" aria-describedby="logo-help" required>
+          <p id="logo-help">Maximal 1024 × 1024 Pixel und 256 KiB. Nach der Verarbeitung darf das Logo höchstens 60 KiB groß sein.</p>
+        </div>
+      </div>
+      <div class="issuer-actions">
+        <div class="notice notice-error" role="alert" hidden></div>
+        <div class="notice notice-info" role="status" hidden></div>
+        <button class="button button-secondary" type="submit">{{ 'Logo ersetzen' if has_logo else 'Logo hochladen' }}</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

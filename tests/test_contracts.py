@@ -80,3 +80,25 @@ def test_bad_tax_number(examples: Path) -> None:
     data = json.loads((examples / "issuer.json").read_text())
     with pytest.raises(ValidationError):
         Issuer.model_validate(data | {"tax_number": "1//////////2"})
+
+
+def test_akzent_ist_optional_und_teil_der_freigabe(examples: Path) -> None:
+    from datetime import date
+    from uuid import uuid4
+
+    from invoices.contracts import IssuerSnapshot, Template
+    from invoices.service import fingerprint, prepare_preview
+
+    request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
+    assert request.template.model_dump_json() == '{"id":"classic"}'
+    assert Template(accent=None).model_dump_json() == '{"id":"classic"}'
+    profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
+    issuer = IssuerSnapshot(issuer_id=uuid4(), version=1, profile=profile)
+    variants = [
+        request.model_copy(update={"template": Template(accent=accent)})
+        for accent in (None, "teal", "navy", "berry")
+    ]
+    assert len({fingerprint(prepare_preview(v, issuer, date(2026, 12, 17))) for v in variants}) == 4
+    for template in ({"accent": "#ffffff"}, {"source": "custom.typ"}, {"accent": {"name": "navy"}}):
+        with pytest.raises(ValidationError):
+            Template.model_validate(template)

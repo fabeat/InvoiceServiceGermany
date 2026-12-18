@@ -15,81 +15,58 @@ können nach der Ersteinrichtung ohne weitere Fachanwendung Rechnungen erstellen
 abrufen und stornieren. Für beides gilt die gleiche schlanke Bedienung.
 Die Anmeldung bleibt extern. Die Ersteinrichtung per CLI bleibt vorerst bestehen.
 
-## Stand P3.1
+## Stand P3
 
-FastAPI liefert unter `/ui/` die Jinja-Vorlagen, eine CSS-Datei und ein
-JavaScript-Modul aus dem Python-Paket aus. Es gibt keinen Bundler, kein CDN
-und keinen Node-Prozess im Betrieb. Anmeldung und Rollen sind in der
-[Betriebsanleitung](oberflaeche.md) beschrieben. Die API funktioniert auch
-bei ausgeschalteter Oberfläche.
+FastAPI liefert unter `/ui/` die Jinja-Vorlagen, CSS und JavaScript-Module
+direkt aus dem Python-Paket. Es gibt keinen Bundler, kein CDN und keinen
+Node-Prozess im Betrieb. Anmeldung und Rollen stehen in der
+[Betriebsanleitung](oberflaeche.md).
 
-| Ansicht | Bereits verfügbar |
+| Ansicht | Funktionen |
 | --- | --- |
 | Belegliste | Suche nach Nummer oder Referenz, Statusfilter, Folgeseiten |
-| Neue Rechnung | Formular, JSON-Modus, Vorlagenwahl, flüchtige PDF-Vorschau, Bestätigung |
-| Detail | Verarbeitungsstatus, PDF und XML, Vollstorno mit Begründung und Verweis auf den Gegenbeleg |
+| Neue Rechnung | Formular oder JSON, Vorlagenwahl mit Akzentfarbe, flüchtige PDF-Vorschau, Bestätigung |
+| Detail | Kopierbare ID, Referenz, Verarbeitungsstatus, PDF und XML, Vollstorno mit Begründung und Gegenbeleg |
+| Ausstellerprofil | Anschrift, Steuerdaten, Zahlungsziel, Bankverbindung und PNG-Logo für ausdrücklich berechtigte Editoren |
 
-## Nächste Umsetzungsschritte
+### P3.2 · Ausstellerprofil und Logo
 
-### 1. Ausstellerprofil und Logo bearbeiten
+`src/invoices/issuers.py` bündelt die Anwendungsfälle für API und UI. Die
+Zusatzberechtigung `manage_issuer` ist standardmäßig deaktiviert. Seitenzugriff
+und Änderungen prüfen das Recht serverseitig. Profil und Logo teilen sich
+eine Versionsnummer. Bei Konflikten bleibt der eigene Stand zum Vergleich
+sichtbar. Eine Änderung macht offene Freigaben ungültig und lässt vorhandene
+Originale unverändert.
 
-Die erste Erweiterung ist eine Einstellungsseite für den eigenen Aussteller.
-Sie zeigt Anschrift, Steuerdaten, Zahlungsziel, Bankverbindung und Logostatus.
-Ein berechtigter Nutzer kann die Daten ändern sowie ein PNG hinzufügen oder
-ersetzen. Keine allgemeine Kunden- oder Mandantenverwaltung.
+### P3.3 · Eingabe und Vorschau
 
-1. Die vorhandenen Anwendungsfälle für `PATCH /v1/issuer` und
-   `PUT /v1/issuer/logo` aus `src/invoices/api.py` für die gemeinsame Nutzung
-   herauslösen. Die bestehenden API-Verträge und Versionsprüfungen beibehalten.
-2. In `src/invoices/ui/access.py` die Profilberechtigung regeln. **Offen**
-   ist, wer Bank- und Steuerdaten ändern darf. Empfohlen ist eine explizite
-   Zusatzberechtigung, die standardmäßig ausgeschaltet ist. Bestehende
-   `editor`-Zugänge behalten damit ihren bisherigen Umfang.
-3. In `src/invoices/ui/__init__.py` die Seite und geschützte Schreibwege
-   ergänzen. Die UI nimmt bisher nur JSON bei Schreibzugriffen an. Einen
-   PNG-Upload ausschließlich auf der Logoroute zulassen. Origin, CSRF,
-   Ausstellerbindung, Größenlimit und Bildprüfung dort ebenfalls erzwingen.
-4. Eine neue Jinja-Vorlage unter `src/invoices/ui/templates/` mit CSS und
-   JavaScript ergänzen. Profil und Logo jeweils mit der gelesenen Version
-   speichern. Nach Erfolg die neue Version übernehmen. Bei Konflikten
-   Änderungen zur Prüfung anzeigen und keine fremden Werte überschreiben.
+Das Formular ist der Einstieg. Im JSON-Modus lässt sich der
+[Beispielauftrag](../examples/invoice.json) direkt prüfen. Der Rückweg ins
+Formular verlangt darstellbare Daten und die passende Steuerkategorie.
+Positionen lassen sich per Tastatur hinzufügen. Feldhinweise führen zum
+betroffenen Feld oder zur JSON-Eingabe.
 
-Abnahme in `tests/acceptance/test_ui.py`, `tests/ui/test_access.py` und
-`tools/browser.mjs` mit zwei Ausstellern, fehlenden Berechtigungen, paralleler
-Profiländerung und ungültigem Logo. Ein Profilwechsel macht eine offene
-Vorschaufreigabe ungültig. Ausgestellte Originale bleiben bytegleich.
+Ab 1050 CSS-Pixeln stehen Formular und PDF nebeneinander. Darunter hat
+die Vorschau einen eigenen Schritt mit Rückweg ohne Verlust der Eingabe.
+Der Entwurf entsteht auf Anforderung. Änderungen verwerfen die Freigabe.
+Die Ausstellung benötigt eine weitere Bestätigung.
 
-### 2. Formular und Vorschau nebeneinander
+### P3.4 · Technische Diagnose und Abnahme
 
-Das Formular bleibt der Einstieg. JSON ist über einen Umschalter erreichbar.
-Beide Wege nutzen den gleichen Auftrag. Die Eingabe einer neuen Position
-soll per Tastatur funktionieren. Bei ungültigen Werten führt der Fehlerhinweis
-zum betroffenen Feld. Der JSON-Modus nennt Feld und Positionsnummer.
+Die Detailansicht zeigt die kopierbare Beleg-ID, die externe Referenz
+und den Verarbeitungsstatus. Für bekannte Verarbeitungsfehler gibt es
+deutsche Hinweise. Serverfehler bei Eingaben enthalten einen stabilen Code,
+eine Vorgangs-ID und soweit zuordenbar das betroffene Feld und die Position.
 
-Auf breiten Bildschirmen steht die Vorschau neben dem Formular, sofern beide
-lesbar bleiben. Auf schmalen Bildschirmen öffnet sie sich in einem eigenen
-Schritt mit Rückweg ohne Verlust der Eingabe. Das PDF wird weiterhin erst
-auf Anforderung erzeugt. Eine Änderung verwirft die Freigabe. Die verbindliche
-Ausstellung bleibt eine gesonderte Aktion.
-
-Betroffen sind `src/invoices/ui/templates/new.html`, `style.css`, `app.js`
-und `tools/browser.mjs`. Abnahme mit Tastatur, 320, 390 und 1366 Pixel Breite,
-langen Positionen, Wechsel zwischen Formular und JSON sowie einer Änderung
-zwischen Vorschau und Bestätigung. Auch ohne PDF-Anzeige im Browser muss das
-Öffnen der Vorschau möglich bleiben.
-
-### 3. Technische Diagnose für Integrationen
-
-Die Detailansicht soll eine kopierbare Beleg-ID, externe Referenz und den
-Verarbeitungsstatus zeigen. Fehler erhalten einen stabilen Code, einen
-verständlichen Feldhinweis und eine Vorgangs-ID. Beispielaufträge aus der
-Dokumentation sollen im JSON-Modus direkt prüfbar sein. Eine Vorschau darf
-weder eine Nummer reservieren noch einen Auftrag auslösen. Keine Rohprotokolle,
-Authentifizierungsheader oder internen Fehlermeldungen ausgeben.
-
-**Abnahme** mit demselben synthetischen Auftrag über API und UI. Empfänger,
-Positionen, Nettobetrag, Steuer, Gesamtbetrag und Layout müssen übereinstimmen.
-Bei ausgeschalteter Oberfläche laufen die API-Tests unverändert weiter.
+- Die [HTTP-Tests](../tests/acceptance/test_issuer_ui.py) prüfen zwei
+  Aussteller, Berechtigungen, parallele Änderungen, ungültige Logos,
+  bytegleiche Originale und unveränderte Datenbank und Dateien nach Vorschauen.
+  Sie vergleichen PDF-Text, Schrift und Positionen von API und UI für alle
+  drei Vorlagen und prüfen die API auch bei ausgeschalteter Oberfläche.
+- Die [Browserprüfung](../tools/browser.mjs) umfasst 320, 390 und 1366 Pixel,
+  lange Positionen, Tastatur, Wechsel der Eingabeart, Fehlerfokus, Profil,
+  Logo, Verlust der Antwort nach Ausstellung und Vollstorno. Die
+  [Entwicklungsanleitung](entwicklung.md) beschreibt den lokalen Lauf.
 
 ### Spätere Optionen
 
