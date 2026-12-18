@@ -1495,6 +1495,11 @@
             },
             "description": "Successful Response",
             "headers": {
+              "Content-Digest": {
+                "schema": {
+                  "type": "string"
+                }
+              },
               "X-Preview-Fingerprint": {
                 "schema": {
                   "type": "string"
@@ -2162,7 +2167,14 @@
             "content": {
               "application/pdf": {}
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Content-Digest": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {
@@ -2273,7 +2285,14 @@
             "content": {
               "application/xml": {}
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "Content-Digest": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {

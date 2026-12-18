@@ -65,6 +65,11 @@ Die zurückgegebene `id` als `INVOICE_ID` verwenden. Bei `archive_pending`
 nach 30 Sekunden erneut den Status abfragen. Erst bei `issued` beide Dateien
 abrufen und die PDF-Prüfsumme mit `sha256` im Status vergleichen.
 
+Vor dem Speichern prüft die CLI den vom Server gelieferten `Content-Digest`
+mit SHA-256 sowie die PDF- oder CII-XML-Struktur. Dafür ist ein aktualisierter
+Server erforderlich. Der Digest prüft die übertragenen Bytes. Der zusätzliche
+Abgleich mit dem Status prüft die Prüfsumme des gespeicherten PDF.
+
 ```bash
 invoices status "$INVOICE_ID"
 invoices download "$INVOICE_ID" --format pdf --output rechnung.pdf
@@ -102,12 +107,50 @@ Sie sind vom Fingerabdruck der Vorschau ausgenommen und separat zu prüfen.
   Bei 503 die Wartezeit beachten. Die CLI sendet keinen automatischen zweiten
   Auftrag. Automatische Archiv- und Versandversuche des Dienstes laufen separat.
 
+Auch am Folgetag in `Europe/Berlin` zuerst mit dem ursprünglichen
+Vorschaufingerabdruck wiederholen, sofern der geschützte Vorgang vollständig
+vorliegt. Ein gespeicherter Auftrag wird bei identischer Wiederholung gefunden.
+Ein vor der Speicherung verlorener Auftrag kann wegen des geänderten Datums
+HTTP 409 ergeben. Keinen neuen Auftrag auf Verdacht ausstellen.
+
+Fehlen Schlüssel oder Fingerabdruck für die Wiederholung oder bleibt die ID
+danach unklar, zunächst rein lesend suchen. Bei mehreren Seiten
+`next_cursor` für die nächste Abfrage übernehmen.
+
+```bash
+invoices list-invoices --limit 100
+invoices list-invoices --limit 100 --cursor "$NEXT_CURSOR"
+invoices status "$INVOICE_ID"
+```
+
+Eine externe Referenz allein beweist keine identische Ausstellung. Mögliche
+Treffer mit den geschützten Vorgangsnachweisen abgleichen. Auch ein fehlender
+Listentreffer klärt den Ausgang allein nicht. Erst wenn die fehlende Ausstellung
+feststeht und sich das Datum geändert hat, eine neue Vorschau und Freigabe
+einholen und einen neuen Vorgang mit neuer Kennung sichern.
+
 ## Agenten einrichten
 
 Der [offizielle Skill](../.agents/skills/invoice-service-germany/SKILL.md) liegt
 im Projekt. Für ein anderes Projekt den gesamten Ordner
 `.agents/skills/invoice-service-germany/` einschließlich `assets/` übernehmen.
-Die CLI muss im Suchpfad des Agenten liegen. Den API-Zugang über die Umgebung
+`SKILL_DIR` bezeichnet das Verzeichnis der tatsächlich geladenen `SKILL.md`.
+Für den Skill im Projekt aus dem Projektwurzelverzeichnis prüfen.
+
+```bash
+SKILL_DIR="$(pwd -P)/.agents/skills/invoice-service-germany"
+test -f "$SKILL_DIR/SKILL.md" &&
+  test -f "$SKILL_DIR/assets/invoice.json" &&
+  test -f "$SKILL_DIR/assets/cancellation.json" &&
+  test -f "$SKILL_DIR/assets/send.json" || {
+    printf '%s\n' 'Das Verzeichnis des geladenen Skills prüfen.' >&2
+    exit 1
+  }
+```
+
+Bei einer Kopie `SKILL_DIR` auf das absolute Verzeichnis der dort geladenen
+`SKILL.md` setzen und dieselben Dateien prüfen. Die CLI muss im Suchpfad des
+Agenten liegen. Den API-Zugang über die Umgebung
 bereitstellen. Ein Beispiel für einen ersten Auftrag ist „Nutze
 `$invoice-service-germany` und erstelle aus meiner JSON-Datei eine Vorschau.
 Warte vor der Ausstellung auf meine Freigabe.“ Der Skill enthält getrennte

@@ -10,6 +10,7 @@ from sqlalchemy import Engine
 
 from invoices import issuance, jobs, ledger, mailing
 from invoices.archive import LocalArchive
+from invoices.checksum import content_digest
 from invoices.contracts import (
     Cancellation,
     InvoicePage,
@@ -25,6 +26,8 @@ from invoices.errors import Error, Problem
 from invoices.mail_contracts import DeliveryView, SendRequest
 from invoices.originals import original_pdf
 from invoices.service import fingerprint, prepare_preview
+
+DIGEST_HEADER = {"Content-Digest": {"schema": {"type": "string"}}}
 
 type Key = Annotated[
     str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[!-~]+$")
@@ -55,6 +58,7 @@ def preview_response(
         media_type="application/pdf",
         headers={
             "X-Preview-Fingerprint": digest,
+            "Content-Digest": content_digest(pdf),
             "Cache-Control": "no-store",
             "Content-Disposition": 'inline; filename="entwurf.pdf"',
         },
@@ -109,6 +113,7 @@ def download(
         headers={
             "Content-Disposition": f'attachment; filename="{info.number}.{extension}"',
             "X-Content-Type-Options": "nosniff",
+            "Content-Digest": content_digest(data),
             "Cache-Control": "no-store",
         },
     )
@@ -214,7 +219,7 @@ def billing_routes(
     @router.get(
         "/{invoice_id}/pdf",
         response_class=Response,
-        responses={200: {"content": {"application/pdf": {}}}},
+        responses={200: {"headers": DIGEST_HEADER, "content": {"application/pdf": {}}}},
     )
     def pdf(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
         return download(db, archive, invoice_id, issuer, "pdf")
@@ -222,7 +227,7 @@ def billing_routes(
     @router.get(
         "/{invoice_id}/xml",
         response_class=Response,
-        responses={200: {"content": {"application/xml": {}}}},
+        responses={200: {"headers": DIGEST_HEADER, "content": {"application/xml": {}}}},
     )
     def xml(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
         return download(db, archive, invoice_id, issuer, "xml")

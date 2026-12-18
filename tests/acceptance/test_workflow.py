@@ -2,7 +2,9 @@
 
 import json
 import re
+from base64 import b64encode
 from collections.abc import Iterator
+from datetime import date
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -30,7 +32,8 @@ def workflow_api(
     profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
     with Session(engine) as session, session.begin():
         first = create_issuer(session, profile)
-        second = create_issuer(session, profile.model_copy(update={"name": "Andere Kanzlei"}))
+        # Identical profiles make the issuer boundary independent of display names.
+        second = create_issuer(session, profile)
         keys = {
             "first": issue_key(session, first.issuer_id, SCOPES),
             "second": issue_key(session, second.issuer_id, SCOPES),
@@ -68,6 +71,11 @@ def _lose_response(client: TestClient, path: str, payload: dict[str, Any], heade
     raise TimeoutError("Synthetic connection loss after server completion")
 
 
+def _content_digest(response: Any) -> None:
+    digest = b64encode(sha256(response.content).digest()).decode("ascii")
+    assert response.headers["content-digest"] == f"sha-256=:{digest}:"
+
+
 def _original(client: TestClient, token: str, record: dict[str, Any]) -> tuple[bytes, bytes]:
     path = f"/v1/invoices/{record['id']}"
     auth = _headers(token)
@@ -77,6 +85,12 @@ def _original(client: TestClient, token: str, record: dict[str, Any]) -> tuple[b
     assert pdf.headers["content-type"].startswith("application/pdf")
     assert xml.headers["content-type"].startswith("application/xml")
     assert pdf.headers["cache-control"] == xml.headers["cache-control"] == "no-store"
+    for extension, response in (("pdf", pdf), ("xml", xml)):
+        _content_digest(response)
+        assert response.headers["content-disposition"] == (
+            f'attachment; filename="{record["number"]}.{extension}"'
+        )
+        assert response.headers["x-content-type-options"] == "nosniff"
     assert sha256(pdf.content).hexdigest() == record["sha256"]
     reader = PdfReader(BytesIO(pdf.content))
     assert dict(reader.attachments) == {"factur-x.xml": [xml.content]}
@@ -91,6 +105,10 @@ def test_referenzfall_nach_verlorener_antwort_und_vollstorno(
     auth = _headers(keys["first"])
     preview = client.post("/v1/invoices/preview", json=invoice, headers=auth)
     assert preview.status_code == 200, preview.text
+    _content_digest(preview)
+    assert preview.headers["content-type"] == "application/pdf"
+    assert preview.headers["cache-control"] == "no-store"
+    assert preview.headers["content-disposition"] == 'inline; filename="entwurf.pdf"'
     fingerprint = preview.headers["x-preview-fingerprint"]
     assert re.fullmatch(r"[0-9a-f]{64}", fingerprint)
     issue_headers = _headers(keys["first"], "referenzfall", fingerprint)
@@ -202,6 +220,137 @@ def test_rechte_fremde_belege_und_stabiler_fehlervertrag(
     assert listing.status_code == 200 and len(listing.json()["items"]) == 1
 
 
+@pytest.mark.parametrize("stored", [True, False], ids=["gespeichert", "nicht-gespeichert"])
+def test_wiederaufnahme_am_folgetag(
+    workflow_api: tuple[TestClient, dict[str, str]],
+    invoice: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    stored: bool,
+) -> None:
+    client, keys = workflow_api
+    auth = _headers(keys["first"])
+    monkeypatch.setattr("invoices.routes.berlin_today", lambda: date(2026, 12, 18))
+    preview = client.post("/v1/invoices/preview", json=invoice, headers=auth)
+    assert preview.status_code == 200, preview.text
+    fingerprint = preview.headers["x-preview-fingerprint"]
+    issue_headers = _headers(keys["first"], "folgetag", fingerprint)
+    prior = None
+    original = None
+    if stored:
+        with pytest.raises(TimeoutError, match="after server completion"):
+            _lose_response(client, "/v1/invoices", invoice, issue_headers)
+        listing = client.get("/v1/invoices", headers=auth)
+        assert listing.status_code == 200
+        assert len(listing.json()["items"]) == 1
+        prior = listing.json()["items"][0]
+        assert prior["status"] == "issued" and prior["issue_date"] == "2026-12-18"
+        original = _original(client, keys["first"], prior)
+    else:
+        # The first attempt never reached the service, so there is no stored order.
+        assert client.get("/v1/invoices", headers=auth).json()["items"] == []
+
+    monkeypatch.setattr("invoices.routes.berlin_today", lambda: date(2026, 12, 19))
+    retry = client.post("/v1/invoices", json=invoice, headers=issue_headers)
+    if prior is not None:
+        assert retry.status_code == 200, retry.text
+        assert retry.json() == prior
+        assert retry.headers["location"] == f"/v1/invoices/{prior['id']}"
+        assert _original(client, keys["first"], retry.json()) == original
+    else:
+        _problem(retry, 409, "invoice_conflict")
+        assert client.get("/v1/invoices", headers=auth).json()["items"] == []
+
+    _problem(
+        client.post(
+            "/v1/invoices/preview",
+            json=invoice,
+            headers=auth | {"X-Preview-Fingerprint": fingerprint},
+        ),
+        409,
+        "preview_changed",
+    )
+    fresh = client.post("/v1/invoices/preview", json=invoice, headers=auth)
+    assert fresh.status_code == 200, fresh.text
+    new_fingerprint = fresh.headers["x-preview-fingerprint"]
+    assert new_fingerprint != fingerprint
+    confirmed = client.post(
+        "/v1/invoices",
+        json=invoice,
+        headers=_headers(keys["first"], "folgetag", new_fingerprint),
+    )
+    if prior is not None:
+        # A new approval must not turn a retry into a second invoice.
+        _problem(confirmed, 409, "invoice_conflict")
+        assert _original(client, keys["first"], prior) == original
+    else:
+        assert confirmed.status_code == 200, confirmed.text
+        assert confirmed.json()["issue_date"] == "2026-12-19"
+        assert confirmed.json()["number"].endswith("-000001")
+        _original(client, keys["first"], confirmed.json())
+    assert len(client.get("/v1/invoices", headers=auth).json()["items"]) == 1
+
+
+def test_gleiche_daten_und_schluessel_bleiben_ausstellergebunden(
+    workflow_api: tuple[TestClient, dict[str, str]], invoice: dict[str, Any]
+) -> None:
+    client, keys = workflow_api
+    first = _headers(keys["first"])
+    second = _headers(keys["second"])
+    first_preview = client.post("/v1/invoices/preview", json=invoice, headers=first)
+    second_preview = client.post("/v1/invoices/preview", json=invoice, headers=second)
+    assert first_preview.status_code == second_preview.status_code == 200
+    first_digest = first_preview.headers["x-preview-fingerprint"]
+    second_digest = second_preview.headers["x-preview-fingerprint"]
+    assert first_digest != second_digest
+    first_order = _headers(keys["first"], "gleicher-schluessel", first_digest)
+    issued = client.post("/v1/invoices", json=invoice, headers=first_order)
+    assert issued.status_code == 200, issued.text
+    _problem(
+        client.post(
+            "/v1/invoices/preview",
+            json=invoice,
+            headers=second | {"X-Preview-Fingerprint": first_digest},
+        ),
+        409,
+        "preview_changed",
+    )
+    _problem(
+        client.post(
+            "/v1/invoices",
+            json=invoice,
+            headers=_headers(keys["second"], "gleicher-schluessel", first_digest),
+        ),
+        409,
+        "invoice_conflict",
+    )
+    assert client.get("/v1/invoices", headers=second).json()["items"] == []
+    other = client.post(
+        "/v1/invoices",
+        json=invoice,
+        headers=_headers(keys["second"], "gleicher-schluessel", second_digest),
+    )
+    assert other.status_code == 200, other.text
+    assert other.json()["id"] != issued.json()["id"]
+    for own, foreign, token, foreign_token in (
+        (issued.json(), other.json(), keys["first"], keys["second"]),
+        (other.json(), issued.json(), keys["second"], keys["first"]),
+    ):
+        own_listing = client.get("/v1/invoices", headers=_headers(token))
+        assert own_listing.status_code == 200 and own_listing.json()["items"] == [own]
+        _original(client, token, own)
+        for suffix in ("", "/pdf", "/xml"):
+            _problem(
+                client.get(f"/v1/invoices/{foreign['id']}{suffix}", headers=_headers(token)),
+                404,
+                "invoice_missing",
+            )
+        _problem(
+            client.get(f"/v1/invoices/{own['id']}", headers=_headers(foreign_token)),
+            404,
+            "invoice_missing",
+        )
+
+
 def test_openapi_beschreibt_status_und_wiederholungsheader(
     workflow_api: tuple[TestClient, dict[str, str]],
 ) -> None:
@@ -216,3 +365,11 @@ def test_openapi_beschreibt_status_und_wiederholungsheader(
         for status in ("202", "503"):
             schema = responses[status]["headers"]["Retry-After"]["schema"]
             assert schema["type"] == "integer" and schema["minimum"] == 1
+    for path, method, media_type in (
+        ("/v1/invoices/preview", "post", "application/pdf"),
+        ("/v1/invoices/{invoice_id}/pdf", "get", "application/pdf"),
+        ("/v1/invoices/{invoice_id}/xml", "get", "application/xml"),
+    ):
+        success = paths[path][method]["responses"]["200"]
+        assert media_type in success["content"]
+        assert success["headers"]["Content-Digest"]["schema"]["type"] == "string"

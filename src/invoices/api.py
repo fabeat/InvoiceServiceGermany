@@ -39,7 +39,7 @@ from invoices.errors import Error, Problem
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
-from invoices.routes import Digest, billing_routes, preview_response
+from invoices.routes import DIGEST_HEADER, Digest, billing_routes, preview_response
 from invoices.ui import ui_routes
 from invoices.ui.access import ui_access
 
@@ -323,7 +323,10 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         responses={
             200: {
                 "content": {"application/pdf": {}},
-                "headers": {"X-Preview-Fingerprint": {"schema": {"type": "string"}}},
+                "headers": {
+                    **DIGEST_HEADER,
+                    "X-Preview-Fingerprint": {"schema": {"type": "string"}},
+                },
             }
         },
     )

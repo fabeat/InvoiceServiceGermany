@@ -7,6 +7,25 @@ description: "Nutzt den Invoice Service Germany für Rechnungsvorschau, freigege
 
 Nutze `invoices` im PATH als REST-Client. `INVOICE_URL` bezeichnet den Dienst ohne Pfad und ist standardmäßig `http://127.0.0.1:8080`. Sonst gilt HTTPS außer bei explizitem Loopback. `INVOICE_KEY` kommt aus der geschützten Umgebung und bestimmt Aussteller und Rechte. Schlüssel nie anzeigen oder in Argumente, Dateien, Verlauf oder Logs übernehmen. Keine Umgebung oder Shell-Traces ausgeben.
 
+## Skill-Verzeichnis prüfen
+
+`SKILL_DIR` bezeichnet das Verzeichnis der tatsächlich geladenen `SKILL.md`.
+Liegt diese Datei im Projekt an ihrem ursprünglichen Ort, führe die folgende
+Prüfung aus dem Projektwurzelverzeichnis aus. Bei einem kopierten Skill setze
+`SKILL_DIR` stattdessen auf das absolute Verzeichnis der geladenen Datei und
+prüfe dort dieselben Dateien.
+
+```sh
+SKILL_DIR="$(pwd -P)/.agents/skills/invoice-service-germany"
+test -f "$SKILL_DIR/SKILL.md" &&
+  test -f "$SKILL_DIR/assets/invoice.json" &&
+  test -f "$SKILL_DIR/assets/cancellation.json" &&
+  test -f "$SKILL_DIR/assets/send.json" || {
+    printf '%s\n' 'Das Verzeichnis des geladenen Skills prüfen.' >&2
+    exit 1
+  }
+```
+
 ## Aussteller und Eingabe prüfen
 
 Vor jeder Aktion den Aussteller prüfen.
@@ -53,7 +72,40 @@ invoices download "$ID" --format pdf --output "$PDF_PATH"
 invoices download "$ID" --format xml --output "$XML_PATH"
 ```
 
-PDF ist das gespeicherte Original, XML das exakt eingebettete Original. Neue geschützte Zielpfade verwenden. PDF-Prüfsumme mit `sha256` aus `status` vergleichen und beide nach dem betrieblichen Aufbewahrungsverfahren sichern. Bei deaktiviertem Dienstarchiv trägt der Client die Archivierungsverantwortung.
+PDF ist das gespeicherte Original, XML das exakt eingebettete Original. Neue geschützte Zielpfade verwenden. Die CLI prüft vor dem Speichern den vom Server gelieferten `Content-Digest` mit SHA-256 sowie die PDF- oder CII-XML-Struktur. Dafür ist ein aktualisierter Server erforderlich. Zusätzlich die PDF-Prüfsumme mit `sha256` aus `status` vergleichen und beide Dateien nach dem betrieblichen Aufbewahrungsverfahren sichern. Bei deaktiviertem Dienstarchiv trägt der Client die Archivierungsverantwortung.
+
+## Wiederaufnahme nach verlorener Antwort
+
+Lade den geschützten Vorgang mit Aussteller, Eingabe, Eingabe-Hash, Freigabe,
+`KEY` und `FINGERPRINT`. Prüfe diese Angaben. Ist die `ID` bekannt, lies
+zuerst den Status. Fehlt nur die Antwort, wiederhole nach Prüfung zunächst
+denselben Auftrag mit unveränderter Eingabe, demselben Schlüssel und dem
+ursprünglichen Fingerabdruck.
+
+```sh
+invoices issue "$INPUT" --fingerprint "$FINGERPRINT" --idempotency-key "$KEY" --confirm
+```
+
+Auch am Folgetag in `Europe/Berlin` findet der Dienst einen bereits
+gespeicherten Auftrag bei identischer Wiederholung. Ging der Auftrag vor der
+Speicherung verloren, kann der ursprüngliche Fingerabdruck wegen des geänderten
+Ausstellungsdatums HTTP 409 ergeben. Keine neue Ausstellung auf Verdacht auslösen.
+
+Fehlen Kennung oder Fingerabdruck für die Wiederholung oder bleibt die ID
+danach unklar, suche zunächst rein lesend in der Belegliste. Folge bei Bedarf
+`next_cursor` und prüfe mögliche Treffer anhand ihres Status.
+
+```sh
+invoices list-invoices --limit 100
+invoices list-invoices --limit 100 --cursor "$NEXT_CURSOR"
+invoices status "$ID"
+```
+
+Eine externe Referenz allein beweist keine identische Ausstellung. Gleiche
+mögliche Treffer mit den geschützten Vorgangsnachweisen ab. Kläre einen
+unklaren Ausgang vor jeder weiteren Ausstellung. Ist das Fehlen einer
+Ausstellung nachgewiesen und das Datum geändert, hole eine neue Vorschau und
+Freigabe ein und sichere für den neuen Vorgang einen neuen Schlüssel.
 
 ## Vollstorno und Ersatz
 

@@ -113,6 +113,15 @@ geplant. Dafür ist ein separater Upload mit anschließender Versionsreferenz
 vorgesehen. Das aktuelle Feld `template` akzeptiert ausschließlich die vier
 genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
 
+### Prüfung der übertragenen Dateien
+
+Vorschau, Original-PDF und XML liefern den HTTP-Header `Content-Digest` mit
+`sha-256=:BASE64:`. Der Wert zwischen den Doppelpunkten ist die Base64-Darstellung
+der 32 SHA-256-Bytes des jeweiligen Antwortinhalts. Die CLI verlangt diesen
+Header vor dem Speichern. Der Wert schützt gegen Übertragungsfehler.
+Für das ausgestellte PDF enthält das Feld `sha256` im Belegstatus zusätzlich
+die bei der Ausstellung gespeicherte Prüfsumme als Hexadezimalwert.
+
 ### Schutz vor überraschenden Änderungen
 
 - Vorschau und Ausstellung verwenden dieselbe normalisierte Eingabe. Über den

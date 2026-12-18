@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import json
@@ -9,12 +10,14 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from invoices.api import create_app
 from invoices.cli import main
 from invoices.database import ApiKey, engine_for, key_digest
+from invoices.document_check import check_document
 from invoices.issuers import IssuerView
 
 
@@ -80,8 +83,25 @@ def test_argument_errors_hide_secrets(monkeypatch, capsys):
 KEY = "isg_SYNTHETIC_SECRET"
 DIGEST = "a" * 64
 INVOICE_ID = "00000000-0000-4000-8000-000000000001"
-PDF = b"%PDF-1.7\nsynthetic document\n"
-XML = b"<?xml version='1.0'?><invoice/>"
+CII_NAMESPACE = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
+XML = (Path(__file__).resolve().parents[1] / "examples" / "reference.xml").read_bytes()
+
+
+def synthetic_pdf(*, pages: int = 1) -> bytes:
+    writer = PdfWriter()
+    for _ in range(pages):
+        writer.add_blank_page(width=595, height=842)
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def document_digest(body: bytes) -> str:
+    checksum = base64.b64encode(hashlib.sha256(body).digest()).decode("ascii")
+    return f"sha-256=:{checksum}:"
+
+
+PDF = synthetic_pdf()
 ISSUER = {
     "version": 1,
     "profile": {
@@ -263,7 +283,11 @@ def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path:
     payload = {"external_reference": "synthetisch-1", "lines": [{"description": "Prüfung"}]}
     source.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     output = tmp_path / "entwurf.pdf"
-    cli.transport.reply(PDF, "application/pdf", headers={"x-preview-fingerprint": DIGEST})
+    cli.transport.reply(
+        PDF,
+        "application/pdf",
+        headers={"content-digest": document_digest(PDF), "x-preview-fingerprint": DIGEST},
+    )
     code, out, err = cli.run("preview", str(source), "--output", str(output))
     assert (code, err) == (0, "")
     result = json.loads(out)
@@ -326,7 +350,7 @@ def test_download_sichert_bytes_und_pruefsumme(
     workflow_cli: CliRunner, tmp_path: Path, extension: str, content: bytes, media: str
 ) -> None:
     cli = workflow_cli
-    cli.transport.reply(content, media)
+    cli.transport.reply(content, media, headers={"content-digest": document_digest(content)})
     target = tmp_path / f"beleg.{extension}"
     code, out, err = cli.run("download", INVOICE_ID, "--format", extension, "--output", str(target))
     assert (code, err) == (0, "")
@@ -343,7 +367,11 @@ def test_vorhandene_dateien_bleiben_unveraendert(workflow_cli: CliRunner, tmp_pa
     cli = workflow_cli
     target = tmp_path / "original.pdf"
     target.write_bytes(b"existing")
-    cli.transport.reply(PDF, "application/pdf", headers={"x-preview-fingerprint": DIGEST})
+    cli.transport.reply(
+        PDF,
+        "application/pdf",
+        headers={"content-digest": document_digest(PDF), "x-preview-fingerprint": DIGEST},
+    )
     assert cli.run("preview", "-", "--output", str(target), stdin="{}")[0] == 2
     assert target.read_bytes() == b"existing"
     assert cli.run("download", INVOICE_ID, "--format", "pdf", "--output", str(target))[0] == 2
@@ -494,7 +522,7 @@ def test_ungueltige_vorschau_wird_nicht_gespeichert(
     workflow_cli: CliRunner, tmp_path: Path, body: bytes, media: str, headers: dict[str, str]
 ) -> None:
     cli = workflow_cli
-    cli.transport.reply(body, media, headers=headers)
+    cli.transport.reply(body, media, headers={"content-digest": document_digest(body), **headers})
     target = tmp_path / "entwurf.pdf"
     code, out, err = cli.run("preview", "-", "--output", str(target), stdin="{}")
     assert (code, out) == (2, "")
@@ -513,11 +541,95 @@ def test_ungueltiger_download_wird_nicht_gespeichert(
     workflow_cli: CliRunner, tmp_path: Path, extension: str, body: bytes, media: str
 ) -> None:
     cli = workflow_cli
-    cli.transport.reply(body, media)
+    cli.transport.reply(body, media, headers={"content-digest": document_digest(body)})
     target = tmp_path / f"beleg.{extension}"
     code, out, err = cli.run("download", INVOICE_ID, "--format", extension, "--output", str(target))
     assert (code, out) == (2, "")
     assert err and not target.exists()
+
+
+@pytest.mark.parametrize(
+    "action,extension,body",
+    [("preview", "pdf", PDF), ("download", "pdf", PDF), ("download", "xml", XML)],
+)
+@pytest.mark.parametrize("digest_kind", ["missing", "malformed", "mismatch"])
+def test_fehlende_oder_falsche_pruefsumme_verhindert_speicherung(
+    workflow_cli: CliRunner,
+    tmp_path: Path,
+    action: str,
+    extension: str,
+    body: bytes,
+    digest_kind: str,
+) -> None:
+    headers = {"x-preview-fingerprint": DIGEST}
+    if digest_kind == "malformed":
+        headers["content-digest"] = "sha-256=:invalid:"
+    elif digest_kind == "mismatch":
+        headers["content-digest"] = document_digest(body + b"changed")
+    workflow_cli.transport.reply(body, f"application/{extension}", headers=headers)
+    target = tmp_path / f"beleg.{extension}"
+    args = (
+        ("preview", "-") if action == "preview" else ("download", INVOICE_ID, "--format", extension)
+    )
+    code, out, err = workflow_cli.run(*args, "--output", str(target), stdin="{}")
+    assert (code, out) == (2, "")
+    assert err and not target.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "action,extension,body",
+    [
+        ("preview", "pdf", PDF[:-8]),
+        ("download", "pdf", PDF[:-8]),
+        ("download", "pdf", synthetic_pdf(pages=0)),
+        ("download", "xml", XML[:-2]),
+        ("download", "xml", b"<invoice/>"),
+        ("download", "xml", b"<CrossIndustryInvoice/>"),
+        ("download", "xml", b"<!DOCTYPE invoice [<!ENTITY x 'private'>]><invoice>&x;</invoice>"),
+    ],
+)
+def test_ungueltige_struktur_trotz_korrekter_pruefsumme(
+    workflow_cli: CliRunner, tmp_path: Path, action: str, extension: str, body: bytes
+) -> None:
+    headers = {"content-digest": document_digest(body), "x-preview-fingerprint": DIGEST}
+    workflow_cli.transport.reply(body, f"application/{extension}", headers=headers)
+    target = tmp_path / f"beleg.{extension}"
+    args = (
+        ("preview", "-") if action == "preview" else ("download", INVOICE_ID, "--format", extension)
+    )
+    code, out, err = workflow_cli.run(*args, "--output", str(target), stdin="{}")
+    assert (code, out) == (2, "")
+    assert err and "private" not in err and not target.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "body,extension",
+    [
+        (b"%PDF-1.7\nprivate\n%%EOF", "pdf"),
+        (synthetic_pdf(pages=0), "pdf"),
+        (b"<private/>", "xml"),
+        (XML + b"<private/>", "xml"),
+        (
+            f"<!DOCTYPE rsm:CrossIndustryInvoice [<!ENTITY x 'private'>]>"
+            f"<rsm:CrossIndustryInvoice xmlns:rsm='{CII_NAMESPACE}'>&x;</rsm:CrossIndustryInvoice>".encode(),
+            "xml",
+        ),
+        (
+            f"<?xml version='1.0' encoding='UTF-16'?><!DOCTYPE rsm:CrossIndustryInvoice "
+            f"SYSTEM 'file:///private'><rsm:CrossIndustryInvoice xmlns:rsm='{CII_NAMESPACE}'/>".encode(
+                "utf-16"
+            ),
+            "xml",
+        ),
+        (XML, "unknown"),
+    ],
+)
+def test_dokumentpruefung_verraet_keine_inhalte(body: bytes, extension: str) -> None:
+    with pytest.raises(ValueError) as error:
+        check_document(body, extension, document_digest(body))
+    assert str(error.value) == "Invalid document"
 
 
 @pytest.mark.parametrize("stdin", ["{", "[]", "null", '"private input"'])

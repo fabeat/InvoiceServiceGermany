@@ -14,6 +14,7 @@ from urllib.parse import urlencode, urlsplit
 from pydantic import TypeAdapter
 
 from invoices.contracts import MAX_BODY_BYTES, InvoicePage, InvoiceView
+from invoices.document_check import check_document
 from invoices.errors import Error
 from invoices.issuers import IssuerView
 from invoices.mail_contracts import DeliveryView
@@ -115,13 +116,12 @@ def _result(args: argparse.Namespace, response: http.client.HTTPResponse, key: s
     body = response.read()
     if args.action in {"download", "preview"}:
         extension = "pdf" if args.action == "preview" else args.format
-        prefix = b"%PDF-" if extension == "pdf" else b"<"
-        if (
-            response.status != 200
-            or mime != f"application/{extension}"
-            or not body.lstrip().startswith(prefix)
-        ):
+        if response.status != 200 or mime != f"application/{extension}":
             raise ClientError("Der Dienst hat kein gültiges Dokument geliefert.")
+        try:
+            check_document(body, extension, response.getheader("Content-Digest", ""))
+        except ValueError:
+            raise ClientError("Die Dokumentstruktur oder die Prüfsumme ist ungültig.") from None
         result = {"sha256": sha256(body).hexdigest(), "output": str(args.output)}
         if args.action == "preview":
             fingerprint = response.getheader("X-Preview-Fingerprint", "")
