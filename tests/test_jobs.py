@@ -8,27 +8,66 @@ from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from invoices import jobs, ledger
 from invoices.archive import ArchiveError, LocalArchive
-from invoices.contracts import InvoiceRequest, Issuer
-from invoices.persistence import Invoice, create_issuer
+from invoices.contracts import InvoiceRequest, IssuanceSnapshot, Issuer, Preview
+from invoices.database import migrate
+from invoices.documents import finalize
+from invoices.documents.cii import build_xml
+from invoices.documents.validation import embedded_xml
+from invoices.persistence import Counter, Event, Invoice, create_issuer
 from invoices.service import prepare_preview
 
 PDF = b"%PDF-1.7\nSynthetic validated invoice\n%%EOF"
 
 
 @pytest.fixture
-def reserved(engine: Engine, examples: Path) -> tuple[UUID, UUID]:
+def prepared(engine: Engine, examples: Path) -> Preview:
     profile = Issuer.model_validate_json((examples / "issuer.json").read_text())
     request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_text())
     with Session(engine) as session, session.begin():
         issuer = create_issuer(session, profile)
-    preview = prepare_preview(request, issuer, date(2026, 12, 17))
-    invoice = ledger.reserve(engine, preview, "test-key", "a" * 64, "test")
-    return issuer.issuer_id, invoice
+    return prepare_preview(request, issuer, date(2026, 12, 17))
+
+
+def seed_p3(engine: Engine, prepared: Preview, pdf: bytes | None = None) -> UUID:
+    snapshot = IssuanceSnapshot(**dict(prepared), number="RE-2026-000001")
+    with Session(engine) as session, session.begin():
+        session.add(Counter(issuer_id=prepared.issuer.issuer_id, year=2026, value=1))
+        row = Invoice(
+            issuer_id=prepared.issuer.issuer_id,
+            issue_date=prepared.issue_date,
+            number=snapshot.number,
+            reference=prepared.request.external_reference,
+            operation_key=ledger.operation_digest("test-key"),
+            request_hash="a" * 64,
+            status="reserved",
+            rules=ledger.rule_version(prepared),
+            link_active=1,
+            snapshot=snapshot.model_dump_json().encode(),
+            logo=prepared.issuer.logo,
+        )
+        session.add(row)
+        session.flush()
+        ledger.record(session, row, "reserved", "test")
+        session.flush()
+        if pdf is not None:
+            row.pdf = pdf
+            row.digest = sha256(pdf).hexdigest()
+            ledger.record(session, row, "validated", "worker")
+            session.flush()
+            row.status = "archive_pending"
+            ledger.record(session, row, "archive_pending", "worker")
+        session.flush()
+        return row.id
+
+
+@pytest.fixture
+def reserved(engine: Engine, prepared: Preview) -> tuple[UUID, UUID]:
+    return prepared.issuer.issuer_id, seed_p3(engine, prepared)
 
 
 @pytest.fixture
@@ -39,10 +78,10 @@ def archive(tmp_path: Path) -> LocalArchive:
 @pytest.fixture
 def documents(monkeypatch: pytest.MonkeyPatch) -> Mock:
     render = Mock(return_value=b"synthetic rendered PDF")
-    monkeypatch.setattr(jobs, "render_invoice", render)
-    monkeypatch.setattr(jobs, "build_xml", Mock(return_value=b"synthetic XML"))
-    monkeypatch.setattr(jobs.validation, "assemble", Mock(return_value=PDF))
-    monkeypatch.setattr(jobs.validation, "check_pdfa", Mock())
+    monkeypatch.setattr(finalize, "render_invoice", render)
+    monkeypatch.setattr(finalize, "build_xml", Mock(return_value=b"synthetic XML"))
+    monkeypatch.setattr(finalize.validation, "assemble", Mock(return_value=PDF))
+    monkeypatch.setattr(finalize.validation, "check_pdfa", Mock())
     monkeypatch.setattr(jobs, "time", lambda: 1000)
     return render
 
@@ -51,6 +90,7 @@ def invoice_row(engine: Engine, invoice: UUID) -> Invoice:
     with Session(engine) as session:
         row = session.query(Invoice).filter_by(id=invoice).one()
         _ = row.pdf
+        _ = row.logo
         session.expunge(row)
         return row
 
@@ -141,7 +181,7 @@ def test_validierungsfehler_und_ausfall_werden_unterschieden(
     status: str,
     code: str,
 ) -> None:
-    monkeypatch.setattr(jobs.validation, "check_pdfa", Mock(side_effect=failure))
+    monkeypatch.setattr(finalize.validation, "check_pdfa", Mock(side_effect=failure))
     jobs.process(engine, archive, *reserved)
     row = invoice_row(engine, reserved[1])
     assert (row.status, row.error, row.pdf) == (status, code, None)
@@ -252,3 +292,140 @@ def test_ausgefallene_vorlage_beendet_den_worker_nicht(
     monkeypatch.setattr(jobs, "time", lambda: 1031)
     jobs.recover(engine, archive)
     assert invoice_row(engine, reserved[1]).status == "issued"
+
+
+def _events(engine: Engine, invoice: UUID) -> list[tuple[str, str, str]]:
+    with Session(engine) as session:
+        return [
+            (event.action, event.actor, event.checksum)
+            for event in session.scalars(
+                select(Event)
+                .join(Invoice, Invoice.sequence == Event.invoice_sequence)
+                .where(Invoice.id == invoice)
+                .order_by(Event.id)
+            )
+        ]
+
+
+def test_p3_reservierung_uebersteht_umstellung_und_wird_fortgesetzt(
+    engine: Engine, reserved: tuple[UUID, UUID], archive: LocalArchive, documents: Mock
+) -> None:
+    issuer, invoice = reserved
+    before = invoice_row(engine, invoice)
+    events = _events(engine, invoice)
+    assert [event[0] for event in events] == ["reserved"]
+
+    # P3 already uses revision 0002. P4.1 upgrades it in place without rewriting rows.
+    migrate(engine)
+    migrate(engine, check=True)
+    after = invoice_row(engine, invoice)
+    assert (after.number, after.snapshot, after.rules, after.status) == (
+        before.number,
+        before.snapshot,
+        before.rules,
+        "reserved",
+    )
+    assert _events(engine, invoice) == events
+    jobs.recover(engine, archive)
+    row = invoice_row(engine, invoice)
+    assert (row.number, row.status, row.pdf) == ("RE-2026-000001", "issued", PDF)
+    assert row.digest is not None
+    assert row.digest == sha256(PDF).hexdigest()
+    assert archive.read(issuer, invoice, row.digest) == PDF
+    assert [event[0] for event in _events(engine, invoice)] == [
+        "reserved",
+        "validated",
+        "archive_pending",
+        "issued",
+    ]
+    documents.assert_called_once()
+
+
+def test_p3_geprueftes_original_bleibt_bei_umstellung_und_retry_bytegleich(
+    engine: Engine, prepared: Preview, archive: LocalArchive, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot = IssuanceSnapshot(**dict(prepared), number="RE-2026-000001")
+    # Exercise the real hybrid assembly and XML checks without requiring veraPDF in unit tests.
+    monkeypatch.setattr(finalize.validation, "check_pdfa", Mock())
+    pdf = finalize.validated_pdf(snapshot)
+    assert embedded_xml(pdf) == build_xml(snapshot)
+    invoice = seed_p3(engine, prepared, pdf)
+    issuer = prepared.issuer.issuer_id
+    digest = sha256(pdf).hexdigest()
+    archive.store(issuer, invoice, pdf)
+    before = invoice_row(engine, invoice)
+    events = _events(engine, invoice)
+    render = Mock(side_effect=AssertionError("A saved original must not be rendered again"))
+    monkeypatch.setattr(jobs, "validated_pdf", render)
+
+    migrate(engine)
+    migrate(engine, check=True)
+    after = invoice_row(engine, invoice)
+    assert (after.pdf, after.digest, after.snapshot, after.status) == (
+        pdf,
+        digest,
+        before.snapshot,
+        "archive_pending",
+    )
+    assert _events(engine, invoice) == events
+    jobs.recover(engine, archive)
+    row = invoice_row(engine, invoice)
+    assert (row.status, row.pdf, row.digest) == ("issued", pdf, digest)
+    assert archive.read(issuer, invoice, digest) == pdf
+    render.assert_not_called()
+
+
+def test_fehlgeschlagene_p3_nummer_wird_nie_wieder_vergeben(
+    engine: Engine,
+    prepared: Preview,
+    reserved: tuple[UUID, UUID],
+    archive: LocalArchive,
+    documents: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    documents.side_effect = ValueError("Synthetic validation failure")
+    jobs.recover(engine, archive)
+    failed = invoice_row(engine, reserved[1])
+    assert (failed.number, failed.status, failed.link_active) == ("RE-2026-000001", "failed", None)
+    render = Mock(return_value=PDF)
+    monkeypatch.setattr(ledger, "validated_pdf", render)
+    assert (
+        ledger.issue(engine, prepared, ledger.operation_digest("test-key"), "a" * 64, "test")
+        == (reserved[1])
+    )
+    render.assert_not_called()
+    next_id = ledger.issue(engine, prepared, ledger.operation_digest("new-key"), "b" * 64, "test")
+    assert invoice_row(engine, next_id).number == "RE-2026-000002"
+    assert invoice_row(engine, reserved[1]).status == "failed"
+    render.assert_called_once()
+
+
+def test_archivauftrag_ohne_original_scheitert_geschlossen(
+    engine: Engine,
+    reserved: tuple[UUID, UUID],
+    archive: LocalArchive,
+    documents: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, invoice = reserved
+    with Session(engine) as session, session.begin():
+        row = session.query(Invoice).filter_by(id=invoice).one()
+        row.status = "archive_pending"
+        row.digest = sha256(PDF).hexdigest()
+    store = Mock()
+    monkeypatch.setattr(archive, "store", store)
+    jobs.recover(engine, archive)
+    row = invoice_row(engine, invoice)
+    assert (row.status, row.error, row.pdf, row.lease) == (
+        "archive_pending",
+        "archive_failed",
+        None,
+        None,
+    )
+    assert row.available_at == 1030
+    monkeypatch.setattr(jobs, "time", lambda: 1031)
+    jobs.recover(engine, archive)
+    assert invoice_row(engine, invoice).status == "archive_pending"
+    documents.assert_not_called()
+    store.assert_not_called()
+    assert not archive.root.exists()

@@ -14,8 +14,10 @@ from invoices.contracts import (
     Preview,
 )
 from invoices.documents import template_hash
-from invoices.persistence import Counter, Event, Invoice
+from invoices.documents.finalize import ValidatorUnavailable, validated_pdf
+from invoices.persistence import Event, Invoice
 from invoices.persistence.models import IssuerRecord
+from invoices.persistence.numbering import candidate_number, claim_number
 
 
 def rule_version(prepared: Preview) -> str:
@@ -165,7 +167,7 @@ def issued_operation(db: Engine, issuer_id: UUID, actor: str, key: str) -> UUID 
                 Invoice.issuer_id == issuer_id,
                 Invoice.original_id.is_(None),
                 Invoice.operation_key == operation_digest(key),
-                Event.action == "reserved",
+                Event.action.in_(("reserved", "validated")),
                 Event.actor == actor,
             )
         )
@@ -197,7 +199,7 @@ def _check_links(
         )
     )
     if original_id and cancellation:
-        raise BillingConflict("Cancellation already reserved")
+        raise BillingConflict("Cancellation already exists")
     if replaces_id:
         replacement = session.scalar(
             select(Invoice.id).where(
@@ -210,7 +212,11 @@ def _check_links(
             raise BillingConflict("Replacement requires an unreplaced cancelled invoice")
 
 
-def reserve(
+class IssuanceBusy(Exception):
+    pass
+
+
+def issue(
     engine: Engine,
     prepared: Preview,
     key: str,
@@ -222,47 +228,61 @@ def reserve(
     replaces_id: UUID | None = None,
 ) -> UUID:
     issuer_id = prepared.issuer.issuer_id
-    rules = rule_version(prepared)
-    with Session(engine) as session, session.begin():
-        # A first write serializes SQLite before any read and locks only this issuer in InnoDB.
-        session.execute(
-            update(IssuerRecord)
-            .where(IssuerRecord.id == issuer_id)
-            .values(current_version=IssuerRecord.current_version)
-        )
-        previous = existing(session, issuer_id, key, request_hash)
-        if previous:
-            return previous.id
-        if (
-            not original
-            and session.get_one(IssuerRecord, issuer_id).current_version != prepared.issuer.version
-        ):
-            raise BillingConflict("Issuer version changed")
-        _check_links(session, issuer_id, original_id, replaces_id)
-        year = prepared.issue_date.year
-        counter = session.get(Counter, (issuer_id, year))
-        if counter is None:
-            counter = Counter(issuer_id=issuer_id, year=year, value=0)
-            session.add(counter)
-        counter.value += 1
-        number = f"RE-{year}-{counter.value:06d}"
+    year = prepared.issue_date.year
+    # Rendering can take longer than a database lock timeout. Only commit a still-current candidate.
+    for _ in range(8):
+        with Session(engine) as session:
+            previous = existing(session, issuer_id, key, request_hash)
+            if previous:
+                return previous.id
+            _check_links(session, issuer_id, original_id, replaces_id)
+            number = candidate_number(session, issuer_id, year)
         data = IssuanceSnapshot(**dict(prepared), number=number, original=original)
-        row = Invoice(
-            issuer_id=issuer_id,
-            number=number,
-            issue_date=prepared.issue_date,
-            original_id=original_id,
-            replaces_id=replaces_id,
-            reference=prepared.request.external_reference,
-            operation_key=key,
-            request_hash=request_hash,
-            status="reserved",
-            rules=rules,
-            link_active=1,
-            snapshot=data.model_dump_json().encode(),
-            logo=prepared.issuer.logo,
-        )
-        session.add(row)
-        session.flush()
-        record(session, row, "reserved", actor)
-        return row.id
+        try:
+            rules = rule_version(data)
+            pdf = validated_pdf(data)
+            if rules != rule_version(data):
+                continue
+        except OSError:
+            raise ValidatorUnavailable from None
+        with Session(engine) as session, session.begin():
+            # A first write serializes SQLite before any read and locks only this issuer in InnoDB.
+            session.execute(
+                update(IssuerRecord)
+                .where(IssuerRecord.id == issuer_id)
+                .values(current_version=IssuerRecord.current_version)
+            )
+            previous = existing(session, issuer_id, key, request_hash)
+            if previous:
+                return previous.id
+            if (
+                not original
+                and session.get_one(IssuerRecord, issuer_id).current_version != data.issuer.version
+            ):
+                raise BillingConflict("Issuer version changed")
+            _check_links(session, issuer_id, original_id, replaces_id)
+            if not claim_number(session, issuer_id, year, number):
+                continue
+            row = Invoice(
+                issuer_id=issuer_id,
+                number=number,
+                issue_date=data.issue_date,
+                original_id=original_id,
+                replaces_id=replaces_id,
+                reference=data.request.external_reference,
+                operation_key=key,
+                request_hash=request_hash,
+                status="archive_pending",
+                rules=rules,
+                link_active=1,
+                snapshot=data.model_dump_json().encode(),
+                logo=data.issuer.logo,
+                pdf=pdf,
+                digest=sha256(pdf).hexdigest(),
+            )
+            session.add(row)
+            session.flush()
+            record(session, row, "validated", actor)
+            record(session, row, "archive_pending", actor)
+            return row.id
+    raise IssuanceBusy

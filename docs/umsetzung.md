@@ -11,7 +11,7 @@ Archivregeln. Belege werden immer im Kontext des Ausstellers erstellt. Eine
 aufrufende Plattform kann sowohl selbst Aussteller sein als auch im Auftrag
 eines anderen Ausstellers handeln. Dafür benötigt sie jeweils die passende Berechtigung.
 
-**Implementierter Stand P2/P3** — Inländische Leistungen in EUR, Nettopreise,
+**Implementierter Stand P4.1** — Inländische Leistungen in EUR, Nettopreise,
 Regelbesteuerung und Kleinunternehmerfall, Vorschau, Rechnung, vollständiges
 Storno, korrigierte Neuausstellung, Abruf und lokale Archivierung. Drei
 Typst-Vorlagen mit Akzentfarben und Logo sowie die optionale Oberfläche stehen
@@ -92,22 +92,20 @@ Kleinunternehmerfall liefern die erwarteten Werte. Fremdzugriff scheitert.
 
 ## P2 · Verbindlich ausstellen, archivieren und wiederholen
 
-Der folgende Ablauf beschreibt den implementierten Stand. P4.1 ändert die
-Transaktionsgrenze gemäß [P4-Plan](p4.md).
+Seit P4.1 gilt der folgende Ablauf für neue Aufträge.
 
-1. Rechte, Eingabe, Steuerfall und Ressourcen vorprüfen. In einer kurzen
-   DB-Transaktion Idempotenzschlüssel und Auftrags-Hash sichern, Nummer vergeben
-   und unveränderlichen Ausstellungsauftrag mit Datenstand speichern.
-   Der Datenstand enthält auch Logo, Vorlagenfassung und Regelversion.
-2. Zähler atomar je Aussteller, Reihe und Jahr. Eindeutigkeit zusätzlich über
-   Aussteller und vollständige Nummer absichern. SQLite schreibt kurz und
-   serialisiert, mit aktivierten Fremdschlüsseln je Verbindung, begrenzter Wartezeit
-   und gezieltem Wiederholen bei Belegung. InnoDB sperrt die betroffene Zählerzeile.
-   Jahreswechsel, konkurrierende Erstvergabe und Abbruch auf allen Systemen testen.
-3. Rendern und validieren außerhalb der Zählertransaktion. Endgültige Bytes,
-   Hash und Archivauftrag zusammen dauerhaft sichern. Nach einem Absturz dieselbe
-   Reservierung fortsetzen. Bereits erzeugte, gesicherte Originale nie neu rendern.
-   Dauerhaft fehlgeschlagene Nummern mit Grund nachweisen.
+1. Rechte und Eingabe prüfen. Bereits gesicherte Aufträge am Schlüssel und
+   Auftrags-Hash erkennen. Bei neuen Aufträgen den Steuerfall berechnen,
+   gegebenenfalls die Vorschaufreigabe prüfen und eine mögliche Nummer lesen.
+2. PDF und XML außerhalb der Schreibtransaktion mit der aktuellen Vorlage
+   erstellen und validieren. Die mögliche Nummer bleibt bis zum Commit frei.
+3. Schreibzugriff pro Aussteller serialisieren. Idempotenz, Profilversion,
+   Originalbezüge und Nummer erneut prüfen. Bei einer zwischenzeitlich
+   vergebenen Nummer das ungesicherte Ergebnis verwerfen und neu berechnen.
+   Nummer, Datenstand mit Logo, Regelversion, geprüfte PDF-Bytes, Hash,
+   Idempotenz und Archivauftrag in einer Transaktion sichern. Bereits gesicherte
+   Originale nie neu rendern. [Altbestände aus P3](entwicklung.md#umstieg-von-p3)
+   mit bereits vergebenen Nummern getrennt behandeln.
 4. Archivauftrag mit exklusiver, zeitlich begrenzter Übernahme ausführen.
    Nach Timeout vorhandene Version und Inhalt abgleichen. Nur bei bestätigter
    Sicherung ausliefern. Fehler sichtbar halten. Ereignisse je Zustandswechsel

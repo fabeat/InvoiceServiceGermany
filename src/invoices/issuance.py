@@ -11,13 +11,11 @@ from invoices.contracts import (
     Cancellation,
     InvoiceRequest,
     InvoiceView,
-    IssuanceSnapshot,
     IssueRequest,
     IssuerSnapshot,
     OriginalReference,
     Preview,
 )
-from invoices.documents import assert_supported
 from invoices.service import fingerprint, prepare_preview
 
 
@@ -76,10 +74,7 @@ def submit(
             if original_id is None:
                 raise ledger.MissingInvoice
             prepared, original = _credit(db, issuer_id, original_id, payload.reason, today)
-        assert_supported(
-            IssuanceSnapshot(**dict(prepared), number="RE-0000-000000", original=original)
-        )
-        invoice_id = ledger.reserve(
+        invoice_id = ledger.issue(
             db,
             prepared,
             operation_key,

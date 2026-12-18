@@ -4,19 +4,26 @@ import json
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
+from shutil import copyfile
 from threading import Barrier
 from typing import Any
 from xml.etree import ElementTree as ET
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
+from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from invoices import documents
 from invoices.api import create_app
+from invoices.archive import ArchiveError
 from invoices.contracts import Issuer
 from invoices.database import SCOPES, issue_key
+from invoices.documents import template_hash
 from invoices.documents.validation import check_xml, embedded_xml
 from invoices.persistence import create_issuer
 
@@ -143,6 +150,73 @@ def test_ausstellergrenzen_und_getrennte_rechte(api, invoice) -> None:
     assert other["id"] != document["id"]
 
 
+def test_vorlagenupdate_nach_vorschau_und_wiederholung_ohne_neues_rendern(
+    api, invoice, tmp_path, monkeypatch
+) -> None:
+    client, tokens = api
+    auth = _headers(tokens["a"])
+    source_template, source_palette = documents._TEMPLATES["classic"]
+    template = tmp_path / source_template.name
+    palette = tmp_path / source_palette.name
+    copyfile(source_template, template)
+    copyfile(source_palette, palette)
+    monkeypatch.setattr(documents, "_DIRECTORY", tmp_path)
+    monkeypatch.setitem(documents._TEMPLATES, "classic", (template, palette))
+
+    preview = client.post("/v1/invoices/preview", json=invoice, headers=auth)
+    assert preview.status_code == 200
+    fingerprint = preview.headers["x-preview-fingerprint"]
+    old_hash = template_hash("classic")
+    template.write_text(template.read_text() + "\n#text[Neue Vorlagenfassung]\n")
+    new_hash = template_hash("classic")
+    assert new_hash != old_hash
+    refreshed = client.post("/v1/invoices/preview", json=invoice, headers=auth)
+    assert refreshed.status_code == 200
+    assert refreshed.headers["x-preview-fingerprint"] == fingerprint
+
+    headers = _headers(tokens["a"], "vorlagenupdate", **{"X-Preview-Fingerprint": fingerprint})
+    changed = invoice | {"external_reference": "Geänderter Auftrag"}
+    _problem(client.post("/v1/invoices", json=changed, headers=headers), 409)
+    assert client.get("/v1/invoices", headers=auth).json()["items"] == []
+    issued = client.post("/v1/invoices", json=invoice, headers=headers)
+    assert issued.status_code == 200, issued.text
+    record = issued.json()
+    assert new_hash in record["rules"] and old_hash not in record["rules"]
+    path = f"/v1/invoices/{record['id']}"
+    pdf = client.get(path + "/pdf", headers=auth).content
+    xml = client.get(path + "/xml", headers=auth).content
+    assert "Neue Vorlagenfassung" in "\n".join(
+        page.extract_text() for page in PdfReader(BytesIO(pdf)).pages
+    )
+
+    template.write_text(template.read_text().replace("Neue Vorlagenfassung", "Weitere Fassung"))
+    assert template_hash("classic") != new_hash
+    logo = BytesIO()
+    Image.new("RGBA", (20, 10), (12, 72, 110, 255)).save(logo, format="PNG")
+    uploaded = client.put(
+        "/v1/issuer/logo",
+        content=logo.getvalue(),
+        headers=_headers(tokens["a"], **{"X-Issuer-Version": "1", "Content-Type": "image/png"}),
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    changed_profile = client.patch(
+        "/v1/issuer",
+        json={"name": "Neue Kanzlei"},
+        headers=_headers(tokens["a"], **{"X-Issuer-Version": "2"}),
+    )
+    assert changed_profile.status_code == 200, changed_profile.text
+
+    def unexpected_render(*args, **kwargs):
+        raise AssertionError("An issued invoice must not be rendered again")
+
+    monkeypatch.setattr("invoices.ledger.validated_pdf", unexpected_render)
+    repeated = client.post("/v1/invoices", json=invoice, headers=headers)
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json() == record
+    assert client.get(path + "/pdf", headers=auth).content == pdf
+    assert client.get(path + "/xml", headers=auth).content == xml
+
+
 def test_vollstorno_ersatz_und_idempotenz(api, invoice) -> None:
     client, tokens = api
     auth = _headers(tokens["a"])
@@ -237,7 +311,7 @@ def test_nicht_darstellbare_zeichen_verraten_keine_daten_und_erstellen_keinen_be
     assert listing.status_code == 200 and listing.json()["items"] == []
 
 
-def test_parallele_auftraege_reservieren_eindeutig_und_wiederholbar(api, invoice) -> None:
+def test_parallele_auftraege_erhalten_eindeutige_nummern(api, invoice) -> None:
     client, tokens = api
     barrier = Barrier(4)
 
@@ -257,6 +331,73 @@ def test_parallele_auftraege_reservieren_eindeutig_und_wiederholbar(api, invoice
         assert detail.status_code == 200 and detail.json()["status"] == "issued"
 
 
+def test_archivausfall_sperrt_originale_bis_zum_wiederanlauf(api, invoice, monkeypatch) -> None:
+    client, tokens = api
+    auth = _headers(tokens["a"])
+    headers = _headers(tokens["a"], "archivversuch")
+    attempted: list[bytes] = []
+
+    def unavailable(self, issuer_id, invoice_id, pdf):
+        attempted.append(pdf)
+        raise ArchiveError("Archive unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("invoices.archive.LocalArchive.store", unavailable)
+        response = client.post("/v1/invoices", json=invoice, headers=headers)
+    assert response.status_code == 202, response.text
+    record = response.json()
+    path = response.headers["Location"]
+    assert path == f"/v1/invoices/{record['id']}"
+    assert response.headers["Retry-After"] == "30"
+    assert record["status"] == "archive_pending" and record["error"] == "archive_failed"
+    assert len(attempted) == 1 and sha256(attempted[0]).hexdigest() == record["sha256"]
+    for extension in ("pdf", "xml"):
+        _problem(client.get(f"{path}/{extension}", headers=auth), 409)
+
+    def unexpected_render(*args, **kwargs):
+        raise AssertionError("A saved original must not be rendered again")
+
+    monkeypatch.setattr("invoices.ledger.validated_pdf", unexpected_render)
+    monkeypatch.setattr("invoices.jobs.time", lambda: 5_000_000_000)
+    recovered = _issue(client, tokens["a"], "archivversuch", invoice)
+    assert recovered["id"] == record["id"] and recovered["sha256"] == record["sha256"]
+    assert recovered["status"] == "issued"
+    assert client.get(path + "/pdf", headers=auth).content == attempted[0]
+    assert client.get(path + "/xml", headers=auth).content == embedded_xml(attempted[0])
+
+
+def test_parallele_stornos_mit_verschiedenen_schluesseln(api, invoice) -> None:
+    client, tokens = api
+    auth = _headers(tokens["a"])
+    original = _issue(client, tokens["a"], "original", invoice)
+    path = f"/v1/invoices/{original['id']}/cancellations"
+    barrier = Barrier(2)
+
+    def cancel(key: str):
+        barrier.wait(timeout=10)
+        return client.post(
+            path, json={"reason": "Fehler im Auftrag"}, headers=_headers(tokens["a"], key)
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(cancel, ("storno-eins", "storno-zwei")))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    winner = next(response.json() for response in responses if response.status_code == 200)
+    _problem(next(response for response in responses if response.status_code == 409), 409)
+    listing = client.get("/v1/invoices", headers=auth).json()["items"]
+    assert {item["id"] for item in listing} == {original["id"], winner["id"]}
+    assert [item["id"] for item in listing if item["original_id"] == original["id"]] == [
+        winner["id"]
+    ]
+    assert (
+        client.get(f"/v1/invoices/{original['id']}", headers=auth).json()["cancellation_id"]
+        == winner["id"]
+    )
+    following = _issue(client, tokens["a"], "danach", invoice)
+    assert int(winner["number"].rsplit("-", 1)[1]) == int(original["number"].rsplit("-", 1)[1]) + 1
+    assert int(following["number"].rsplit("-", 1)[1]) == int(winner["number"].rsplit("-", 1)[1]) + 1
+
+
 def test_storno_nach_fehlgeschlagener_validierung(api, invoice, monkeypatch) -> None:
     client, tokens = api
     original = _issue(client, tokens["a"], "original", invoice)
@@ -270,12 +411,19 @@ def test_storno_nach_fehlgeschlagener_validierung(api, invoice, monkeypatch) -> 
         patch.setattr("invoices.documents.validation.check_pdfa", reject)
         response = client.post(path, headers=_headers(tokens["a"], "first"), json=data)
         _problem(response, 422)
+        assert response.json()["code"] == "issuance_failed"
         assert "Private" not in response.text
-    failed = client.get("/v1/invoices?status=failed", headers=_headers(tokens["a"])).json()["items"]
-    assert len(failed) == 1 and failed[0]["error"] == "validation_failed"
-    _problem(client.post(path, headers=_headers(tokens["a"], "first"), json=data), 422)
-    retry = client.post(path, headers=_headers(tokens["a"], "second"), json=data)
-    assert retry.status_code == 200 and retry.json()["number"] != failed[0]["number"]
+    listing = client.get("/v1/invoices", headers=_headers(tokens["a"]))
+    assert listing.status_code == 200
+    assert [item["id"] for item in listing.json()["items"]] == [original["id"]]
+    assert listing.json()["items"][0]["cancellation_id"] is None
+    retry = client.post(path, headers=_headers(tokens["a"], "first"), json=data)
+    assert retry.status_code == 200, retry.text
+    assert int(retry.json()["number"].rsplit("-", 1)[1]) == (
+        int(original["number"].rsplit("-", 1)[1]) + 1
+    )
+    repeated = client.post(path, headers=_headers(tokens["a"], "first"), json=data)
+    assert repeated.status_code == 200 and repeated.json()["id"] == retry.json()["id"]
     _problem(client.post(path, headers=_headers(tokens["a"], "third"), json=data), 409)
 
 
@@ -299,15 +447,13 @@ def test_wiederanlauf_bei_ausfall_des_pruefers(api, invoice, monkeypatch) -> Non
     with monkeypatch.context() as patch:
         patch.setattr("invoices.documents.validation.check_pdfa", offline)
         response = client.post("/v1/invoices", json=invoice, headers=headers)
-    assert response.status_code == 202
-    path = response.headers["Location"]
-    assert response.headers["Retry-After"] == "30"
-    assert client.get(path, headers=headers).json()["error"] == "validator_unavailable"
-    _problem(client.get(path + "/pdf", headers=headers), 409)
-    monkeypatch.setattr("invoices.jobs.time", lambda: 5_000_000_000)
+    _problem(response, 503)
+    assert response.json()["code"] == "validator_unavailable"
+    assert response.headers["Retry-After"] == "5"
+    assert client.get("/v1/invoices", headers=headers).json()["items"] == []
     issued = _issue(client, tokens["a"], "temporary", invoice)
-    assert issued["id"] == response.json()["id"]
     assert issued["status"] == "issued"
+    assert issued["number"].endswith("-000001")
 
 
 def test_api_begrenzt_cursor_und_schuetzt_datenbankfehler(api, invoice, monkeypatch) -> None:
@@ -319,7 +465,7 @@ def test_api_begrenzt_cursor_und_schuetzt_datenbankfehler(api, invoice, monkeypa
     headers = _headers(tokens["a"], "db")
     _problem(client.get(f"/v1/invoices?cursor={2**80}", headers=headers), 422)
     failure = OperationalError("private query", {}, Exception("private data"))
-    monkeypatch.setattr("invoices.ledger.reserve", Mock(side_effect=failure))
+    monkeypatch.setattr("invoices.ledger.issue", Mock(side_effect=failure))
     response = client.post("/v1/invoices", json=invoice, headers=headers)
     _problem(response, 503)
     assert "private" not in response.text and response.headers["Retry-After"] == "5"

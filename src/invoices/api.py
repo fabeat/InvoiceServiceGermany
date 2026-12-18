@@ -27,6 +27,7 @@ from invoices.contracts import (
 )
 from invoices.database import ApiKey, database_url, engine_for, key_digest
 from invoices.documents import DocumentRenderError, UnsupportedGlyph
+from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
 from invoices.errors import Problem
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
@@ -177,6 +178,25 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
                 "Bitte prüfen Sie den Belegstatus, den Auftrag und die Vorschau.",
             )
         )
+
+    @app.exception_handler(ValidationFailed)
+    async def validation_failed(_: Request, exc: ValidationFailed) -> JSONResponse:
+        return error_response(
+            Problem(422, "issuance_failed", "Die Prüfung des Belegs ist fehlgeschlagen.")
+        )
+
+    @app.exception_handler(ledger.IssuanceBusy)
+    @app.exception_handler(ValidatorUnavailable)
+    async def retry_issuance(_: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, ValidatorUnavailable):
+            problem = Problem(
+                503, "validator_unavailable", "Die Belegprüfung ist derzeit nicht verfügbar."
+            )
+        else:
+            problem = Problem(503, "issuance_busy", "Bitte wiederholen Sie die Ausstellung.")
+        response = error_response(problem)
+        response.headers["Retry-After"] = "5"
+        return response
 
     @app.exception_handler(OperationalError)
     async def database_error(_: Request, exc: OperationalError) -> JSONResponse:

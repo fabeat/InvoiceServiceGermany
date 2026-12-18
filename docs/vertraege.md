@@ -1,7 +1,7 @@
 # Schnittstellen der ersten Version
 
 Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten
-Stand P2/P3. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
+Stand P4.1. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
 die geltenden Verträge erst mit Umsetzung und Abnahme.
 
 ## Beispielauftrag für Vorschau und Ausstellung
@@ -83,8 +83,11 @@ genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
   Ausstellungsdatums und der berechneten Werte kann ein Client die Vorschau
   bestätigen. Dafür wird kein Entwurf gespeichert. Die Nummer ist ausgenommen.
   Die Oberfläche sendet den Fingerabdruck bei Freigabe zurück.
-  Bei Änderung vor Ausstellung HTTP 409 und erneute Vorschau. Direkte API-Aufträge
-  ohne Vorschau bleiben möglich.
+  Ändern sich fachliche Daten, Vorlagenauswahl oder Farbe, muss der Client
+  erneut eine Vorschau einholen. Ein abweichender Fingerabdruck ergibt HTTP 409.
+  Die aktuelle Fassung der gewählten Vorlagendateien gilt bei der Ausstellung.
+  Allein ein Update dieser Dateien lässt die Freigabe gültig. Direkte
+  API-Aufträge ohne Vorschau bleiben möglich.
 - Derselbe Idempotenzschlüssel beim selben Aussteller mit
   identischem Request liefert stets denselben Auftrag, auch nach Änderungen der
   Stammdaten. Vor einer erneuten Prüfung der aktuellen Konfiguration auf Wiederholung
@@ -96,10 +99,18 @@ genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
   `body.lines.1.tax_category` die Steuerkategorie der zweiten Position.
   Rundet sich diese Position auf null Cent, verweist `body.lines.1` auf
   das Zusammenspiel aus Menge und Einzelpreis.
-- Statusfolge `reserved → archive_pending → issued`. Die erfolgreiche Prüfung wird als Ereignis `validated` protokolliert.
-  Gescheiterte Schritte behalten Ursache und Wiederaufnahmepunkt. Ein Storno
+- Neue Belege folgen der Statusfolge `archive_pending → issued`. Das Ereignis
+  `validated`, der Archivauftrag, der Idempotenznachweis, die Nummer und das
+  geprüfte Original werden zusammen gespeichert. Bei ausstehender Archivierung
+  liefert der Dienst 202 mit `Location` und `Retry-After`. Der Abruf von PDF
+  und XML bleibt bis zur Archivbestätigung gesperrt. Ein Storno
   durchläuft dieselbe Folge als neuer Beleg. Die Sicht auf den Originalbeleg
   zeigt den Bezug, seine Datei bleibt identisch. Kein DELETE für ausgestellte Belege.
+- Vor dem Speichern verbraucht eine fehlgeschlagene Dokumentprüfung keine Nummer.
+  Bei HTTP 422 (`issuance_failed`) die Ursache prüfen. Bei HTTP 503
+  (`validator_unavailable` oder `issuance_busy`) nach `Retry-After` denselben
+  Auftrag erneut senden. Dafür gibt es keinen automatischen Hintergrundauftrag.
+  `reserved` und `failed` bleiben für [P3-Altbestände](entwicklung.md#umstieg-von-p3) lesbar.
 
 ## Übergaben zwischen Modulen
 
@@ -111,17 +122,7 @@ genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
 | `IssuanceSnapshot` | Anwendungsfall | Zusammengeführte Ausgabe mit Datum, Nummer, Typ, Vorlage und Referenzen |
 | `InvoiceView` | API | Bezüge, Summen, Bearbeitungsstatus und SHA-256 |
 
-## Geplante Änderungen an Vorschau und Belegabruf
+## Geplanter Belegabruf ab P4.2
 
-P4.1 verwendet bei der ersten Bestätigung die dann aktuelle Fassung der
-gewählten Vorlage. Ein reines Vorlagenupdate verlangt keine neue Freigabe.
-Änderungen an Eingabe, Stammdaten, Steuerregeln oder Ausstellungsdatum bleiben
-durch die Vorschauprüfung abgesichert. Direkte API-Aufträge ohne Vorschau
-bleiben möglich.
-
-Die atomare Ausstellung ersetzt die bisherige Vorabreservierung. Wiederholungen
-liefern das gesicherte Original ohne erneutes Rendern. Bei aktiviertem Archiv
-bleibt der Abruf bis zur Archivbestätigung gesperrt. Bei `disabled` bleiben
-Belegdaten, PDF und XML ohne Archivauftrag abrufbar. Die konkreten Verträge
-und Statuswerte werden mit der Umsetzung angepasst. Die vollständigen
-Abnahmekriterien stehen im [P4-Plan](p4.md).
+Bei `disabled` sollen Belegdaten, PDF und XML ohne Archivauftrag abrufbar
+bleiben. Die vollständigen Abnahmekriterien stehen im [P4-Plan](p4.md).

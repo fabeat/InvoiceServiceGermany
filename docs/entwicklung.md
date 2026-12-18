@@ -66,39 +66,55 @@ erwartete Ausstellerversion. Nur eine darf gewinnen.
 
 ## Archiv und Wiederanlauf
 
-- Nach der Vorprüfung reserviert eine kurze Transaktion Nummer, Idempotenz,
-  Datenstand, Logo, Vorlagen-Hash und Regelversion. Die Reihe `RE-JJJJ-NNNNNN`
-  zählt pro Aussteller und Kalenderjahr. Stornos teilen dieselbe Reihe.
-- `reserved` wartet auf Rendering und Prüfung. Die Prüfung umfasst das
-  eingebettete XML, XSD, Schematron, XMP, ausgewählte sichtbare Felder,
-  die Positionen und PDF/A-3b. veraPDF erhält die Datei in einem temporären
-  Verzeichnis. Ein privates, möglichst flüchtiges `TMPDIR` bereitstellen.
-- Die Datenbank speichert die geprüften PDF-Bytes und deren SHA-256 gemeinsam
-  mit `archive_pending`. Das Archiv legt das Original einmalig an. Ein
-  vorhandenes Original muss bytegleich sein. Erst danach folgt `issued`.
-  Der Download prüft die Datei erneut. Bei einem Konflikt Original sichern
-  und Ursache klären. Keine Datei überschreiben.
-- Bei Ausfall des Validators oder Archivs bleibt der Auftrag offen. Der
-  Dienst sucht alle 15 Sekunden nach fälligen Aufträgen. Nach einem Fehler
+- Die Reihe `RE-JJJJ-NNNNNN` zählt pro Aussteller und Kalenderjahr.
+  Stornos teilen dieselbe Reihe. Ein Lesezugriff ermittelt die mögliche Nummer.
+  Rendering und Prüfung laufen ohne Schreibsperre. Geprüft werden eingebettetes
+  XML, XSD, Schematron, XMP, ausgewählte sichtbare Felder, Positionen und PDF/A-3b.
+  veraPDF erhält die Datei in einem temporären Verzeichnis. Ein privates,
+  möglichst flüchtiges `TMPDIR` bereitstellen.
+- Vor der Speicherung prüft der Dienst die Vorlagenfassung erneut. Eine kurze
+  Transaktion sperrt den Aussteller und prüft Idempotenz, Profil, Bezüge und
+  Zähler. Bei zwischenzeitlicher Vergabe oder Vorlagenwechsel verwirft der
+  Dienst das ungesicherte Ergebnis. Nach acht erfolglosen Versuchen folgt
+  HTTP 503 mit `issuance_busy`. Ein Prüferausfall ergibt `validator_unavailable`
+  mit HTTP 503. Bei beiden Fehlern den Auftrag mit identischem Schlüssel nach
+  `Retry-After` erneut senden. SQLite wartet bis zu fünf Sekunden auf Schreibzugriff.
+- Die Datenbank speichert Nummer, unveränderlichen Datenstand, Logo, Vorlagen-
+  und Regelversion, Idempotenznachweis, geprüfte PDF-Bytes und SHA-256 zusammen
+  mit `archive_pending`. Das lokale Archiv akzeptiert ein vorhandenes Original
+  nur bei Bytegleichheit. Erst danach folgt `issued`. Der Download prüft die
+  Datei erneut. Bei einem Konflikt Original sichern und Ursache klären.
+- Nach dem Commit werden ausstehende Archivierungen automatisch fortgesetzt.
+  Der Dienst sucht alle 15 Sekunden nach fälligen Aufträgen. Nach einem Fehler
   wartet er mindestens 30 Sekunden, nach einem Absturz bis zum Ablauf der
   Übernahmefrist von 180 Sekunden. Alle Instanzen benötigen dieselbe Datenbank,
-  denselben Archivpfad und dieselben Werkzeuge. Vor Versionswechseln offene
-  Aufträge abschließen. P3 ändert durch die gemeinsam genutzte Farbpalette
-  die Hashes aller drei Vorlagen. Vor dem Update besonders `reserved` prüfen.
-  Bei abweichendem Hash vor dem Rendern scheitert ein offener Auftrag mit
-  `rule_version_changed`. Bereits archivierte Originale bleiben unverändert.
-- SQLite wartet bis zu fünf Sekunden auf Schreibzugriff. Bei HTTP 503 die
-  angegebene Wartezeit beachten und denselben Auftrag mit identischem Schlüssel
-  erneut senden.
-- Dauerhafte Prüfungsfehler erscheinen unter `GET /v1/invoices?status=failed`.
-  Die Nummer bleibt vergeben. Ursache prüfen und einen korrigierten Auftrag
-  mit neuem Schlüssel senden. Ein fehlgeschlagener Stornoversuch blockiert
-  keinen neuen Versuch.
+  denselben Archivpfad und dieselben Werkzeuge.
 - Datenbank und Archiv gemeinsam schützen, sichern und die Wiederherstellung
   testen. Die lokale Dateisperre und die verketteten Ereignisprüfsummen
   bieten keinen Schutz vor privilegierten Änderungen. Externe Verankerung,
   Aufbewahrung, Datenexport und Verfahrensdokumentation gehören zur
   ausstehenden Betriebsfreigabe.
+
+### Umstieg von P3
+
+1. Neue Aufträge anhalten. Je Unternehmenskonto per `GET /v1/invoices` mit
+   `status=reserved`, `status=archive_pending` und `status=failed` alle
+   Ergebnisse einschließlich Folgeseiten erfassen. Offene Reservierungen
+   möglichst mit der bisherigen Version abschließen. Dann alle Instanzen
+   stoppen und Datenbank sowie Archiv gemeinsam sichern.
+2. `uv run invoices migrate` ausführen. Die Tabellen und die Alembic-Revision
+   bleiben für P4.1 unverändert. Kein Zurücksetzen der Zähler. Alte und neue
+   Prozesse nicht mischen. Vor der Umstellung erstellte, noch unbestätigte
+   P3-Vorschauen wegen des neuen Fingerabdrucks erneuern. Für bereits gesendete
+   Aufträge bei Wiederholung den ursprünglichen Fingerabdruck beibehalten.
+3. Nach dem Start die erfassten Belege abgleichen. `archive_pending` verwendet
+   die gespeicherten Bytes samt Hash. Nur bei `reserved` ohne PDF setzt der
+   Worker die alte Prüfung mit dem gespeicherten Datenstand fort. Fehlt der
+   Prüfer, wiederholt er sie automatisch. Bei abweichender Vorlagen- oder
+   Regelversion folgt `failed` mit `rule_version_changed`, bei dauerhaftem
+   Prüffehler mit `validation_failed`. Nummer und Fehler bleiben dokumentiert.
+   Nach Klärung bei Bedarf einen neuen Auftrag mit neuem Schlüssel erstellen.
+   Ein fehlgeschlagenes Altstorno blockiert keinen neuen Stornoversuch.
 
 ## ZUGFeRD-Nachweis
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Luna-Umsetzung und Durchsicht"
+  short_description: "Arbeitspakete umsetzen und unabhängig prüfen"
+  default_prompt: "Nutze $luna-implement-review für das nächste abgegrenzte Arbeitspaket."

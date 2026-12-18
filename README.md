@@ -5,12 +5,12 @@ Externe Dienste und Agents nutzen die [versionierte API](docs/vertraege.md).
 Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
 eigenständige Rechnungsstellung im Alltag.
 
-**Stand P3 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P4.1 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und drei Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
-Die geplante Phase P4 umfasst unter anderem die atomare Ausstellung, wählbare
-Archivmodi und den Prüfungsexport. Eigene Vorlagen folgen erst nach P4.
+Nummer, geprüfte PDF mit XML und Archivauftrag werden gemeinsam gespeichert.
+Wählbare Archivmodi und der Prüfungsexport folgen im weiteren Verlauf von P4. Eigene Vorlagen folgen erst nach P4.
 Umfang und Abnahme beschreibt der [P4-Plan](docs/p4.md).
 Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
 
@@ -58,7 +58,9 @@ weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
 Das Feld `template.id` wählt `classic` (Standard), `modern` oder `minimal`.
 Für eine Akzentfarbe ist etwa `"template": {"id": "modern", "accent": "berry"}`
 möglich. Ohne Angabe bleibt die Standardgestaltung erhalten.
-Das Layout ist Teil der Vorschaufreigabe. Die Server-API und die Oberfläche
+Die Freigabe bindet die gewählte Vorlage und Farbe. Ein Update der Vorlagendateien
+allein erfordert keine neue Bestätigung. Bei der Ausstellung gilt die aktuelle Fassung.
+Die Server-API und die Oberfläche
 verwenden dieselben Berechnungen, Dokumentprüfungen und Archivfunktionen.
 Hochgeladener Typst-Code wird nicht ausgeführt.
 
@@ -86,7 +88,10 @@ curl -fsS -H "X-API-Key: $INVOICE_KEY" -H "Content-Type: application/json" \
 
 Die zurückgegebene `id` als `INVOICE_ID` setzen. Bei HTTP 202 dem Header
 `Location` folgen und `Retry-After` beachten. Erst im Zustand `issued`
-sind PDF und XML abrufbar. So lässt sich das Original prüfen und stornieren.
+sind PDF und XML abrufbar. Bei einem Ausfall des PDF-Prüfers liefert der Dienst
+HTTP 503. Nach der angegebenen Wartezeit denselben Auftrag mit demselben
+Schlüssel erneut senden. Fehlgeschlagene Prüfungen verbrauchen keine Nummer.
+So lässt sich das Original prüfen und stornieren.
 
 ```bash
 curl -fsS -H "X-API-Key: $INVOICE_KEY" "$url/$INVOICE_ID"
@@ -148,6 +153,7 @@ Berechtigung zur Steuerbefreiung und den Leistungszeitpunkt nicht selbst.
 - [P4-Plan mit Entscheidungen und Abnahmekriterien](docs/p4.md)
 - [Schnittstellen](docs/vertraege.md)
 - [Arbeitspakete für Codex](docs/agenten.md)
+- [Entwicklungs-Skill für Umsetzung und separate Durchsicht mit Luna](.agents/skills/luna-implement-review/SKILL.md)
 - [Konventionen für Beiträge](AGENTS.md)
 
 ## Lizenz

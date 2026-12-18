@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from hashlib import sha256
-from subprocess import TimeoutExpired
 from time import time
 from uuid import UUID, uuid4
 
@@ -8,8 +7,8 @@ from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from invoices.archive import ArchiveError, LocalArchive
-from invoices.documents import render_invoice, validation
-from invoices.documents.cii import build_xml
+from invoices.documents import UnsupportedGlyph
+from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable, validated_pdf
 from invoices.ledger import record, rule_version, snapshot
 from invoices.persistence import Invoice
 
@@ -90,20 +89,23 @@ def process(db: Engine, archive: LocalArchive, issuer_id: UUID, invoice_id: UUID
         row = session.get_one(Invoice, job.sequence)
         pdf = row.pdf
         digest = row.digest
-        data = snapshot(row)
+        legacy = row.status == "reserved"
+        data = snapshot(row) if legacy else None
         rules = row.rules
     if pdf is None:
+        # Only P3 reservations may be rendered during recovery.
+        if data is None:
+            _finish(db, job, error="archive_failed")
+            return
         try:
             if rules != rule_version(data):
                 _finish(db, job, error="rule_version_changed", permanent=True)
                 return
-            pdf = validation.assemble(render_invoice(data), build_xml(data))
-            validation.check_pdfa(pdf)
-        except OSError, TimeoutExpired:
+            pdf = validated_pdf(data)
+        except OSError, ValidatorUnavailable:
             _finish(db, job, error="validator_unavailable")
             return
-        except Exception:
-            # Parser and compiler diagnostics can contain unredacted invoice data.
+        except ValidationFailed, UnsupportedGlyph:
             _finish(db, job, error="validation_failed", permanent=True)
             return
         if not _finish(db, job, pdf=pdf):

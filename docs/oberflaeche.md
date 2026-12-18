@@ -107,8 +107,9 @@ prüfen.
 - `editor` kann zusätzlich eine Rechnung eingeben, die Vorlage wählen,
   die Vorschau prüfen und die Ausstellung bestätigen. Im Nummernfeld steht
   „Rechnungsnummer · VORSCHAU“. Die Vorschau reserviert keine Nummer. Bei
-  geänderten Stammdaten, Vorlage oder anderem Ausstellungsdatum eine neue
-  Vorschau erstellen.
+  geänderten Stammdaten, geänderter Vorlagenwahl oder anderem Ausstellungsdatum
+  eine neue Vorschau erstellen. Ein Update der gewählten Vorlagendateien allein
+  lässt die Freigabe gültig. Bei der Ausstellung gilt die aktuelle Fassung.
 - Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
   Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
   oder Archivierung ist, führt ein Link zum laufenden Vorgang.
