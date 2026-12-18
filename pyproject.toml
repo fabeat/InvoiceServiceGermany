@@ -17,6 +17,8 @@ dependencies = [
   "saxonche>=12.9",
   "botocore>=1.40,<2",
   "cryptography>=46,<52",
+  "pypdfium2>=5,<6",
+  "python-multipart>=0.0.22,<1",
 ]
 
 [project.scripts]

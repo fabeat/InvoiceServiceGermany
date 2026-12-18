@@ -11,6 +11,8 @@ eigenständige Rechnungsstellung im Alltag.
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale wahlweise lokal oder in S3. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und vier Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
+[PDF-Anlagen](docs/anlagen.md) sind in Vorschau und Rechnung als zusätzliche
+Seiten sichtbar. Die Originaldateien stecken einmal im ZUGFeRD-XML.
 Nummer, geprüfte PDF mit XML und gegebenenfalls Archivauftrag werden gemeinsam gespeichert.
 Den [E-Mail-Versand](docs/versand.md) schaltet jedes Unternehmen mit eigenem
 SMTP-Zugang oder einer optionalen globalen Verbindung frei.

@@ -8,12 +8,16 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     StringConstraints,
     field_validator,
     model_validator,
 )
 
 MAX_BODY_BYTES = 262144
+MAX_ATTACHMENTS = 5
+MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_ATTACHMENT_PAGES = 20
 
 type Label = Annotated[
     str,
@@ -142,6 +146,30 @@ class Template(Record):
     )
 
 
+class AttachmentError(ValueError):
+    """The supplied PDF cannot be used as an invoice attachment."""
+
+
+class Attachment(Record):
+    model_config = ConfigDict(str_strip_whitespace=False)
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
+    filename: str = Field(
+        max_length=120,
+        pattern=r'^[^./\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069][^/\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]*\.[pP][dD][fF]$',
+    )
+    description: Label | None = None
+    _content: bytes = PrivateAttr(default=b"")
+
+    @property
+    def content(self) -> bytes:
+        return self._content
+
+    def with_content(self, data: bytes) -> Self:
+        bound = self.model_copy()
+        bound._content = data
+        return bound
+
+
 class InvoiceRequest(Record):
     schema_version: Literal["1"]
     external_reference: Label | None = None
@@ -151,6 +179,18 @@ class InvoiceRequest(Record):
     lines: list[InvoiceLine] = Field(min_length=1, max_length=100)
     payment_terms_days: int | None = Field(default=None, ge=0, le=365)
     template: Template = Template()
+    attachments: list[Attachment] = Field(
+        default_factory=list, max_length=MAX_ATTACHMENTS, exclude_if=lambda value: not value
+    )
+
+    @field_validator("attachments")
+    @classmethod
+    def distinct_attachments(cls, files: list[Attachment]) -> list[Attachment]:
+        ids = {file.id for file in files}
+        names = {file.filename.casefold() for file in files}
+        if "invoice" in ids or len(ids) != len(files) or len(names) != len(files):
+            raise ValueError("Duplicate or reserved attachment identifier or filename")
+        return files
 
 
 class CalculatedInvoice(Record):
@@ -205,6 +245,7 @@ class InvoiceView(Record):
     sha256: str | None
     error: str | None
     rules: str
+    attachments: list[Attachment] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 class InvoicePage(Record):

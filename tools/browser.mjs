@@ -65,6 +65,134 @@ async function preview(page) {
   return result.request().postDataJSON();
 }
 
+function syntheticPdf(text) {
+  const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET\n`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf);
+}
+
+function checkMultipart(request, upload, original, description) {
+  const contentType = request.headers()["content-type"];
+  assert.match(contentType, /^multipart\/form-data; boundary=/);
+  assert.ok(request.headers()["x-csrf-token"]);
+  const payload = JSON.parse(upload.invoice);
+  assert.equal(payload.attachments.length, 1);
+  const [attachment] = payload.attachments;
+  assert.match(attachment.id, /^[A-Za-z0-9_-]{1,40}$/);
+  assert.equal(attachment.filename, "Reisekosten.pdf");
+  assert.equal(attachment.description, description);
+  assert.deepEqual(upload.files.map(file => file.id), [attachment.id]);
+  const [file] = upload.files;
+  assert.equal(file.name, attachment.filename);
+  assert.deepEqual(Buffer.from(file.bytes), original);
+  return payload;
+}
+
+async function checkAttachments(page, origin) {
+  const uploads = [];
+  await page.exposeFunction("captureInvoiceUpload", upload => uploads.push(upload));
+  await checkWidth(page, 1366, 900);
+  await page.goto(`${origin}/ui/new`);
+  await page.evaluate(() => {
+    const fetchOriginal = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+      if (options?.body instanceof FormData) {
+        const form = options.body;
+        const files = [];
+        for (const [id, file] of form.entries()) {
+          if (id !== "invoice") files.push({ id, name: file.name, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) });
+        }
+        await window.captureInvoiceUpload({ invoice: form.get("invoice"), files });
+      }
+      return fetchOriginal(url, options);
+    };
+  });
+  await page.locator('[data-mode="json"]').click();
+  const invoice = JSON.parse(await readFile(new URL("../examples/invoice.json", import.meta.url), "utf8"));
+  await page.locator("#json-input").fill(JSON.stringify(invoice, null, 2));
+  const original = syntheticPdf("Reisekosten Beispiel");
+  const file = (name, buffer) => ({ name, mimeType: "application/pdf", buffer });
+  await page.locator("#attachment-input").setInputFiles([
+    file("Reisekosten.pdf", original), file("Zweiter-Beleg.pdf", syntheticPdf("Zweiter Beleg"))
+  ]);
+  assert.equal(await page.locator(".attachment-item").count(), 2);
+  await page.getByRole("button", { name: "Zweiter-Beleg.pdf entfernen" }).click();
+  assert.equal(await page.locator(".attachment-item").count(), 1);
+  await page.locator("#attachment-input").setInputFiles(file("Reisekosten.pdf", original));
+  await page.getByText(/Jeder Dateiname darf nur einmal ausgewählt werden/).waitFor();
+  assert.equal(await page.locator(".attachment-item").count(), 1);
+  await page.locator(".attachment-description").fill("x".repeat(161));
+  await page.locator("#preview-button").click();
+  await page.locator("#editor-error").waitFor();
+  assert.match(await page.locator(".attachment-description").evaluate(input => input.validationMessage), /160 Zeichen/);
+  await page.locator(".attachment-description").fill("Bahnfahrt nach Berlin");
+  await page.locator('[data-mode="form"]').click();
+  assert.equal(await page.locator(".attachment-description").inputValue(), "Bahnfahrt nach Berlin");
+  await page.locator('[data-mode="json"]').click();
+  const json = JSON.parse(await page.locator("#json-input").inputValue());
+  assert.ok(!Object.hasOwn(json, "attachments"));
+  await page.locator("#json-input").fill(JSON.stringify({ ...json, attachments: [] }));
+  await page.locator("#preview-button").click();
+  await page.getByText(/Bitte verwalten Sie Anlagen über die PDF-Auswahl/).waitFor();
+  await page.locator("#json-input").fill(JSON.stringify(json, null, 2));
+  async function attachmentPreview(description) {
+    const response = page.waitForResponse(r => r.url().endsWith("/ui/preview"));
+    await page.locator("#preview-button").click();
+    const result = await response;
+    assert.equal(result.status(), 200);
+    const payload = checkMultipart(result.request(), uploads.at(-1), original, description);
+    await page.locator("#preview-attachments").waitFor();
+    assert.match(await page.locator("#preview-attachments").innerText(), /Reisekosten.pdf/);
+    return payload;
+  }
+  await attachmentPreview("Bahnfahrt nach Berlin");
+  await page.locator(".attachment-description").fill("Bahnfahrt und Übernachtung");
+  assert.ok(await page.locator("#preview-panel").isHidden());
+  const previewPayload = await attachmentPreview("Bahnfahrt und Übernachtung");
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+  await page.locator("#issue-button").click();
+  const issuing = page.waitForResponse(r => r.url().endsWith("/ui/issue"));
+  await page.locator('#issue-form button[type="submit"]').click();
+  const issued = await issuing;
+  assert.equal(issued.status(), 200);
+  assert.deepEqual(checkMultipart(issued.request(), uploads.at(-1), original, "Bahnfahrt und Übernachtung"), previewPayload);
+  assert.equal(uploads.length, 3);
+  const invoiceId = (await issued.json()).id;
+  await page.waitForURL(`${origin}/ui/invoices/${invoiceId}`);
+  const link = page.locator(`a[href^="/ui/invoices/${invoiceId}/attachments/"]`);
+  await link.waitFor();
+  const download = await link.evaluate(async anchor => {
+    const response = await fetch(anchor.href, { cache: "no-store", redirect: "error" });
+    return {
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      disposition: response.headers.get("content-disposition"),
+      bytes: Array.from(new Uint8Array(await response.arrayBuffer()))
+    };
+  });
+  assert.equal(download.status, 200);
+  assert.match(download.contentType, /^application\/pdf/);
+  assert.match(download.disposition, /^attachment;/i);
+  assert.deepEqual(Buffer.from(download.bytes), original);
+  assert.match(await page.locator("#stored-attachments-title").textContent(), /PDF-Anlagen/);
+}
+
 async function setTaxCategory(page, origin, category) {
   const settings = await page.context().newPage();
   try {
@@ -517,6 +645,11 @@ async function main() {
         "X-UI-Proxy-Secret": server.secret
       };
       try {
+        if (observations.attachmentFlow && ["/ui/preview", "/ui/issue"].includes(url.pathname) &&
+            request.method() === "POST") {
+          await route.continue({ headers });
+          return;
+        }
         const response = await route.fetch({ headers, maxRedirects: 0, timeout: 120000 });
         if (response.status() >= 300 && response.status() < 400) {
           observations.redirects.push(url.pathname);
@@ -529,7 +662,7 @@ async function main() {
           await route.fulfill({ response, body });
           return;
         }
-        if (url.pathname === "/ui/issue") {
+        if (url.pathname === "/ui/issue" && !observations.attachmentFlow) {
           if (response.status() === 422) {
             observations.validationIssueKeys.push(headers["idempotency-key"]);
             await route.fulfill({ response });
@@ -572,6 +705,8 @@ async function main() {
     await checkSmtp(page);
     await checkIssuer(page, server.origin);
     await checkFlow(page, server.origin, observations);
+    observations.attachmentFlow = true;
+    await checkAttachments(page, server.origin);
     await page.goto(`${server.origin}/ui/smtp`);
     await page.locator("#smtp-mode").selectOption("disabled");
     const removal = page.locator("#smtp-confirm-removal");

@@ -16,6 +16,8 @@ from zipfile import ZipFile
 
 required = {
     "invoices/client.py",
+    "invoices/uploads.py",
+    "invoices/documents/annex.py",
     "invoices/checksum.py",
     "invoices/document_check.py",
     "invoices/ui/app.js",
@@ -39,6 +41,7 @@ required = {
     "invoices/ui/templates/icons.html",
     "invoices/documents/classic.typ",
     "invoices/documents/modern.typ",
+    "invoices/documents/annex.typ",
     "invoices/documents/minimal.typ",
     "invoices/documents/plain.typ",
     "invoices/documents/fonts/LiberationSans-Regular.ttf",

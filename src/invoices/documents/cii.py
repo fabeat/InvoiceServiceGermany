@@ -1,7 +1,8 @@
+import base64
 from datetime import date
 from xml.etree import ElementTree as ET
 
-from invoices.contracts import Address, IssuanceSnapshot
+from invoices.contracts import Address, Attachment, IssuanceSnapshot
 
 _RSM = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
 _RAM = "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"
@@ -38,6 +39,26 @@ def _party(parent: ET.Element, address: Address, *, identifier: str | None = Non
     _ram(postal, "CityName", address.city)
     _ram(postal, "CountryID", address.country)
     return parent
+
+
+def attachment_bytes(xml: bytes, item: Attachment) -> bytes:
+    root = ET.fromstring(xml)
+    path = (
+        f"{{{_RSM}}}SupplyChainTradeTransaction/{{{_RAM}}}ApplicableHeaderTradeAgreement/"
+        f"{{{_RAM}}}AdditionalReferencedDocument"
+    )
+    for node in root.findall(path):
+        if node.findtext(f"{{{_RAM}}}IssuerAssignedID") != item.id:
+            continue
+        binary = node.find(f"{{{_RAM}}}AttachmentBinaryObject")
+        if (
+            binary is not None
+            and binary.text
+            and binary.get("mimeCode") == "application/pdf"
+            and binary.get("filename") == item.filename
+        ):
+            return base64.b64decode(binary.text, validate=True)
+    raise ValueError("Attachment missing from verified invoice")
 
 
 def build_xml(snapshot: IssuanceSnapshot) -> bytes:
@@ -98,6 +119,19 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
     )
     _ram(_ram(seller, "SpecifiedTaxRegistration"), "ID", issuer.tax_number, schemeID="FC")
     _party(_ram(agreement, "BuyerTradeParty"), request.customer)
+    for item in request.attachments:
+        document = _ram(agreement, "AdditionalReferencedDocument")
+        _ram(document, "IssuerAssignedID", item.id)
+        _ram(document, "TypeCode", "916")
+        if item.description:
+            _ram(document, "Name", item.description)
+        _ram(
+            document,
+            "AttachmentBinaryObject",
+            base64.b64encode(item.content).decode("ascii"),
+            mimeCode="application/pdf",
+            filename=item.filename,
+        )
     delivery = _ram(transaction, "ApplicableHeaderTradeDelivery")
     event = _ram(delivery, "ActualDeliverySupplyChainEvent")
     _date(_ram(event, "OccurrenceDateTime"), request.service_period.end)

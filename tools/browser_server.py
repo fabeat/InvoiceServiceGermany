@@ -1,5 +1,6 @@
 """Run an isolated HTTPS invoice service for the browser checks."""
 
+import base64
 import http.client
 import json
 import os
@@ -15,9 +16,10 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree as ET
 
 from cryptography.fernet import Fernet
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from sqlalchemy.orm import Session
 
 from invoices import smtp
@@ -68,12 +70,28 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
         run("issuer")["profile"]["name"]
         == json.loads(Path("examples/issuer.json").read_text())["name"]
     )
-    data = assets / "invoice.json"
-    preview = run("preview", data, "--output", "preview.pdf")
+    data = folder / "invoice.json"
+    payload = json.loads((assets / "invoice.json").read_bytes())
+    payload["attachments"] = []
+    options = []
+    originals = []
+    for identifier, name in (("trip", "Zug.pdf"), ("stay", "Übernachtung.pdf")):
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=300 + len(options))
+        target = folder / name
+        writer.write(target)
+        originals.append(target.read_bytes())
+        payload["attachments"].append(
+            {"id": identifier, "filename": name, "description": target.stem}
+        )
+        options.extend(["--attachment", f"{identifier}={target}"])
+    data.write_text(json.dumps(payload))
+    preview = run("preview", data, *options, "--output", "preview.pdf")
     assert not run("list-invoices")["items"]
     issue = (
         "issue",
         data,
+        *options,
         "--fingerprint",
         preview["fingerprint"],
         "--idempotency-key",
@@ -91,7 +109,14 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
         assert result["sha256"] == sha256(target.read_bytes()).hexdigest()
     pdf = folder / "invoice.pdf"
     assert sha256(pdf.read_bytes()).hexdigest() == invoice["sha256"]
-    assert PdfReader(pdf).attachments["factur-x.xml"] == [(folder / "invoice.xml").read_bytes()]
+    xml = (folder / "invoice.xml").read_bytes()
+    reader = PdfReader(pdf)
+    assert dict(reader.attachments) == {"factur-x.xml": [xml]}
+    assert len(reader.pages) == 3
+    assert [
+        base64.b64decode(node.text or "", validate=True)
+        for node in ET.fromstring(xml).findall(".//{*}AttachmentBinaryObject")
+    ] == originals
     send = ("send", identifier, assets / "send.json", "--idempotency-key", "send-1", "--confirm")
     job = run(*send)
     assert run(*send)["id"] == job["id"]

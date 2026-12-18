@@ -16,7 +16,7 @@ from invoices.contracts import (
     OriginalReference,
     Preview,
 )
-from invoices.service import fingerprint, prepare_preview
+from invoices.service import attachment_hashes, fingerprint, prepare_preview
 
 
 def _credit(
@@ -32,7 +32,7 @@ def _credit(
     )
     prepared = Preview(
         issuer=original.issuer,
-        request=original.request,
+        request=original.request.model_copy(update={"attachments": []}),
         totals=original.totals,
         issue_date=today,
         due_date=today,
@@ -53,16 +53,17 @@ def submit(
 ) -> InvoiceView:
     issuer_id = issuer.issuer_id
     operation_key = ledger.operation_digest(key)
+    files = attachment_hashes(payload) if isinstance(payload, IssueRequest) else b""
     request_hash = sha256(
-        f"{original_id}|{expected}|{payload.model_dump_json()}".encode()
+        f"{original_id}|{expected}|{payload.model_dump_json()}".encode() + files
     ).hexdigest()
     invoice_id = ledger.existing_id(db, issuer_id, operation_key, request_hash)
     if invoice_id is None:
         original = None
         replaces_id = None
         if isinstance(payload, IssueRequest):
-            request = InvoiceRequest.model_validate(
-                payload.model_dump(exclude={"replaces_invoice_id", "email_to"})
+            request = InvoiceRequest(
+                **{name: getattr(payload, name) for name in InvoiceRequest.model_fields}
             )
             prepared = prepare_preview(request, issuer, today)
             if expected and expected != fingerprint(prepared):

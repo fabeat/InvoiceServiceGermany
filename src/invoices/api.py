@@ -13,6 +13,7 @@ from fastapi.security import APIKeyHeader
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Send
 from starlette.types import Scope as ASGIScope
 
@@ -27,6 +28,7 @@ from invoices.archive_settings import (
 )
 from invoices.contracts import (
     MAX_BODY_BYTES,
+    AttachmentError,
     InvoiceRequest,
     IssuerSnapshot,
     Scope,
@@ -42,6 +44,7 @@ from invoices.persistence import Conflict, get_issuer
 from invoices.routes import DIGEST_HEADER, Digest, billing_routes, preview_response
 from invoices.ui import ui_routes
 from invoices.ui.access import ui_access
+from invoices.uploads import MAX_UPLOAD_BYTES, MULTIPART, UPLOAD_PATHS, bind, invalid_upload, unpack
 
 
 def error_response(problem: Problem) -> JSONResponse:
@@ -56,26 +59,40 @@ def error_response(problem: Problem) -> JSONResponse:
 class BodyLimit:
     """Bound even chunked requests before parsing JSON or loading images."""
 
-    def __init__(self, app: ASGIApp):
+    def __init__(self, app: ASGIApp, ui_enabled: bool = False):
+        self.ui_enabled = ui_enabled
         self.app = app
 
     async def __call__(self, scope: ASGIScope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
             await self.app(scope, receive, send)
             return
+        multipart = (
+            scope["method"] == "POST"
+            and scope["path"] in UPLOAD_PATHS
+            and (self.ui_enabled or not scope["path"].startswith("/ui/"))
+            and Headers(scope=scope).get("content-type", "").split(";", 1)[0].strip().lower()
+            == "multipart/form-data"
+        )
+        limit = MAX_UPLOAD_BYTES if multipart else MAX_BODY_BYTES
         data = bytearray()
         while True:
             event = await receive()
             if event["type"] == "http.disconnect":
                 return
             data.extend(event.get("body", b""))
-            if len(data) > MAX_BODY_BYTES:
+            if len(data) > limit:
                 response = error_response(Problem(413, "too_large", "Die Anfrage ist zu groß."))
                 await response(scope, receive, send)
                 return
             if not event.get("more_body"):
                 break
 
+        try:
+            body = await unpack(scope, data) if multipart else bytes(data)
+        except Problem as exc:
+            await error_response(exc)(scope, receive, send)
+            return
         consumed = False
 
         async def replay() -> Message:
@@ -83,7 +100,7 @@ class BodyLimit:
             if consumed:
                 return await receive()
             consumed = True
-            return {"type": "http.request", "body": bytes(data), "more_body": False}
+            return {"type": "http.request", "body": body, "more_body": False}
 
         await self.app(scope, replay, send)
 
@@ -132,7 +149,11 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         lifespan=lifespan,
         responses={status: {"model": Error} for status in (401, 403, 404, 409, 413, 422, 500, 503)},
     )
-    app.add_middleware(BodyLimit)
+    app.add_middleware(BodyLimit, ui_enabled=access is not None)
+
+    @app.exception_handler(AttachmentError)
+    async def invalid_attachment(_: Request, exc: AttachmentError) -> JSONResponse:
+        return error_response(invalid_upload())
 
     @app.exception_handler(InvalidLines)
     async def invalid_lines(_: Request, exc: InvalidLines) -> JSONResponse:
@@ -319,6 +340,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     @app.post(
         "/v1/invoices/preview",
+        openapi_extra=MULTIPART,
         response_class=Response,
         responses={
             200: {
@@ -331,11 +353,12 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         },
     )
     def preview(
+        request: Request,
         payload: InvoiceRequest,
         current: Annotated[IssuerSnapshot, Depends(authorize("invoice:preview"))],
         expected: Digest = None,
     ) -> Response:
-        return preview_response(payload, current, expected)
+        return preview_response(bind(request, payload), current, expected)
 
     app.include_router(billing_routes(db, archive, authorize))
     if access:

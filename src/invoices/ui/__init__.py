@@ -36,6 +36,7 @@ from invoices.mailing import update_settings as update_mail_settings
 from invoices.persistence import get_issuer
 from invoices.routes import berlin_today, dispatch, download, preview_response
 from invoices.ui.access import Access, Grant, denied, single
+from invoices.uploads import bind
 
 DIRECTORY = Path(__file__).parent
 STATES = {
@@ -351,6 +352,10 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         response.headers["Cache-Control"] = "no-store"
         return enqueue(db, user.grant.issuer_id, invoice_id, user.grant.actor, key, payload)
 
+    @router.get("/invoices/{invoice_id}/attachments/{attachment_id}")
+    def attachment(invoice_id: UUID, attachment_id: str, user: Annotated[User, auth]) -> Response:
+        return download(db, archive, invoice_id, user.issuer, "pdf", attachment_id)
+
     @router.get("/invoices/{invoice_id}/{extension}")
     def original(
         invoice_id: UUID, extension: Literal["pdf", "xml"], user: Annotated[User, auth]
@@ -358,8 +363,8 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         return download(db, archive, invoice_id, user.issuer, extension)
 
     @router.post("/preview")
-    def preview(payload: InvoiceRequest, user: Annotated[User, auth]) -> Response:
-        return preview_response(payload, user.issuer)
+    def preview(request: Request, payload: InvoiceRequest, user: Annotated[User, auth]) -> Response:
+        return preview_response(bind(request, payload), user.issuer)
 
     def operation_key(request: Request) -> str:
         try:
@@ -399,7 +404,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             response,
             user.issuer,
             key,
-            IssueRequest(**dict(payload)),
+            IssueRequest(**dict(bind(request, payload))),
             expected=fingerprint,
             prefix="/ui/invoices",
         )

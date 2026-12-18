@@ -33,7 +33,32 @@ def _validate(xml: bytes) -> list[str]:
     report = ET.fromstring(result)
     if not report.findall(".//{*}fired-rule"):
         raise ValueError("Schematron did not run")
-    return [" ".join(n.itertext()).strip() for n in report.findall(".//{*}failed-assert")]
+    return [
+        " ".join(node.itertext()).strip()
+        for node in report.findall(".//{*}failed-assert")
+        if not _valid_document_multiplicity(node, xml)
+    ]
+
+
+def _valid_document_multiplicity(assertion: ET.Element, xml: bytes) -> bool:
+    # factur-x 7.10 counts these fields across all BG-24s. EN 16931 v1.3.17
+    # (ConnectingEurope #508) applies the cardinality to each document.
+    field = {"CII-SR-475": "Name", "CII-SR-476": "AttachmentBinaryObject"}.get(
+        assertion.get("id", "")
+    )
+    if not field or assertion.get("flag") != "warning":
+        return False
+    legacy = f"count(ram:AdditionalReferencedDocument[normalize-space(ram:TypeCode) = '916']/ram:{field}) <= 1"
+    if assertion.get("test") != legacy:
+        return False
+    documents = [
+        document
+        for document in ET.fromstring(xml).findall(
+            "./{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeAgreement/{*}AdditionalReferencedDocument"
+        )
+        if (document.findtext("{*}TypeCode") or "").strip() == "916"
+    ]
+    return len(documents) > 1 and all(len(node.findall("{*}" + field)) <= 1 for node in documents)
 
 
 def compact(value: str) -> str:

@@ -21,11 +21,16 @@ def prepare_preview(request: InvoiceRequest, issuer: IssuerSnapshot, today: date
     )
 
 
+def attachment_hashes(request: InvoiceRequest) -> bytes:
+    return b"".join(hashlib.sha256(item.content).digest() for item in request.attachments)
+
+
 def fingerprint(preview: Preview) -> str:
     # The PDF may include volatile creation metadata. Bind approval to the data instead.
     digest = hashlib.sha256(preview.model_dump_json().encode())
     digest.update(hashlib.sha256(preview.issuer.logo or b"").digest())
     digest.update(calculation.TAX_RULE_REVISION.encode())
+    digest.update(attachment_hashes(preview.request))
     return digest.hexdigest()
 
 

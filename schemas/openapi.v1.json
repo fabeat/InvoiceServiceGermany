@@ -57,6 +57,38 @@
         "title": "ArchiveView",
         "type": "object"
       },
+      "Attachment": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Label"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filename": {
+            "maxLength": 120,
+            "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.[pP][dD][fF]$",
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-zA-Z0-9_-]{1,40}$",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "filename"
+        ],
+        "title": "Attachment",
+        "type": "object"
+      },
       "AttemptView": {
         "additionalProperties": false,
         "properties": {
@@ -346,6 +378,14 @@
       "InvoiceRequest": {
         "additionalProperties": false,
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            },
+            "maxItems": 5,
+            "title": "Attachments",
+            "type": "array"
+          },
           "currency": {
             "const": "EUR",
             "title": "Currency",
@@ -414,6 +454,13 @@
       "InvoiceView": {
         "additionalProperties": false,
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
           "cancellation_id": {
             "anyOf": [
               {
@@ -540,6 +587,14 @@
       "IssueRequest": {
         "additionalProperties": false,
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            },
+            "maxItems": 5,
+            "title": "Attachments",
+            "type": "array"
+          },
           "currency": {
             "const": "EUR",
             "title": "Currency",
@@ -1314,6 +1369,24 @@
               "schema": {
                 "$ref": "#/components/schemas/IssueRequest"
               }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": {
+                  "format": "binary",
+                  "type": "string"
+                },
+                "properties": {
+                  "invoice": {
+                    "description": "Rechnungs-JSON mit attachments. Pro ID ein PDF-Feld mit demselben Namen.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "invoice"
+                ],
+                "type": "object"
+              }
             }
           },
           "required": true
@@ -1483,6 +1556,24 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/InvoiceRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": {
+                  "format": "binary",
+                  "type": "string"
+                },
+                "properties": {
+                  "invoice": {
+                    "description": "Rechnungs-JSON mit attachments. Pro ID ein PDF-Feld mit demselben Namen.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "invoice"
+                ],
+                "type": "object"
               }
             }
           },
@@ -1709,6 +1800,133 @@
           }
         ],
         "summary": "Detail"
+      }
+    },
+    "/v1/invoices/{invoice_id}/attachments/{attachment_id}": {
+      "get": {
+        "operationId": "attachment_v1_invoices__invoice_id__attachments__attachment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "Successful Response",
+            "headers": {
+              "Content-Digest": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Attachment"
       }
     },
     "/v1/invoices/{invoice_id}/cancellations": {

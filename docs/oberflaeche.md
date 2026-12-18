@@ -6,6 +6,12 @@ Schreibwege unregistriert. Die REST-API unter `/v1` verlangt weiterhin
 API-Schlüssel. Ein Benutzer kann je Installation genau einem Aussteller
 zugeordnet werden.
 
+## PDF-Anlagen
+
+In beiden Eingabemodi lassen sich [PDF-Anlagen](anlagen.md) auswählen, beschreiben
+und entfernen. Die Vorschau zeigt alle Seiten. Der Originaldownload steht nach
+Freigabe der Rechnung in der Belegansicht bereit.
+
 ## Voraussetzungen
 
 1. Datenbank migrieren, Aussteller anlegen und veraPDF einrichten. Die Befehle

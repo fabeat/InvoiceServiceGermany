@@ -3,12 +3,15 @@ import re
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 from typing import Any
 from unicodedata import bidirectional, category, normalize
 
 import typst
 
 from invoices.contracts import IssuanceSnapshot, Preview
+from invoices.documents.annex import render_pages
 from invoices.documents.fonts import plain_fonts
 
 __all__ = [
@@ -26,24 +29,28 @@ _TEMPLATES = {
         _DIRECTORY / "classic.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "annex.typ",
     ),
     "modern": (
         _DIRECTORY / "modern.typ",
         _DIRECTORY / "standard.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "annex.typ",
     ),
     "plain": (
         _DIRECTORY / "plain.typ",
         _DIRECTORY / "standard.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "annex.typ",
     ),
     "minimal": (
         _DIRECTORY / "minimal.typ",
         _DIRECTORY / "standard.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "annex.typ",
     ),
 }
 _BIDI_CONTROLS = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f]")
@@ -170,20 +177,45 @@ def _contains_bidi(value: object) -> bool:
 
 def _render(preview: Preview) -> bytes:
     data = _payload(preview)
+    attachments = preview.request.attachments
+    # Validate and rasterize outside the rendering error handler so attachment
+    # errors retain their identity for the caller.
+    pages = render_pages(attachments) if attachments else []
+    data["attachments"] = [
+        {
+            "filename": _position_text(attachment.filename),
+            "description": _position_text(attachment.description)
+            if attachment.description is not None
+            else None,
+            "pages": [
+                f"annex-{index}-{page_index}.png" for page_index in range(1, len(images) + 1)
+            ],
+        }
+        for index, (attachment, images) in enumerate(zip(attachments, pages, strict=True), start=1)
+    ]
     # PDF text extraction may reorder bidirectional text, breaking the hybrid check.
     if any(_contains_bidi(value) for key, value in data.items() if key != "logo"):
         raise UnsupportedGlyph("The document contains unsupported characters")
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     try:
         template = _TEMPLATES[preview.request.template.id][0]
-        return typst.compile(
-            template,
-            root=_DIRECTORY,
-            sys_inputs={"payload": payload},
-            font_paths=plain_fonts()[0] if preview.request.template.id == "plain" else [],
-            ignore_system_fonts=True,
-            pdf_standards=["a-3b"],
-        )
+        options = {
+            "sys_inputs": {"payload": payload},
+            "font_paths": plain_fonts()[0] if preview.request.template.id == "plain" else [],
+            "ignore_system_fonts": True,
+            "pdf_standards": ["a-3b"],
+        }
+        if not attachments:
+            return typst.compile(template, root=_DIRECTORY, **options)
+        # Typst can only read trusted templates and generated image names in this root.
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for path in _TEMPLATES[preview.request.template.id]:
+                copyfile(path, root / path.name)
+            for attachment, images in zip(data["attachments"], pages, strict=True):
+                for name, image in zip(attachment["pages"], images, strict=True):
+                    (root / name).write_bytes(image)
+            return typst.compile(root / template.name, root=root, **options)
     except typst.TypstError as error:
         # PDF/A compilation rejects text that cannot be represented by the fonts.
         if "could not be displayed with font" in str(error):

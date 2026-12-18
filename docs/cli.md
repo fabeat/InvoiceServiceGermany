@@ -34,6 +34,11 @@ virtueller Umgebung ist das Programm direkt als `invoices` verfügbar.
 | `send ID INPUT --idempotency-key KEY --confirm` | `invoice:send` | Versandauftrag für ein ausgestelltes Original |
 | `deliveries ID` | `invoice:send` | Versandhistorie des Belegs |
 
+Für [PDF-Anlagen](anlagen.md#cli) bei `preview` und `issue` dieselben
+`--attachment ID=PFAD` angeben. Dateiinhalte und Reihenfolge sind an die
+Freigabe gebunden. Die 256-KiB-Grenze bezieht sich auf das JSON einschließlich
+der Metadaten. Für die Dateien gelten gesonderte Grenzen.
+
 `INPUT` ist der Pfad zur JSON-Datei oder `-` für die Standardeingabe.
 Die maximale Größe beträgt 256 KiB. `ID` ist die UUID des Belegs. Zielpfade
 für Dokumente müssen neu sein, ihr Verzeichnis muss existieren. Der Client

@@ -2,6 +2,7 @@
 // Values arrive as JSON and are always passed to text(), never evaluated.
 #import "palette.typ": accent-colors
 #import "position.typ": position-columns, position-text, position-width
+#import "annex.typ": annexes
 #let ink = rgb("#172c40")
 #let blue = rgb("#156b83")
 #let light = rgb("#eaf3f6")
@@ -216,4 +217,5 @@
   positions(data, modern)
   v(4mm)
   totals(data, modern)
+  annexes(data.attachments, color: if modern { colors(data).strong } else { black })
 }

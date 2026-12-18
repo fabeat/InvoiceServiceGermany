@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "Attachment": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "filename": {
+          "maxLength": 120,
+          "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.[pP][dD][fF]$",
+          "title": "Filename",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-zA-Z0-9_-]{1,40}$",
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "filename"
+      ],
+      "title": "Attachment",
+      "type": "object"
+    },
     "Customer": {
       "additionalProperties": false,
       "properties": {
@@ -171,6 +204,14 @@
   },
   "additionalProperties": false,
   "properties": {
+    "attachments": {
+      "items": {
+        "$ref": "#/$defs/Attachment"
+      },
+      "maxItems": 5,
+      "title": "Attachments",
+      "type": "array"
+    },
     "currency": {
       "const": "EUR",
       "title": "Currency",

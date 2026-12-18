@@ -68,7 +68,7 @@ export function fieldLabel(path) {
     "service_period.start": "Leistungsbeginn", "service_period.end": "Leistungsende",
     lines: "Positionen", payment_terms_days: "Zahlungsziel", external_reference: "Referenz",
     template: "Vorlage", "template.id": "Vorlage", "template.accent": "Akzentfarbe",
-    schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund",
+    schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund", attachments: "Anlagen",
     name: "Name", street: "Straße", postal_code: "Postleitzahl", city: "Ort",
     tax_number: "Steuernummer", tax_category: "Steuerkategorie", iban: "IBAN",
     logo: "Logo", recipient: "E-Mail-Adresse des Empfängers", mode: "Versandart",
@@ -87,7 +87,7 @@ async function send(url, body, contentType, headers) {
       credentials: "same-origin",
       redirect: "error",
       cache: "no-store",
-      headers: { "Content-Type": contentType, "X-CSRF-Token": csrf, ...headers },
+      headers: { ...(contentType ? { "Content-Type": contentType } : {}), "X-CSRF-Token": csrf, ...headers },
       body
     });
   } catch {
@@ -115,6 +115,15 @@ async function send(url, body, contentType, headers) {
 
 export function postJson(url, payload, headers = {}) {
   return send(url, JSON.stringify(payload), "application/json", headers);
+}
+
+export function postInvoice(url, payload, attachments, headers = {}) {
+  if (!attachments.length) return postJson(url, payload, headers);
+  const form = new FormData();
+  const metadata = attachments.map(({ id, file, description }) => ({ id, filename: file.name, description: description.trim() || null }));
+  form.append("invoice", JSON.stringify({ ...payload, attachments: metadata }));
+  for (const { id, file } of attachments) form.append(id, new Blob([file], { type: "application/pdf" }), file.name);
+  return send(url, form, null, headers);
 }
 
 export function postPng(url, file, headers = {}) {

@@ -65,6 +65,14 @@ def main() -> None:
         command.set_defaults(workflow=True)
         if action in {"status", "download", "cancel", "send", "deliveries"}:
             command.add_argument("invoice_id", type=UUID)
+        if action in {"preview", "issue"}:
+            command.add_argument(
+                "--attachment",
+                action="append",
+                default=[],
+                metavar="ID=PFAD",
+                help="PDF-Anlage hinzufügen, mehrfach verwendbar",
+            )
         if action in {"preview", "issue", "cancel", "send"}:
             command.add_argument("input", help="JSON-Datei oder - für die Standardeingabe")
         if action in {"issue", "cancel", "send"}:

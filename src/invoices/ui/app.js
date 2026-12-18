@@ -1,4 +1,4 @@
-import { fieldLabel, postJson, RequestError, showMessage } from "./http.js";
+import { fieldLabel, postInvoice, postJson, RequestError, showMessage } from "./http.js";
 
 function goToInvoice(view) {
   if (!view || typeof view.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id)) {
@@ -118,6 +118,16 @@ if (invoiceForm) {
   const issueButton = document.getElementById("issue-button");
   const issueRecovery = document.getElementById("issue-recovery");
   const recovery = document.getElementById("recovery");
+  const attachmentInput = document.getElementById("attachment-input");
+  const attachmentDrop = document.getElementById("attachment-drop");
+  const attachmentList = document.getElementById("attachment-list");
+  const attachmentTemplate = document.getElementById("attachment-template");
+  const attachmentError = document.getElementById("attachment-error");
+  const previewAttachments = document.getElementById("preview-attachments");
+  const previewAttachmentList = document.getElementById("preview-attachment-list");
+  const attachments = [];
+  const sizeLimit = 5 * 1024 * 1024;
+  let attachmentSequence = 0;
   const storageKey = `isg.issue.${invoiceForm.dataset.scope}`;
   const templateIds = new Set(Array.from(invoiceForm.querySelectorAll('input[name="template"]'), input => input.value));
   let operationKey = null;
@@ -130,8 +140,101 @@ if (invoiceForm) {
   let uncertainIssue = false;
   let errorTarget = null;
 
+  function fileSize(bytes) {
+    const format = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
+    if (bytes >= 1024 * 1024) return `${format.format(bytes / (1024 * 1024))} MiB`;
+    if (bytes >= 1024) return `${format.format(bytes / 1024)} KiB`;
+    return `${format.format(bytes)} Byte`;
+  }
+
+  const attachmentControls = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u;
+
+  function addAttachments(files) {
+    if (uncertainIssue || dialogBusy) return;
+    const problems = [];
+    for (const file of files) {
+      if (!/^[^\s./\\:"<>|?*][^/\\:"<>|?*]*\.pdf$/iu.test(file.name) || file.name !== file.name.trim() ||
+          attachmentControls.test(file.name) ||
+          Array.from(file.name).length > 120 || file.size === 0) {
+        problems.push("Bitte wählen Sie nicht leere PDF-Dateien mit gültigem Dateinamen bis 120 Zeichen.");
+      } else if (attachments.some(item => item.file.name.toLocaleLowerCase("de-DE") === file.name.toLocaleLowerCase("de-DE"))) {
+        problems.push("Jeder Dateiname darf nur einmal ausgewählt werden.");
+      } else if (attachments.length >= 5 || attachments.reduce((sum, item) => sum + item.file.size, 0) + file.size > sizeLimit) {
+        problems.push("Es sind höchstens 5 PDFs mit insgesamt 5 MiB möglich.");
+      } else {
+        const item = { id: `a${++attachmentSequence}`, file, description: "" };
+        attachments.push(item);
+        const fragment = attachmentTemplate.content.cloneNode(true);
+        const row = fragment.querySelector(".attachment-item");
+        row.querySelector(".attachment-name").textContent = file.name;
+        row.querySelector(".attachment-size").textContent = fileSize(file.size);
+        const description = row.querySelector(".attachment-description");
+        description.setAttribute("aria-label", `Beschreibung für ${file.name} (optional)`);
+        description.addEventListener("input", () => {
+          item.description = description.value;
+          const invalid = Array.from(description.value).length > 160 || attachmentControls.test(description.value);
+          description.setCustomValidity(invalid ? "Bitte geben Sie höchstens 160 Zeichen ohne Steuerzeichen ein." : "");
+          invalidate();
+        });
+        const remove = row.querySelector(".remove-attachment");
+        remove.setAttribute("aria-label", `${file.name} entfernen`);
+        remove.addEventListener("click", () => {
+          if (uncertainIssue || dialogBusy) return;
+          attachments.splice(attachments.indexOf(item), 1);
+          row.remove();
+          showMessage(attachmentError, "");
+          invalidate();
+          attachmentInput.focus();
+        });
+        attachmentList.appendChild(fragment);
+        invalidate();
+      }
+    }
+    showMessage(attachmentError, [...new Set(problems)].join(" "));
+  }
+
+  attachmentInput.addEventListener("change", () => {
+    addAttachments(Array.from(attachmentInput.files));
+    attachmentInput.value = "";
+  });
+  for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
+    attachmentDrop.addEventListener(type, event => {
+      event.preventDefault();
+      if (type === "dragenter" || type === "dragover") attachmentDrop.classList.add("drag-active");
+      else if (type === "drop" || !attachmentDrop.contains(event.relatedTarget)) attachmentDrop.classList.remove("drag-active");
+      if (type === "drop") addAttachments(Array.from(event.dataTransfer.files));
+    });
+  }
+  // Dropping a file outside the selection area must not navigate away from the draft.
+  document.addEventListener("dragover", event => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+  document.addEventListener("drop", event => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+
+  function showAttachmentPreview(items) {
+    previewAttachmentList.replaceChildren();
+    for (const item of items) {
+      const row = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = `${item.file.name} · ${fileSize(item.file.size)}`;
+      row.appendChild(name);
+      if (item.description) {
+        const description = document.createElement("p");
+        description.textContent = item.description;
+        row.appendChild(description);
+      }
+      previewAttachmentList.appendChild(row);
+    }
+    previewAttachments.hidden = !items.length;
+  }
+
   function targetForField(path) {
     if (!path) return null;
+    const attachment = /^attachments\.(\d{1,2})(?:\.|$)/.exec(path.replace(/^body\./, ""));
+    if (attachment) return attachmentList.children[Number(attachment[1])]?.querySelector(".attachment-description") || attachmentInput;
+    if (path === "attachments" || path === "body.attachments") return attachmentInput;
     if (mode === "json") return jsonInput;
     const name = path.replace(/^body\./, "");
     const line = /^lines\.(\d{1,2})(?:\.(\w+))?$/.exec(name);
@@ -248,7 +351,8 @@ if (invoiceForm) {
     if (revision !== currentRevision) return;
     if (afterIssue) invoiceForm.inert = false;
     if (changed || afterIssue) message += " Bitte prüfen Sie Ihre Eingaben und erstellen Sie eine neue Vorschau.";
-    showEditorError(message, mode === "json" ? "json" : problem.field);
+    const attachmentError = /^(?:body\.)?attachments(?:\.|$)/.test(problem.field || "");
+    showEditorError(message, attachmentError ? problem.field : mode === "json" ? "json" : problem.field);
   }
 
   function updateLines() {
@@ -299,6 +403,7 @@ if (invoiceForm) {
     previewPanel.hidden = true;
     frame.removeAttribute("src");
     openPdf.removeAttribute("href");
+    showAttachmentPreview([]);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = null;
     showMessage(issueError, "");
@@ -382,6 +487,14 @@ if (invoiceForm) {
     };
   }
 
+  function readJson() {
+    const data = JSON.parse(jsonInput.value);
+    if (data && typeof data === "object" && Object.hasOwn(data, "attachments")) {
+      throw new RequestError("Bitte verwalten Sie Anlagen über die PDF-Auswahl. Entfernen Sie das Feld attachments aus der JSON-Eingabe.", 422, "invalid_input", "json");
+    }
+    return data;
+  }
+
   function fillForm(data) {
     const keys = (value, allowed) => value && typeof value === "object" && !Array.isArray(value) &&
       Object.keys(value).every(key => allowed.includes(key));
@@ -433,7 +546,7 @@ if (invoiceForm) {
       if (next === "json") {
         jsonInput.value = JSON.stringify(readForm(true), null, 2);
       } else {
-        const data = JSON.parse(jsonInput.value);
+        const data = readJson();
         if (Array.isArray(data?.lines) && data.lines.some(line => line?.tax_category !== taxCategory)) {
           const current = revision;
           try {
@@ -473,6 +586,7 @@ if (invoiceForm) {
     button.addEventListener("click", () => switchMode(button.dataset.mode));
   });
   function onEdit(event) {
+    if (event.target.classList.contains("attachment-description")) return;
     if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
     if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
     invalidate();
@@ -484,6 +598,13 @@ if (invoiceForm) {
     event.preventDefault();
     if (previewBusy || uncertainIssue) return;
     clearEditorError();
+    const invalidAttachment = Array.from(attachmentList.querySelectorAll(".attachment-description"))
+      .find(input => !input.checkValidity());
+    if (invalidAttachment) {
+      showEditorError(invalidAttachment.validationMessage, `attachments.${Array.from(attachmentList.children).indexOf(invalidAttachment.closest("li"))}.description`);
+      invalidAttachment.reportValidity();
+      return;
+    }
     if (mode === "form") {
       const inputs = Array.from(fields.querySelectorAll("input, select, textarea"));
       const invalid = inputs.find(input => !input.checkValidity());
@@ -498,7 +619,7 @@ if (invoiceForm) {
     }
     let payload;
     try {
-      payload = mode === "form" ? readForm() : JSON.parse(jsonInput.value);
+      payload = mode === "form" ? readForm() : readJson();
     } catch (problem) {
       showEditorError(problem instanceof SyntaxError ? "Bitte prüfen Sie die JSON-Syntax." : problem.message,
         problem instanceof SyntaxError ? "json" : problem.field);
@@ -509,14 +630,16 @@ if (invoiceForm) {
     previewBusy = true;
     previewButton.disabled = true;
     try {
-      const response = await postJson("/ui/preview", payload);
+      const selected = attachments.map(item => ({ ...item }));
+      const response = await postInvoice("/ui/preview", payload, selected);
       const fingerprint = response.headers.get("X-Preview-Fingerprint");
       if (!fingerprint || !/^[a-f0-9]{64}$/.test(fingerprint)) throw new Error("Die Vorschau konnte nicht geprüft werden.");
       const blob = await response.blob();
       if (blob.type !== "application/pdf") throw new Error("Die Vorschau ist kein PDF.");
       if (revision !== currentRevision) return;
       previewUrl = URL.createObjectURL(blob);
-      approved = { payload, fingerprint, key: operationKey || crypto.randomUUID() };
+      approved = { payload, attachments: selected, fingerprint, key: operationKey || crypto.randomUUID() };
+      showAttachmentPreview(selected);
       frame.hidden = navigator.pdfViewerEnabled === false;
       if (!frame.hidden) frame.src = `${previewUrl}#toolbar=0&navpanes=0&view=FitH`;
       document.getElementById("preview-fallback").hidden = !frame.hidden;
@@ -553,7 +676,7 @@ if (invoiceForm) {
         showMessage(issueError, "Bitte erlauben Sie den Sitzungsspeicher. Der Auftrag wurde nicht gesendet.");
         return;
       }
-      const response = await postJson("/ui/issue", approved.payload, {
+      const response = await postInvoice("/ui/issue", approved.payload, approved.attachments, {
         "X-Preview-Fingerprint": approved.fingerprint, "Idempotency-Key": approved.key, "X-Confirm": "issue"
       });
       await openResult(response);
@@ -561,7 +684,7 @@ if (invoiceForm) {
     } catch (problem) {
       uncertainIssue = uncertainIssue || isUncertain(problem);
       if (!uncertainIssue && problem.status === 422 &&
-          (problem.code === "invalid_lines" || problem.code === "unsupported_period")) {
+          ["invalid_lines", "unsupported_period", "invalid_attachment"].includes(problem.code)) {
         issueDialog.close();
         clearPreview();
         sessionStorage.removeItem(storageKey);

@@ -86,6 +86,25 @@
       <div class="panel-heading"><div><h2>JSON-Eingabe</h2><p>Bearbeiten Sie den Rechnungsauftrag direkt.</p></div></div>
       <div class="field"><label for="json-input">Rechnungsdaten</label><textarea id="json-input" rows="20" spellcheck="false"></textarea></div>
     </section>
+    <section class="panel form-panel attachment-panel" aria-labelledby="attachments-title">
+      <div class="panel-heading"><div class="section-title"><span class="section-number">04</span><div><h2 id="attachments-title">PDF-Anlagen</h2><p>Optional für Formular und JSON-Eingabe</p></div></div></div>
+      <div class="attachment-body">
+        <div class="attachment-drop" id="attachment-drop">
+          <label for="attachment-input">PDF-Dateien auswählen</label>
+          <input id="attachment-input" type="file" accept=".pdf,application/pdf" multiple aria-describedby="attachment-help">
+          <small id="attachment-help" class="field-help">Oder Dateien hier ablegen. Bis zu 5 PDFs, insgesamt 5 MiB und 20 Seiten.</small>
+        </div>
+        <p id="attachment-error" class="notice notice-error" role="alert" hidden></p>
+        <ul id="attachment-list" class="attachment-list" aria-label="Ausgewählte Anlagen"></ul>
+        <template id="attachment-template">
+          <li class="attachment-item">
+            <div class="attachment-heading"><div><strong class="attachment-name"></strong><small class="attachment-size field-help"></small></div>
+              <button type="button" class="button button-secondary button-small remove-attachment">Entfernen</button></div>
+            <div class="field"><label>Beschreibung <span class="optional">optional</span><input class="attachment-description" type="text" placeholder="Beschreibung der Anlage"></label></div>
+          </li>
+        </template>
+      </div>
+    </section>
     <div id="editor-error" class="notice notice-error" role="alert" hidden>
       <span id="editor-error-message"></span>
       <button type="button" class="error-link" id="editor-error-link" hidden>Zum Feld wechseln</button>
@@ -103,6 +122,10 @@
     <button type="button" id="preview-back" class="button button-secondary">Zurück zur Eingabe</button>
     <p id="preview-fallback" class="detail-body" hidden>Dieser Browser unterstützt keine eingebetteten PDFs. Wählen Sie „PDF öffnen“, um den Entwurf zu prüfen.</p>
     <iframe id="preview-frame" title="PDF-Vorschau der Rechnung"></iframe>
+    <div id="preview-attachments" class="detail-body" hidden>
+      <h3>Mit auszustellende Anlagen</h3>
+      <ul id="preview-attachment-list" class="attachment-summary"></ul>
+    </div>
     <div id="issue-recovery" class="notice notice-info" role="status" hidden>
       Der Ausstellungsstatus ist unklar. Wiederholen Sie die Bestätigung mit demselben Auftragsschlüssel oder laden Sie diese Seite im selben Tab neu, um den Belegstatus zu prüfen.
       <button type="button" class="text-link" id="reload-issue">Seite neu laden</button>

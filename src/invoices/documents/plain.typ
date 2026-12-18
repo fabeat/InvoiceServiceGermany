@@ -1,6 +1,7 @@
 // Invoice values are passed to text() as data and are never evaluated.
 #import "standard.typ": issuer-address, metadata, positions
 #import "palette.typ": accent-colors
+#import "annex.typ": annexes
 
 #let data = json(bytes(sys.inputs.at("payload")))
 #let issued = data.number != none
@@ -89,3 +90,4 @@
 #positions(data, false, plain: true)
 #v(4mm)
 #summary
+#annexes(data.attachments, color: ink)

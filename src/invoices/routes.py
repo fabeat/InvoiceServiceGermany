@@ -2,6 +2,7 @@ import secrets
 from collections.abc import Callable
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -21,11 +22,13 @@ from invoices.contracts import (
     Scope,
 )
 from invoices.documents import render_preview
+from invoices.documents.cii import attachment_bytes
 from invoices.documents.validation import embedded_xml
 from invoices.errors import Error, Problem
 from invoices.mail_contracts import DeliveryView, SendRequest
 from invoices.originals import original_pdf
 from invoices.service import fingerprint, prepare_preview
+from invoices.uploads import MULTIPART, bind
 
 DIGEST_HEADER = {"Content-Digest": {"schema": {"type": "string"}}}
 
@@ -100,18 +103,31 @@ def dispatch(
 
 
 def download(
-    db: Engine, archive: LocalArchive, invoice_id: UUID, issuer: IssuerSnapshot, extension: str
+    db: Engine,
+    archive: LocalArchive,
+    invoice_id: UUID,
+    issuer: IssuerSnapshot,
+    extension: str,
+    attachment_id: str | None = None,
 ) -> Response:
     info = ledger.detail(db, issuer.issuer_id, invoice_id)
     if info.status != "issued" or not info.sha256:
         raise ledger.BillingConflict("Not issued")
     pdf = original_pdf(db, archive, issuer.issuer_id, info, info.sha256)
-    data = pdf if extension == "pdf" else embedded_xml(pdf)
+    disposition = f'attachment; filename="{info.number}.{extension}"'
+    if attachment_id is None:
+        data = pdf if extension == "pdf" else embedded_xml(pdf)
+    else:
+        item = next((item for item in info.attachments if item.id == attachment_id), None)
+        if item is None:
+            raise ledger.MissingInvoice
+        data = attachment_bytes(embedded_xml(pdf), item)
+        disposition = "attachment; filename*=UTF-8''" + quote(item.filename, safe="")
     return Response(
         data,
         media_type=f"application/{extension}",
         headers={
-            "Content-Disposition": f'attachment; filename="{info.number}.{extension}"',
+            "Content-Disposition": disposition,
             "X-Content-Type-Options": "nosniff",
             "Content-Digest": content_digest(data),
             "Cache-Control": "no-store",
@@ -133,7 +149,7 @@ def billing_routes(
         503: {"model": Error, "headers": {"Retry-After": retry}},
     }
 
-    @router.post("", responses=submission_responses)
+    @router.post("", responses=submission_responses, openapi_extra=MULTIPART)
     def issue(
         request: Request,
         response: Response,
@@ -145,7 +161,14 @@ def billing_routes(
         if payload.email_to and "invoice:send" not in request.state.scopes:
             raise Problem(403, "forbidden", "Die Versandberechtigung fehlt.")
         return dispatch(
-            db, archive, request.state.actor, response, issuer, key, payload, expected=expected
+            db,
+            archive,
+            request.state.actor,
+            response,
+            issuer,
+            key,
+            bind(request, payload),
+            expected=expected,
         )
 
     @router.post("/{invoice_id}/cancellations", responses=submission_responses)
@@ -215,6 +238,16 @@ def billing_routes(
     @router.get("/{invoice_id}")
     def detail(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> InvoiceView:
         return ledger.detail(db, issuer.issuer_id, invoice_id)
+
+    @router.get(
+        "/{invoice_id}/attachments/{attachment_id}",
+        response_class=Response,
+        responses={200: {"headers": DIGEST_HEADER, "content": {"application/pdf": {}}}},
+    )
+    def attachment(
+        invoice_id: UUID, attachment_id: str, issuer: Annotated[IssuerSnapshot, reader]
+    ) -> Response:
+        return download(db, archive, invoice_id, issuer, "pdf", attachment_id)
 
     @router.get(
         "/{invoice_id}/pdf",

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, aliased
 from invoices.archive import LocalArchive
 from invoices.archive_settings import freeze_archive, local_archive
 from invoices.contracts import (
+    AttachmentError,
     InvoicePage,
     InvoiceView,
     IssuanceSnapshot,
@@ -78,7 +79,8 @@ def record(session: Session, row: Invoice, action: str, actor: str, reference: s
 
 
 def _summary(row: Invoice, cancellation_id: UUID | None) -> InvoiceView:
-    totals = IssuanceSnapshot.model_validate_json(row.snapshot).totals
+    saved = IssuanceSnapshot.model_validate_json(row.snapshot)
+    totals = saved.totals
     sign = -1 if row.original_id else 1
     return InvoiceView(
         id=row.id,
@@ -95,6 +97,7 @@ def _summary(row: Invoice, cancellation_id: UUID | None) -> InvoiceView:
         sha256=row.digest,
         error=row.error,
         rules=row.rules,
+        attachments=saved.request.attachments,
     )
 
 
@@ -261,7 +264,13 @@ def issue(
             pdf = validated_pdf(data)
             if rules != rule_version(data):
                 continue
-        except (OSError, ValidatorUnavailable, ValidationFailed, UnsupportedGlyph) as error:
+        except (
+            OSError,
+            ValidatorUnavailable,
+            ValidationFailed,
+            UnsupportedGlyph,
+            AttachmentError,
+        ) as error:
             # Another caller may have committed while this caller was rendering.
             previous_id = existing_id(engine, issuer_id, key, request_hash)
             if previous_id is not None:

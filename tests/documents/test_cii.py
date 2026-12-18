@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from invoices.contracts import (
+    Attachment,
     Customer,
     InvoiceLine,
     InvoiceRequest,
@@ -246,3 +247,28 @@ def test_halbe_cent_werden_auf_pos_und_steuergruppenebene_gerundet() -> None:
         root.find(f"{_TRANSACTION}/ram:ApplicableHeaderTradeAgreement/ram:BuyerReference", _NS)
         is None
     )
+
+
+@pytest.mark.parametrize("field", ["Name", "AttachmentBinaryObject"])
+def test_one_field_per_document(field: str) -> None:
+    data = _snapshot("standard", cancellation=False, iban=None)
+    items = [
+        Attachment(id=str(i), filename=f"Anlage{i}.pdf", description=f"Beleg {i}").with_content(
+            b"%PDF-1.4"
+        )
+        for i in range(2)
+    ]
+    invoice = data.model_copy(
+        update={"request": data.request.model_copy(update={"attachments": items})}
+    )
+    xml = build_xml(invoice)
+    assert check_xml(xml) == []
+    root = ET.fromstring(xml)
+    docs = root.findall(".//{*}AdditionalReferencedDocument")
+    tag = "{*}" + field
+    second = docs[1].find(tag)
+    assert second is not None
+    docs[1].remove(second)
+    docs[0].insert(3 if field == "Name" else 4, second)
+    with pytest.raises(Exception, match="not valid against the official XML Schema Definition"):
+        check_xml(ET.tostring(root, encoding="utf-8"))
