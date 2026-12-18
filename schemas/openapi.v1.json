@@ -669,7 +669,8 @@
             "enum": [
               "classic",
               "modern",
-              "minimal"
+              "minimal",
+              "plain"
             ],
             "title": "Id",
             "type": "string"

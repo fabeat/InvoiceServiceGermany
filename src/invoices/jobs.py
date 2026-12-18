@@ -98,7 +98,8 @@ def process(db: Engine, archive: LocalArchive, issuer_id: UUID, invoice_id: UUID
             _finish(db, job, error="archive_failed")
             return
         try:
-            if rules != rule_version(data):
+            # P3 predates explicit tax revisions and used the original de-1 rules.
+            if rules != rule_version(data).removesuffix(" / tax de-1"):
                 _finish(db, job, error="rule_version_changed", permanent=True)
                 return
             pdf = validated_pdf(data)

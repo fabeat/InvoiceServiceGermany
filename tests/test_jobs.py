@@ -45,7 +45,7 @@ def seed_p3(engine: Engine, prepared: Preview, pdf: bytes | None = None) -> UUID
             operation_key=ledger.operation_digest("test-key"),
             request_hash="a" * 64,
             status="reserved",
-            rules=ledger.rule_version(prepared),
+            rules=ledger.rule_version(prepared).removesuffix(" / tax de-1"),
             link_active=1,
             snapshot=snapshot.model_dump_json().encode(),
             logo=prepared.issuer.logo,
@@ -429,3 +429,17 @@ def test_archivauftrag_ohne_original_scheitert_geschlossen(
     documents.assert_not_called()
     store.assert_not_called()
     assert not archive.root.exists()
+
+
+def test_p3_reservierung_mit_neuen_steuerregeln_wird_nicht_gerendert(
+    engine: Engine,
+    reserved: tuple[UUID, UUID],
+    archive: LocalArchive,
+    documents: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("invoices.domain.calculation.TAX_RULE_REVISION", "de-2")
+    jobs.recover(engine, archive)
+    row = invoice_row(engine, reserved[1])
+    assert (row.status, row.error, row.pdf) == ("failed", "rule_version_changed", None)
+    documents.assert_not_called()

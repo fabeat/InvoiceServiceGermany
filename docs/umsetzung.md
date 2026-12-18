@@ -122,14 +122,14 @@ Stammdaten, Logo und Vorlagen bytegleich.
 
 ## P3 · Vorlagen und optionale Oberfläche
 
-Im implementierten Stand drei Designs mit gemeinsamer kontrollierter Ausgabe
-der Pflichtangaben vorsehen. Klassisch, Modern und Minimal müssen kurze und mehrseitige Belege,
+Im implementierten Stand vier Designs mit gemeinsamer kontrollierter Ausgabe
+der Pflichtangaben vorsehen. Klassisch, Modern, Minimal und Schlicht müssen kurze und mehrseitige Belege,
 lange Namen, Umlaute und verschiedene Logos korrekt darstellen. Eigene Typst-
 Vorlagen sind ein Folgevorhaben. Dafür ist ein isolierter Prozess ohne
 Netz, Geheimnisse oder Hostzugriff erforderlich. Paketabruf unterbinden.
 Ressourcen, Eingabelänge, Bildgrößen, Seiten und Laufzeit begrenzen.
 Benutzerdaten nie als Typst-Code interpolieren.
-Freie Layouts können sichtbare Werte verfälschen. Die drei geprüften
+Freie Layouts können sichtbare Werte verfälschen. Die vier geprüften
 Vorlagen behalten einen festen Rechnungsblock. Freie Vorlagen sind erst
 nach isolierter Prüfung und Freigabe je Version vorgesehen.
 
@@ -186,7 +186,7 @@ Feldhinweise und Fehlercodes unterstützen die Integration. Der
 [Frontend-Überblick](frontend.md) beschreibt die Abnahme.
 
 Die eingeschränkte Gestaltung über `template.accent` belässt den
-Rechnungsblock bei den drei geprüften Vorlagen. Das Ausführen fremden
+Rechnungsblock bei den vier geprüften Vorlagen. Das Ausführen fremden
 Typst-Codes bleibt wie in [C2](agenten.md) als eigener Folgeauftrag
 gesperrt. Vor einer Freigabe sind die oben beschriebenen Isolationsgrenzen,
 Ressourcenlimits und ein Prüfverfahren je Vorlagenversion nachzuweisen.

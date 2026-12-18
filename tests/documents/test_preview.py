@@ -38,7 +38,7 @@ from invoices.documents.validation import assemble, embedded_xml
 from invoices.domain import calculate
 
 
-@pytest.fixture(params=["classic", "modern", "minimal"])
+@pytest.fixture(params=["classic", "modern", "minimal", "plain"])
 def vorschau(request: pytest.FixtureRequest) -> Preview:
     issuer = Issuer(
         name="Beispielstudio GmbH",
@@ -237,8 +237,9 @@ def test_stornorechnung_zeigt_positive_betraege_mit_mindernder_wirkung(vorschau:
             number="RE-2026-001", issue_date=date(2026, 12, 16), reason="Falscher Leistungszeitraum"
         ),
     )
-    text = "\n".join(
-        page.extract_text() for page in PdfReader(BytesIO(render_invoice(snapshot))).pages
+    text = " ".join(
+        " ".join(page.extract_text().split())
+        for page in PdfReader(BytesIO(render_invoice(snapshot))).pages
     )
     for expected in (
         "Stornorechnung",
@@ -350,8 +351,8 @@ def test_technischer_fehler_verraet_keine_belegdaten(
 def test_vorlagen_sind_versioniert_und_unbekannte_ids_werden_abgewiesen(
     vorschau: Preview,
 ) -> None:
-    hashes = {template_hash(name) for name in ("classic", "modern", "minimal")}
-    assert len(hashes) == 3
+    hashes = {template_hash(name) for name in ("classic", "modern", "minimal", "plain")}
+    assert len(hashes) == 4
     assert (
         template_hash("classic")
         == "2094b9acc3c1eef92d1e395c8d79f00cec21a4f82856531744a4bfef44171dc8"
@@ -434,6 +435,42 @@ def _pdf_colors(reader: PdfReader) -> set[tuple[int, ...]]:
             if operator in (b"scn", b"SCN") and len(operands) == 3:
                 colors.add(tuple(round(float(component) * 255) for component in operands))
     return colors
+
+
+@pytest.mark.parametrize("vorschau", ["plain"], indirect=True)
+@pytest.mark.parametrize("groesse", [(200, 20), (20, 200), (100, 100)])
+def test_plain_verwendet_zwei_schriftgroessen_und_haelt_logos_unbeschnitten(
+    vorschau: Preview, groesse: tuple[int, int]
+) -> None:
+    logo = BytesIO()
+    Image.new("RGBA", groesse, (20, 40, 60, 120)).save(logo, format="PNG")
+    preview = vorschau.model_copy(
+        update={"issuer": vorschau.issuer.model_copy(update={"logo": logo.getvalue()})}
+    )
+    reader = PdfReader(BytesIO(render_preview(preview)))
+    page = reader.pages[0]
+    operations = ContentStream(page.get_contents(), reader).operations
+    sizes = {float(args[1]) for args, op in operations if op == b"Tf"}
+    assert sizes == {10.5, 15}
+    resources = cast(DictionaryObject, page["/Resources"])
+    fonts = cast(DictionaryObject, resources["/Font"])
+    assert all(
+        any(name in str(font.get_object()["/BaseFont"]) for name in ("Arial", "LiberationSans"))
+        for font in fonts.values()
+    )
+    assert all(red == green == blue for red, green, blue in _pdf_colors(reader))
+    assert len(page.images) == 1
+    matrices = [
+        operations[index - 1][0]
+        for index, (_, op) in enumerate(operations)
+        if op == b"Do" and operations[index - 1][1] == b"cm"
+    ]
+    assert len(matrices) == 1
+    width, _, _, height, x, _ = map(float, matrices[0])
+    assert width / height == pytest.approx(groesse[0] / groesse[1], rel=0.001)
+    assert width <= 52 * 72 / 25.4 + 0.1
+    assert height <= 24 * 72 / 25.4 + 0.1
+    assert x + width <= float(page.mediabox.width) - 23 * 72 / 25.4 + 0.1
 
 
 @pytest.mark.parametrize(

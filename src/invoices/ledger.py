@@ -13,8 +13,9 @@ from invoices.contracts import (
     OriginalReference,
     Preview,
 )
-from invoices.documents import template_hash
-from invoices.documents.finalize import ValidatorUnavailable, validated_pdf
+from invoices.documents import UnsupportedGlyph, template_hash
+from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable, validated_pdf
+from invoices.domain import calculation
 from invoices.persistence import Event, Invoice
 from invoices.persistence.models import IssuerRecord
 from invoices.persistence.numbering import candidate_number, claim_number
@@ -22,7 +23,10 @@ from invoices.persistence.numbering import candidate_number, claim_number
 
 def rule_version(prepared: Preview) -> str:
     template = prepared.request.template.id
-    return f"{template}-1:{template_hash(template)} / Factur-X 1.09.2 EN16931"
+    return (
+        f"{template}-1:{template_hash(template)} / Factur-X 1.09.2 EN16931"
+        f" / tax {calculation.TAX_RULE_REVISION}"
+    )
 
 
 class MissingInvoice(Exception):
@@ -216,6 +220,12 @@ class IssuanceBusy(Exception):
     pass
 
 
+def existing_id(engine: Engine, issuer_id: UUID, key: str, request_hash: str) -> UUID | None:
+    with Session(engine) as session:
+        row = existing(session, issuer_id, key, request_hash)
+        return row.id if row else None
+
+
 def issue(
     engine: Engine,
     prepared: Preview,
@@ -243,8 +253,14 @@ def issue(
             pdf = validated_pdf(data)
             if rules != rule_version(data):
                 continue
-        except OSError:
-            raise ValidatorUnavailable from None
+        except (OSError, ValidatorUnavailable, ValidationFailed, UnsupportedGlyph) as error:
+            # Another caller may have committed while this caller was rendering.
+            previous_id = existing_id(engine, issuer_id, key, request_hash)
+            if previous_id is not None:
+                return previous_id
+            if isinstance(error, OSError):
+                raise ValidatorUnavailable from None
+            raise
         with Session(engine) as session, session.begin():
             # A first write serializes SQLite before any read and locks only this issuer in InnoDB.
             session.execute(
@@ -285,4 +301,7 @@ def issue(
             record(session, row, "validated", actor)
             record(session, row, "archive_pending", actor)
             return row.id
+    previous_id = existing_id(engine, issuer_id, key, request_hash)
+    if previous_id is not None:
+        return previous_id
     raise IssuanceBusy

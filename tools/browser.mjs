@@ -210,7 +210,9 @@ async function checkFlow(page, origin, observations) {
   await page.getByText(/Steuerkategorie wurde geändert/).waitFor();
   assert.equal(await field("description").inputValue(), "Softwareentwicklung");
   assert.ok(await page.locator("#preview-panel").isHidden());
+  await page.locator(".art-plain").click();
   await checkPreviewLayout(page);
+  assert.equal(await page.locator('input[name="template"]:checked').inputValue(), "plain");
   await preview(page);
   await page.locator("#reference").fill("Projekt Nord");
   assert.ok(await page.locator("#preview-panel").isHidden());

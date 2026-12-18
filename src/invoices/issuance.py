@@ -56,9 +56,7 @@ def submit(
     request_hash = sha256(
         f"{original_id}|{expected}|{payload.model_dump_json()}".encode()
     ).hexdigest()
-    with Session(db) as session:
-        previous = ledger.existing(session, issuer_id, operation_key, request_hash)
-        invoice_id = previous.id if previous else None
+    invoice_id = ledger.existing_id(db, issuer_id, operation_key, request_hash)
     if invoice_id is None:
         original = None
         replaces_id = None

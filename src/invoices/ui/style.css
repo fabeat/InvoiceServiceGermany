@@ -152,7 +152,7 @@ tbody tr:hover { background: #f8faf3; }
 .template-options { padding: 0; margin: 22px 26px 0; border: 0; min-width: 0; }
 .template-accent { margin: 16px 26px 0; max-width: 300px; }
 .template-options legend { margin-bottom: 9px; padding: 0; }
-.template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.template-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .template-option { display: flex; flex-direction: column; position: relative; gap: 2px; border: 1px solid var(--line-strong); border-radius: 11px; padding: 10px; cursor: pointer; }
 .template-option:has(input:checked) { border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); background: #f3f9f1; }
 .template-option input { position: absolute; top: 14px; right: 14px; width: 16px; height: 16px; min-height: 0; padding: 0; accent-color: var(--teal); }
@@ -166,6 +166,11 @@ tbody tr:hover { background: #f8faf3; }
 .art-modern .paper-mini { border-top: 6px solid var(--teal); }
 .art-minimal .paper-mini i:first-child { background: #52635a; }
 .art-minimal { background: #f0ede3; }
+.art-plain { background: #ececea; }
+.art-plain .paper-mini { position: relative; border-color: #bcbcb9; box-shadow: 0 2px 5px #30302d20; }
+.art-plain .paper-mini::before { content: ""; position: absolute; top: 5px; right: 5px; width: 10px; height: 5px; border: 1px solid #aaa; }
+.art-plain .paper-mini i { background: #b3b3b0; }
+.art-plain .paper-mini i:first-child { margin-top: 5px; width: 55%; background: #343432; }
 .editor-actions { justify-content: space-between; margin: 20px 0 0; }
 #json-fields { padding: 0 26px 24px; }
 #json-fields .panel-heading { margin: 0 -26px 18px; }
@@ -249,7 +254,7 @@ tbody tr:hover { background: #f8faf3; }
   #add-line, .template-options { margin-left: 17px; margin-right: 17px; }
   .template-accent { margin-left: 17px; margin-right: 17px; }
   .toolbar-note { display: none; }
-  .template-grid { gap: 6px; }
+  .template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .template-option { padding: 7px; }
   .template-option input { top: 9px; right: 9px; }
   .template-option small { display: none; }

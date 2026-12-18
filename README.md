@@ -8,7 +8,7 @@ eigenständige Rechnungsstellung im Alltag.
 **Stand P4.1 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
-Oberfläche hinter Tinyauth und drei Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
+Oberfläche hinter Tinyauth und vier Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
 Nummer, geprüfte PDF mit XML und Archivauftrag werden gemeinsam gespeichert.
 Wählbare Archivmodi und der Prüfungsexport folgen im weiteren Verlauf von P4. Eigene Vorlagen folgen erst nach P4.
 Umfang und Abnahme beschreibt der [P4-Plan](docs/p4.md).
@@ -55,7 +55,16 @@ weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
 
 ## Vorlagen und Oberfläche
 
-Das Feld `template.id` wählt `classic` (Standard), `modern` oder `minimal`.
+Das Feld `template.id` wählt `classic` (Standard), `modern`, `minimal` oder `plain`.
+**Schlicht** (`{"template": {"id": "plain"}}`) nutzt Arial, einen weißen
+Hintergrund und einen freien Logobereich rechts oben. Für den Fließtext sind
+10,5 pt vorgesehen, für Titel und Gesamtbetrag 15 pt. Bei sehr breiten Zahlen
+werden die Tabellenspalten angepasst und die Zahlen bei Bedarf verkleinert.
+Für Zeichen, die der installierten Arial fehlen, greift der Dienst auf die
+mitgelieferte Liberation Sans zurück. Ohne Arial gilt das für den ganzen Beleg.
+Die [Schriftkonfiguration](docs/entwicklung.md#schrift-für-schlicht) gilt für
+Vorschau, Rechnung und Storno.
+
 Für eine Akzentfarbe ist etwa `"template": {"id": "modern", "accent": "berry"}`
 möglich. Ohne Angabe bleibt die Standardgestaltung erhalten.
 Die Freigabe bindet die gewählte Vorlage und Farbe. Ein Update der Vorlagendateien
@@ -76,7 +85,7 @@ beschreibt die lokalen Prüfungen und GitHub Actions.
 
 ## Ausstellung ausprobieren
 
-Mit `just proof` lassen sich zwölf Testbelege unter `data/demo/` erzeugen.
+Mit `just proof` lassen sich 16 Testbelege unter `data/demo/` erzeugen.
 Der Nachweis verwendet eigene temporäre Datenbanken, für die keine
 Zugangsdaten erforderlich sind. Alternativ am laufenden Dienst ausstellen.
 

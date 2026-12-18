@@ -5,7 +5,7 @@ from io import BytesIO
 from PIL import Image
 
 from invoices.contracts import InvoiceRequest, IssuerSnapshot, Preview
-from invoices.domain import calculate
+from invoices.domain import calculate, calculation
 
 
 def prepare_preview(request: InvoiceRequest, issuer: IssuerSnapshot, today: date) -> Preview:
@@ -25,6 +25,7 @@ def fingerprint(preview: Preview) -> str:
     # The PDF may include volatile creation metadata. Bind approval to the data instead.
     digest = hashlib.sha256(preview.model_dump_json().encode())
     digest.update(hashlib.sha256(preview.issuer.logo or b"").digest())
+    digest.update(calculation.TAX_RULE_REVISION.encode())
     return digest.hexdigest()
 
 

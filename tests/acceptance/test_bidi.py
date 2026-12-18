@@ -14,7 +14,7 @@ from invoices.database import SCOPES, issue_key
 from invoices.persistence import create_issuer
 
 
-@pytest.mark.parametrize("vorlage", ["classic", "modern", "minimal"])
+@pytest.mark.parametrize("vorlage", ["classic", "modern", "minimal", "plain"])
 def test_bidirektionaler_text_verbraucht_keine_nummer(
     vorlage: str, engine: Engine, examples: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

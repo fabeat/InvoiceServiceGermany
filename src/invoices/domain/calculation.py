@@ -4,6 +4,9 @@ from typing import Literal
 
 from invoices.contracts import CalculatedInvoice, InvoiceRequest, Issuer
 
+# Bump when tax rates or rounding rules change materially.
+TAX_RULE_REVISION = "de-1"
+
 
 class InvalidLines(ValueError):
     def __init__(

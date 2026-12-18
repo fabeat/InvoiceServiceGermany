@@ -63,6 +63,6 @@ def run(directory: Path, small: bool, design: str) -> None:
 
 if __name__ == "__main__":
     for small_business in (False, True):
-        for template in ("classic", "modern", "minimal"):
+        for template in ("classic", "modern", "minimal", "plain"):
             with TemporaryDirectory() as work:
                 run(Path(work).resolve(), small_business, template)

@@ -63,7 +63,7 @@
         <fieldset class="template-options">
           <legend>Rechnungsvorlage</legend>
           <div class="template-grid">
-            {% for id, label, description in [('classic', 'Klassisch', 'Zeitlos und klar'), ('modern', 'Modern', 'Akzent und Struktur'), ('minimal', 'Minimal', 'Reduziert und ruhig')] %}
+            {% for id, label, description in [('classic', 'Klassisch', 'Zeitlos und klar'), ('modern', 'Modern', 'Akzent und Struktur'), ('minimal', 'Minimal', 'Reduziert und ruhig'), ('plain', 'Schlicht', 'Klare serifenlose Schrift')] %}
             <label class="template-option">
               <input type="radio" name="template" value="{{ id }}" {% if id == defaults.template.id %}checked{% endif %}>
               <span class="template-art art-{{ id }}" aria-hidden="true"><span class="paper-mini"><i></i><i></i><i></i><i></i></span></span>

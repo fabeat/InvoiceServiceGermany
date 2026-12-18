@@ -108,7 +108,7 @@ class InvoiceLine(Record):
 
 
 class Template(Record):
-    id: Literal["classic", "modern", "minimal"] = "classic"
+    id: Literal["classic", "modern", "minimal", "plain"] = "classic"
     # Preserve the serialized request hash for retries of pre-accent invoices.
     accent: Literal["teal", "navy", "berry"] | None = Field(
         default=None, exclude_if=lambda value: value is None

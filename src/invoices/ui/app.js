@@ -119,6 +119,7 @@ if (invoiceForm) {
   const issueRecovery = document.getElementById("issue-recovery");
   const recovery = document.getElementById("recovery");
   const storageKey = `isg.issue.${invoiceForm.dataset.scope}`;
+  const templateIds = new Set(Array.from(invoiceForm.querySelectorAll('input[name="template"]'), input => input.value));
   let operationKey = null;
   let taxCategory = invoiceForm.dataset.taxCategory;
   let mode = "form";
@@ -367,7 +368,7 @@ if (invoiceForm) {
         !["name", "street", "postal_code", "city"].every(key => typeof data.customer[key] === "string") ||
         !dateValue(data.service_period.start) || !dateValue(data.service_period.end) ||
         (data.external_reference != null && typeof data.external_reference !== "string") ||
-        !["classic", "modern", "minimal"].includes(templateId) ||
+        !templateIds.has(templateId) ||
         (template.accent != null && !["teal", "navy", "berry"].includes(template.accent)) ||
         data.customer.country !== "DE" || !["business", "private"].includes(data.customer.capacity) ||
         !Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 100 ||

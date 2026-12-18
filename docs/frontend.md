@@ -62,7 +62,7 @@ eine Vorgangs-ID und soweit zuordenbar das betroffene Feld und die Position.
   Aussteller, Berechtigungen, parallele Änderungen, ungültige Logos,
   bytegleiche Originale und unveränderte Datenbank und Dateien nach Vorschauen.
   Sie vergleichen PDF-Text, Schrift und Positionen von API und UI für alle
-  drei Vorlagen und prüfen die API auch bei ausgeschalteter Oberfläche.
+  vier Vorlagen und prüfen die API auch bei ausgeschalteter Oberfläche.
 - Die [Browserprüfung](../tools/browser.mjs) umfasst 320, 390 und 1366 Pixel,
   lange Positionen, Tastatur, Wechsel der Eingabeart, Fehlerfokus, Profil,
   Logo, Verlust der Antwort nach Ausstellung und Vollstorno. Die

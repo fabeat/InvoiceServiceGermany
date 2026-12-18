@@ -9,6 +9,7 @@ from unicodedata import bidirectional
 import typst
 
 from invoices.contracts import IssuanceSnapshot, Preview
+from invoices.documents.fonts import plain_fonts
 
 __all__ = [
     "DocumentRenderError",
@@ -23,6 +24,7 @@ _DIRECTORY = Path(__file__).parent
 _TEMPLATES = {
     "classic": (_DIRECTORY / "classic.typ", _DIRECTORY / "palette.typ"),
     "modern": (_DIRECTORY / "modern.typ", _DIRECTORY / "standard.typ", _DIRECTORY / "palette.typ"),
+    "plain": (_DIRECTORY / "plain.typ", _DIRECTORY / "standard.typ", _DIRECTORY / "palette.typ"),
     "minimal": (
         _DIRECTORY / "minimal.typ",
         _DIRECTORY / "standard.typ",
@@ -40,6 +42,8 @@ def template_hash(template_id: str) -> str:
     digest = sha256()
     for path in files:
         digest.update(path.read_bytes())
+    if template_id == "plain":
+        digest.update(plain_fonts()[1])
     return digest.hexdigest()
 
 
@@ -151,6 +155,7 @@ def _render(preview: Preview) -> bytes:
             template,
             root=_DIRECTORY,
             sys_inputs={"payload": payload},
+            font_paths=plain_fonts()[0] if preview.request.template.id == "plain" else [],
             ignore_system_fonts=True,
             pdf_standards=["a-3b"],
         )

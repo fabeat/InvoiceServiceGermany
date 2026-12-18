@@ -244,7 +244,8 @@ def test_vorschau_api_und_ui_gleiche_inhalte_layout_und_keine_speicherung(
     files_before = sorted(path for path in tmp_path.rglob("*") if path.is_file())
     layout_signatures = []
     fingerprints = set()
-    for template in ("classic", "modern", "minimal"):
+    templates = ("classic", "modern", "minimal", "plain")
+    for template in templates:
         payload = invoice | {"template": {"id": template}}
         browser = client.post("/ui/preview", json=payload, headers=auth)
         api = client.post("/v1/invoices/preview", json=payload, headers=api_auth)
@@ -270,8 +271,12 @@ def test_vorschau_api_und_ui_gleiche_inhalte_layout_und_keine_speicherung(
         ):
             assert label in text
         layout_signatures.append(ui_pages)
-    assert len(fingerprints) == 3
-    assert all(layout_signatures[i] != layout_signatures[j] for i in range(3) for j in range(i))
+    assert len(fingerprints) == len(templates)
+    assert all(
+        layout_signatures[i] != layout_signatures[j]
+        for i in range(len(templates))
+        for j in range(i)
+    )
     assert database_state(engine) == before
     assert sorted(path for path in tmp_path.rglob("*") if path.is_file()) == files_before
 
@@ -279,14 +284,11 @@ def test_vorschau_api_und_ui_gleiche_inhalte_layout_und_keine_speicherung(
     monkeypatch.setenv("UI_ENABLED", "false")
     with TestClient(create_app(engine, archive_root=tmp_path), base_url=ORIGIN) as api_only:
         assert api_only.get("/ui/issuer", headers=proxy("owner-a")).status_code == 404
-        for template in ("classic", "modern", "minimal"):
+        for template in templates:
             payload = invoice | {"template": {"id": template}}
             preview = api_only.post("/v1/invoices/preview", json=payload, headers=api_auth)
             assert preview.status_code == 200
             assert preview.headers["x-preview-fingerprint"] in fingerprints
-            assert (
-                pdf_layout(preview.content)
-                == layout_signatures[("classic", "modern", "minimal").index(template)]
-            )
+            assert pdf_layout(preview.content) == layout_signatures[templates.index(template)]
     assert database_state(engine) == before
     assert sorted(path for path in tmp_path.rglob("*") if path.is_file()) == files_before

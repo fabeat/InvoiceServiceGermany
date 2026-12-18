@@ -106,7 +106,19 @@ erwartete Ausstellerversion. Nur eine darf gewinnen.
    bleiben für P4.1 unverändert. Kein Zurücksetzen der Zähler. Alte und neue
    Prozesse nicht mischen. Vor der Umstellung erstellte, noch unbestätigte
    P3-Vorschauen wegen des neuen Fingerabdrucks erneuern. Für bereits gesendete
-   Aufträge bei Wiederholung den ursprünglichen Fingerabdruck beibehalten.
+   Aufträge zunächst die ursprüngliche Anfrage wiederholen. Dabei denselben
+   Idempotenzschlüssel, Inhalt, Zielbeleg und ursprünglichen
+   Vorschaufingerabdruck verwenden, sofern die Anfrage einen enthielt.
+   Ist der P3-Auftrag bereits gespeichert, liefert die Wiederholung dessen
+   Ergebnis. Das Original bleibt unverändert. Ist die Anfrage vor dem Commit
+   verloren gegangen, kann der alte Fingerabdruck mit HTTP 409 scheitern.
+   Auch andere Konflikte ergeben HTTP 409. Deshalb bei 409 zuerst den
+   Auftragsstand abgleichen und einen noch laufenden Versuch ausschließen.
+   Dazu die erfassten Belege, den Zielbeleg und bei Bedarf den geschützten
+   Idempotenznachweis prüfen. Erst wenn feststeht, dass kein Auftrag gespeichert
+   wurde oder mehr läuft, eine neue Vorschau erstellen und erneut bestätigen.
+   Dabei denselben Schlüssel und dasselbe Ziel beibehalten. Keinen zweiten
+   Auftrag mit einem neuen Schlüssel auslösen, solange der Ausgang unklar ist.
 3. Nach dem Start die erfassten Belege abgleichen. `archive_pending` verwendet
    die gespeicherten Bytes samt Hash. Nur bei `reserved` ohne PDF setzt der
    Worker die alte Prüfung mit dem gespeicherten Datenstand fort. Fehlt der
@@ -121,9 +133,9 @@ erwartete Ausstellerversion. Nur eine darf gewinnen.
 `just proof` prüft den [Referenzfall](../tools/proof.py) und durchläuft
 die [FastAPI-Routen](../tools/demo.py) mit einer temporären SQLite-Datenbank
 je Steuerfall. Für Regelbesteuerung und Kleinunternehmer werden jeweils eine
-Rechnung und ein Vollstorno ausgestellt und aus dem Archiv gelesen. Der Lauf umfasst alle drei Vorlagen.
+Rechnung und ein Vollstorno ausgestellt und aus dem Archiv gelesen. Der Lauf umfasst alle vier Vorlagen.
 Die PDFs liegen unter `data/demo/` je Steuerfall. Classic liegt direkt im
-Ordner des Steuerfalls, Modern und Minimal in eigenen Unterordnern. Alle Beispiele sind synthetisch.
+Ordner des Steuerfalls, Modern, Minimal und Schlicht in eigenen Unterordnern. Alle Beispiele sind synthetisch.
 
 Die CLI von [veraPDF](https://docs.verapdf.org/install/) muss im Suchpfad
 stehen. Alternativ installiert das folgende Beispiel die auf eine Prüfsumme
@@ -148,9 +160,29 @@ ist ein Testbeleg. Nur ein erfolgreicher Prozessabschluss gilt als bestanden.
 4. veraPDF prüft das fertige PDF/A-3b. Die Prüfung deckt keine fachliche
    Steuerentscheidung, freie Vorlagen oder Archivprozesse ab.
 
+## Schrift für Schlicht
+
+Für `template.id=plain` sucht der Dienst Arial in den Schnitten Regular und Bold
+unter `/System/Library/Fonts/Supplemental` oder
+`/usr/share/fonts/truetype/msttcorefonts`. Alternativ setzt der Betreiber
+`INVOICE_ARIAL_DIR` auf ein eigenes, vertrauenswürdiges Verzeichnis mit
+diesen beiden Schnitten. Diese Einstellung ersetzt die automatische Suche.
+Schriftdateien aller Instanzen identisch halten, schreibgeschützt einbinden
+und den Dienst nach Änderungen neu starten. Die verfügbaren Schriftschnitte
+beider Familien gehen in die Vorlagenkennung ein.
+
+Arial wird nicht mitgeliefert. Vor dem Einsatz die Lizenz für den jeweiligen
+Server und die PDF-Einbettung prüfen. Fehlt Arial ein Zeichen wie das große ẞ,
+wird nur das fehlende Zeichen aus der Ersatzschrift gesetzt. Fehlt das
+vollständige Arial-Paar, nutzt der gesamte Beleg Liberation Sans 2.1.5 (Regular und Bold,
+unveränderte Dateien aus LibreOffice, [SIL Open Font License 1.1](../src/invoices/documents/fonts/OFL.txt)).
+Mit `pdffonts` am fertigen PDF die eingebetteten Schriftschnitte prüfen.
+Ein weißes oder sehr helles Logo auf transparentem Grund braucht für den
+weißen Briefbogen eine Variante mit ausreichendem Kontrast.
+
 ## Abhängigkeiten
 
-Das Anwendungs-Wheel enthält eigenen Python-Code, die UI, die drei Layouts und
+Das Anwendungs-Wheel enthält eigenen Python-Code, die UI, die vier Layouts und
 die Alembic-Migrationen. Typst, pypdf, factur-x und SaxonC sind
 Laufzeitabhängigkeiten. Typst verwendet gebündelte Schriften. Die Metadaten der
 verwendeten Python-Pakete nennen Apache-2.0 für die Typst-Bindung und BSD

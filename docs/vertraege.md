@@ -44,7 +44,7 @@ scheitern eindeutig. Auch bei einer einzelnen Position keine Gleitkommazahlen.
 
 ## Gestaltung
 
-`template.id` wählt `classic`, `modern` oder `minimal`. Optional setzt
+`template.id` wählt `classic`, `modern`, `minimal` oder `plain`. Optional setzt
 `template.accent` eine der fest hinterlegten Akzentfarben `teal` (Petrol),
 `navy` (Marineblau) oder `berry` (Beere). Ein fehlender Wert oder `null` erhält
 die Standardfarben der jeweiligen Vorlage. Beide Varianten haben denselben
@@ -73,7 +73,7 @@ lokaler Betreiber-CLI. Kein mandantenübergreifender API-Hauptschlüssel.
 Für eine Korrektur nach Vollstorno referenziert ein neuer Auftrag über
 `replaces_invoice_id` den ursprünglichen Beleg. Eigene Vorlagen sind nach P4
 geplant. Dafür ist ein separater Upload mit anschließender Versionsreferenz
-vorgesehen. Das aktuelle Feld `template` akzeptiert ausschließlich die drei
+vorgesehen. Das aktuelle Feld `template` akzeptiert ausschließlich die vier
 genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
 
 ### Schutz vor überraschenden Änderungen
@@ -85,6 +85,11 @@ genannten Vorlagen und ihre Akzentfarben. Der Rechnungsauftrag bleibt JSON.
   Die Oberfläche sendet den Fingerabdruck bei Freigabe zurück.
   Ändern sich fachliche Daten, Vorlagenauswahl oder Farbe, muss der Client
   erneut eine Vorschau einholen. Ein abweichender Fingerabdruck ergibt HTTP 409.
+  Die fachliche Regelrevision `TAX_RULE_REVISION` ist Teil des Fingerabdrucks
+  und der gespeicherten Kennung `rules`. Bei Änderungen der Steuer- oder
+  Rundungsregeln die Revision erhöhen. Auch bei unveränderten Beträgen ist
+  dann eine neue Vorschau für die Bestätigung erforderlich. P3 entspricht
+  der ersten Revision `de-1`. Bereits gespeicherte Originale bleiben gültig.
   Die aktuelle Fassung der gewählten Vorlagendateien gilt bei der Ausstellung.
   Allein ein Update dieser Dateien lässt die Freigabe gültig. Direkte
   API-Aufträge ohne Vorschau bleiben möglich.

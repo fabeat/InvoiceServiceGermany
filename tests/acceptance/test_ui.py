@@ -1,6 +1,7 @@
 """Black-box acceptance tests for the optional, tenant-scoped UI."""
 
 import json
+import re
 from hashlib import sha256
 from html import unescape
 from io import BytesIO
@@ -295,7 +296,29 @@ def test_suche_und_statusfilter_bleiben_beim_aussteller(ui, invoice) -> None:
     assert viewer.status_code == 200 and "Neue Rechnung" not in viewer.text
 
 
-@pytest.mark.parametrize("template", ["classic", "modern", "minimal"])
+def test_vorlagen_sind_als_beschriftete_auswahl_verfuegbar(ui) -> None:
+    client, _ = ui
+    page = client.get("/ui/new", headers=proxy())
+    assert page.status_code == 200
+    options = re.findall(r'<label class="template-option">(.*?)</label>', page.text, re.S)
+    assert len(options) == 4
+    for option, (template, label) in zip(
+        options,
+        (
+            ("classic", "Klassisch"),
+            ("modern", "Modern"),
+            ("minimal", "Minimal"),
+            ("plain", "Schlicht"),
+        ),
+        strict=True,
+    ):
+        radio = re.search(r'<input type="radio" name="template" value="([^"]+)"([^>]*)>', option)
+        assert radio and radio.group(1) == template
+        assert ("checked" in radio.group(2)) == (template == "classic")
+        assert f"<strong>{label}</strong>" in option
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
 def test_vorschau_ausstellung_abruf_storno_und_api_vertrag(ui, invoice, template) -> None:
     client, tokens = ui
     invoice = invoice | {"template": {"id": template}}

@@ -452,7 +452,7 @@ requires-dist = [
     { name = "pypdf", specifier = ">=6" },
     { name = "saxonche", specifier = ">=12.9" },
     { name = "sqlalchemy", specifier = ">=2.0.44,<2.1" },
-    { name = "typst", specifier = ">=0.14,<0.16" },
+    { name = "typst", specifier = ">=0.15.2,<0.16" },
     { name = "uvicorn", specifier = ">=0.38,<1" },
 ]
 
