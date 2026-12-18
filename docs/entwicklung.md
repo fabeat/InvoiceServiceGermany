@@ -24,6 +24,17 @@ Vertragsabgleich, Installation des Wheels, Proxy sowie PDF- und Browserprüfung.
 Die Datenbankjobs verwenden leere Testdatenbanken. Es gibt keinen
 Veröffentlichungsschritt.
 
+## CLI und Skill prüfen
+
+`just workflow-check` verwendet dieselben lokalen Voraussetzungen wie die
+Browserprüfung mit OpenSSL und veraPDF. Playwright und Chromium sind für diesen
+Befehl entbehrlich. Der Test startet einen temporären HTTPS-Dienst mit eigener
+SQLite-Datenbank und eigenem Archiv. Er verarbeitet die synthetischen Dateien
+des Skills über das installierte CLI-Programm. Die Abnahme prüft Vorschau,
+Ausstellung und Wiederholung, PDF, eingebettetes XML, Versandauftrag und
+Vollstorno. Der SMTP-Transport ist simuliert. Auch GitHub Actions führt diesen
+Ablauf im Job für PDF- und Browserprüfungen aus.
+
 ## Upgrade auf P4.4
 
 Vor dem Upgrade Datenbank sichern und alle Instanzen anhalten. Mit

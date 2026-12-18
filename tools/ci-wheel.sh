@@ -14,6 +14,7 @@ import sys
 from zipfile import ZipFile
 
 required = {
+    "invoices/client.py",
     "invoices/ui/app.js",
     "invoices/ui/smtp.js",
     "invoices/ui/delivery.js",
@@ -61,4 +62,5 @@ uv pip install --python "$scratch/venv/bin/python" --no-deps "${wheels[0]}"
     cd "$scratch"
     "$scratch/venv/bin/python" -I -c 'from invoices.api import create_app; assert callable(create_app)'
     "$scratch/venv/bin/invoices" --help
+    "$scratch/venv/bin/invoices" issue --help
 )

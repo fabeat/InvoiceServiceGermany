@@ -1,8 +1,13 @@
 # Schnittstellen der ersten Version
 
 Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten
-Stand P4.4. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
+Stand P4.5. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
 die geltenden Verträge erst mit Umsetzung und Abnahme.
+
+Die [CLI](cli.md) und der [LLM-Skill](../.agents/skills/invoice-service-germany/SKILL.md)
+verwenden dieselben REST-Aufrufe und Zugriffsrechte. Für die CLI ist bei der
+Ausstellung der Fingerabdruck aus der Vorschau erforderlich. Er wird über
+`X-Preview-Fingerprint` an den Dienst übergeben.
 
 ## Beispielauftrag für Vorschau und Ausstellung
 

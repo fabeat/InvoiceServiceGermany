@@ -2,10 +2,12 @@
 
 Ein eigenständiger Python-Dienst mit FastAPI für Rechnungsprozesse in Deutschland.
 Externe Dienste und Agents nutzen die [versionierte API](docs/vertraege.md).
-Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
+Für die Arbeit im Terminal und im Agenten stehen die [CLI](docs/cli.md)
+und der [offizielle LLM-Skill](.agents/skills/invoice-service-germany/SKILL.md)
+zur Verfügung. Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
 eigenständige Rechnungsstellung im Alltag.
 
-**Stand P4.4 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P4.5 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale wahlweise lokal oder in S3. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und vier Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
@@ -40,14 +42,14 @@ uv run invoices create-key "$ISSUER_ID" --scope invoice:preview --scope issuer:r
 uv run uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080
 ```
 
-Im zweiten Terminal den Schlüssel als `INVOICE_KEY` bereitstellen. Keine
-echten Schlüssel in Dateien, Shell-Historie oder Protokolle übernehmen.
+Im zweiten Terminal den API-Schlüssel über die Umgebungsvariable
+`INVOICE_KEY` geschützt bereitstellen. Der Client verwendet standardmäßig
+den lokalen Dienst auf Port 8080. Die Vorschau liefert zusätzlich einen
+Fingerabdruck für die Freigabe.
 
 ```bash
-curl --fail --silent --show-error \
-  -H "X-API-Key: $INVOICE_KEY" -H "Content-Type: application/json" \
-  --data-binary @examples/invoice.json \
-  http://127.0.0.1:8080/v1/invoices/preview --output entwurf.pdf
+uv run invoices issuer
+uv run invoices preview examples/invoice.json --output entwurf.pdf
 ```
 
 Der Entwurf zeigt 32 Stunden zu 100,00 € netto, 608,00 € Umsatzsteuer und
@@ -110,30 +112,14 @@ beschreibt die lokalen Prüfungen und GitHub Actions.
 
 ## Ausstellung ausprobieren
 
-Mit `just proof` lassen sich 16 Testbelege unter `data/demo/` erzeugen.
-Der Nachweis verwendet eigene temporäre Datenbanken, für die keine
-Zugangsdaten erforderlich sind. Alternativ am laufenden Dienst ausstellen.
+Mit `just workflow-check` den gesamten Ablauf mit synthetischen Beispielen
+in einer isolierten Testumgebung prüfen. Das umfasst auch die Wiederholung
+von Aufträgen, den Originalabruf und das Vollstorno. Der SMTP-Transport wird
+simuliert. `just proof` erzeugt zusätzlich Testbelege unter `data/demo/`.
 
-```bash
-url=http://127.0.0.1:8080/v1/invoices
-curl -fsS -H "X-API-Key: $INVOICE_KEY" -H "Content-Type: application/json" \
-  -H "Idempotency-Key: demo-rechnung-1" --data-binary @examples/invoice.json "$url"
-```
-
-Die zurückgegebene `id` als `INVOICE_ID` setzen. Bei HTTP 202 dem Header
-`Location` folgen und `Retry-After` beachten. Erst im Zustand `issued`
-sind PDF und XML abrufbar. Bei einem Ausfall des PDF-Prüfers liefert der Dienst
-HTTP 503. Nach der angegebenen Wartezeit denselben Auftrag mit demselben
-Schlüssel erneut senden. Fehlgeschlagene Prüfungen verbrauchen keine Nummer.
-So lässt sich das Original prüfen und stornieren.
-
-```bash
-curl -fsS -H "X-API-Key: $INVOICE_KEY" "$url/$INVOICE_ID"
-curl -fsS -H "X-API-Key: $INVOICE_KEY" "$url/$INVOICE_ID/pdf" --output data/rechnung.pdf
-curl -fsS -H "X-API-Key: $INVOICE_KEY" -H "Content-Type: application/json" \
-  -H "Idempotency-Key: demo-storno-1" --data-binary @examples/cancellation.json \
-  "$url/$INVOICE_ID/cancellations"
-```
+Die [Anleitung zur CLI](docs/cli.md#vom-entwurf-zum-original) führt am
+laufenden Dienst durch die bestätigte Ausstellung. Die REST-Aufrufe und
+Ergebnisse beschreibt der [API-Vertrag](docs/vertraege.md#api).
 
 Pro Aussteller und neuem Auftrag einen eindeutigen `Idempotency-Key`
 wählen. Bei Zeitüberschreitung denselben Schlüssel, Inhalt, Zielbeleg und
@@ -163,6 +149,8 @@ Widerruf über `uv run invoices revoke-key "$DIGEST"`.
 | `GET /v1/invoices/{id}` | `invoice:read` | Status, Summen, Bezüge und SHA-256 |
 | `GET /v1/invoices/{id}/pdf` oder `/xml` | `invoice:read` | Gesichertes Original bzw. eingebettetes XML |
 | `POST /v1/invoices/{id}/cancellations` | `invoice:cancel` | [Vollstorno mit Grund](schemas/cancellation.v1.json) |
+| `GET /v1/issuer/smtp` und `PUT /v1/issuer/smtp` | `smtp:manage` | E-Mail-Zugang des Unternehmens |
+| `GET /v1/invoices/{id}/deliveries` und `POST /v1/invoices/{id}/deliveries` | `invoice:send` | Versandverlauf und neuer Versandauftrag |
 
 Änderungen an Profil und Logo erwarten die aktuelle Nummer im Header `X-Issuer-Version`.
 Veraltete Versionen ergeben HTTP 409. Eine Vorschau liefert

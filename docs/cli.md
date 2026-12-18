@@ -1,0 +1,114 @@
+# Rechnungen mit CLI und LLM-Skill
+
+Die Rechnungsbefehle von `invoices` sprechen mit derselben REST-API wie eine
+externe Integration. Sie verwenden ausschließlich die Rechte eines API-Schlüssels.
+Für die lokale Verwaltung von Ausstellern, Schlüsseln, Archiv und SMTP bleibt
+die [Betreiber-CLI](../README.md#lokal-ausprobieren) mit Datenbankzugriff zuständig.
+
+## Verbindung und Rechte
+
+Nach `uv sync --locked` im Projekt `uv run invoices` verwenden. Bei aktivierter
+virtueller Umgebung ist das Programm direkt als `invoices` verfügbar.
+
+- `INVOICE_URL` bezeichnet den vertrauenswürdigen Ursprung des laufenden Dienstes
+  ohne Pfad oder Zugangsdaten. Standard ist `http://127.0.0.1:8080`. HTTP ist
+  nur für `127.0.0.1` und `[::1]` zulässig. Extern HTTPS mit gültigem Zertifikat
+  verwenden. Der Client folgt keinen Weiterleitungen.
+- `INVOICE_KEY` über einen geschützten Prozesskontext bereitstellen. Keine
+  Schlüssel in Argumente, Konfigurationsdateien im Projekt oder Chat übernehmen.
+  Vor dem ersten Auftrag und nach jedem Kontowechsel mit `invoices issuer`
+  prüfen, für welches Unternehmen der Zugang eingerichtet ist.
+- Für Agenten einen eigenen eingeschränkten Zugang verwenden. Betreiberbefehle,
+  Datenbankzugang und SMTP-Geheimnisse getrennt halten. Für einen reinen
+  Vorschauzugang genügen `issuer:read` und `invoice:preview`.
+
+| Befehl | Benötigtes Recht | Ergebnis |
+| --- | --- | --- |
+| `issuer` | `issuer:read` | Profil mit Version und Logo-Status |
+| `preview INPUT --output PFAD` | `invoice:preview` | Vorschau-PDF, SHA-256 und Fingerabdruck |
+| `issue INPUT --fingerprint HASH --idempotency-key KEY --confirm` | `invoice:issue` | Ausstellungsauftrag mit ID und Status |
+| `list-invoices [--limit N] [--cursor N]` | `invoice:read` | Belegliste mit `next_cursor` |
+| `status ID` | `invoice:read` | Status, Summen, Bezüge und SHA-256 |
+| `download ID --format pdf --output PFAD` | `invoice:read` | Original und SHA-256, wahlweise `--format xml` |
+| `cancel ID INPUT --idempotency-key KEY --confirm` | `invoice:cancel` | Vollstorno als neuer Beleg |
+| `send ID INPUT --idempotency-key KEY --confirm` | `invoice:send` | Versandauftrag für ein ausgestelltes Original |
+| `deliveries ID` | `invoice:send` | Versandhistorie des Belegs |
+
+`INPUT` ist der Pfad zur JSON-Datei oder `-` für die Standardeingabe.
+Die maximale Größe beträgt 256 KiB. `ID` ist die UUID des Belegs. Zielpfade
+für Dokumente müssen neu sein, ihr Verzeichnis muss existieren. Der Client
+speichert Dateien mit privaten Zugriffsrechten und benötigt dafür ein
+Dateisystem mit Unterstützung für harte Links.
+
+## Vom Entwurf zum Original
+
+Der [Einstieg](../README.md#lokal-ausprobieren) richtet den Testzugang ein.
+Nach der Vorschau die PDF und die Ausstellerdaten prüfen. Den Wert von
+`fingerprint` aus dem JSON-Ergebnis übernehmen. Vor dem bestätigten Aufruf
+eine frische Kennung pro Vorgang wählen und zusammen mit dem Fingerabdruck
+und der unveränderlichen Eingabereferenz geschützt sichern. Eine UUID eignet
+sich als Idempotenzkennung. Sie ist vom API-Schlüssel unabhängig.
+
+```bash
+invoices issuer
+invoices preview examples/invoice.json --output entwurf.pdf
+```
+
+Nach Freigabe mit den gesicherten Werten ausstellen.
+
+```bash
+invoices issue examples/invoice.json --fingerprint "$FINGERPRINT" \
+  --idempotency-key "$ISSUE_KEY" --confirm
+```
+
+Die zurückgegebene `id` als `INVOICE_ID` verwenden. Bei `archive_pending`
+nach 30 Sekunden erneut den Status abfragen. Erst bei `issued` beide Dateien
+abrufen und die PDF-Prüfsumme mit `sha256` im Status vergleichen.
+
+```bash
+invoices status "$INVOICE_ID"
+invoices download "$INVOICE_ID" --format pdf --output rechnung.pdf
+invoices download "$INVOICE_ID" --format xml --output rechnung.xml
+```
+
+Für ein Vollstorno Original und Grund erneut prüfen und die Stornierung
+gesondert freigeben. Eine eigene Kennung verwenden und den neuen Beleg über
+seine eigene ID abrufen.
+
+```bash
+invoices cancel "$INVOICE_ID" examples/cancellation.json \
+  --idempotency-key "$CANCEL_KEY" --confirm
+```
+
+Für den [Versand](versand.md) enthält die separate Eingabe genau eine Adresse,
+etwa `{"recipient":"ziel@example.org"}`. Wenn die Ausstellung oder das Storno
+bereits `email_to` enthalten, verlangt die CLI zusätzlich `--confirm-send`
+und der Dienst das Recht `invoice:send`. Die Felder `email_to` und
+`replaces_invoice_id` gehören nur in den entsprechenden verbindlichen Auftrag.
+Sie sind vom Fingerabdruck der Vorschau ausgenommen und separat zu prüfen.
+
+## Nach einer Unterbrechung
+
+- Exit 0 liefert JSON. Auch ein angenommener, noch laufender Auftrag kann
+  erfolgreich zurückkehren. Entscheidend ist der Wert von `status`.
+- Nach verlorener Antwort denselben Befehl mit demselben Konto, derselben
+  Eingabe, Kennung, Ziel-ID und gegebenenfalls demselben Fingerabdruck erneut
+  aufrufen. Sobald die ID vorliegt, den Status über diese ID lesen. Bei
+  fehlender Kennung den Vorgang klären, bevor ein neuer Auftrag erteilt wird.
+- Exit 2 meldet einen Fehler auf der Standardfehlerausgabe. Bei einer
+  vertragsgemäßen API-Fehlermeldung enthält das JSON `status`, `code`,
+  `message`, `field`, `request_id` und gegebenenfalls `retry_after` in Sekunden.
+  Lokale Fehler erscheinen als kurzer Text. Bei 409 zuerst den Konflikt klären.
+  Bei 503 die Wartezeit beachten. Die CLI sendet keinen automatischen zweiten
+  Auftrag. Automatische Archiv- und Versandversuche des Dienstes laufen separat.
+
+## Agenten einrichten
+
+Der [offizielle Skill](../.agents/skills/invoice-service-germany/SKILL.md) liegt
+im Projekt. Für ein anderes Projekt den gesamten Ordner
+`.agents/skills/invoice-service-germany/` einschließlich `assets/` übernehmen.
+Die CLI muss im Suchpfad des Agenten liegen. Den API-Zugang über die Umgebung
+bereitstellen. Ein Beispiel für einen ersten Auftrag ist „Nutze
+`$invoice-service-germany` und erstelle aus meiner JSON-Datei eine Vorschau.
+Warte vor der Ausstellung auf meine Freigabe.“ Der Skill enthält getrennte
+Schritte für Freigabe, Wiederaufnahme, Vollstorno und Versand.

@@ -1,6 +1,10 @@
+import hashlib
+import io
 import json
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -11,6 +15,7 @@ from sqlalchemy.orm import Session
 from invoices.api import create_app
 from invoices.cli import main
 from invoices.database import ApiKey, engine_for, key_digest
+from invoices.issuers import IssuerView
 
 
 def test_operator_lifecycle(
@@ -70,3 +75,539 @@ def test_argument_errors_hide_secrets(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         main()
     assert secret not in capsys.readouterr().err
+
+
+KEY = "isg_SYNTHETIC_SECRET"
+DIGEST = "a" * 64
+INVOICE_ID = "00000000-0000-4000-8000-000000000001"
+PDF = b"%PDF-1.7\nsynthetic document\n"
+XML = b"<?xml version='1.0'?><invoice/>"
+ISSUER = {
+    "version": 1,
+    "profile": {
+        "name": "Beispielstudio GmbH",
+        "street": "Musterweg 1",
+        "postal_code": "20095",
+        "city": "Hamburg",
+        "country": "DE",
+        "tax_number": "22/123/45678",
+        "tax_category": "standard",
+        "payment_terms_days": 14,
+        "iban": None,
+    },
+    "has_logo": False,
+}
+INVOICE = {
+    "id": INVOICE_ID,
+    "number": "2026-001",
+    "status": "issued",
+    "issue_date": "2026-12-18",
+    "reference": "synthetic-1",
+    "original_id": None,
+    "cancellation_id": None,
+    "replaces_invoice_id": None,
+    "net_cents": 320000,
+    "tax_cents": 60800,
+    "gross_cents": 380800,
+    "sha256": "b" * 64,
+    "error": None,
+    "rules": "de-1",
+}
+DELIVERY = {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "recipient": "test@example.org",
+    "status": "queued",
+    "attempts": 0,
+    "error": None,
+    "created_at": 1760000000,
+    "next_attempt_at": None,
+    "history": [],
+}
+
+
+@dataclass
+class ResponseStub:
+    status: int = 200
+    body: bytes = field(default_factory=lambda: json.dumps(ISSUER).encode())
+    headers: dict[str, str] = field(default_factory=lambda: {"content-type": "application/json"})
+
+    def getheader(self, name: str, default: str | None = None) -> str | None:
+        return self.headers.get(name.lower(), default)
+
+    def read(self) -> bytes:
+        return self.body
+
+
+@dataclass
+class TransportStub:
+    response: ResponseStub = field(default_factory=ResponseStub)
+    connections: list[tuple[str, str, int | None]] = field(default_factory=list)
+    requests: list[tuple[str, str, bytes | None, dict[str, str]]] = field(default_factory=list)
+    closed: int = 0
+    failure: Exception | None = None
+
+    def factory(self, scheme: str) -> Any:
+        def connect(host: str, port: int | None = None, **_: Any) -> Any:
+            self.connections.append((scheme, host, port))
+            return self
+
+        return connect
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.requests.append((method, path, body, headers or {}))
+
+    def getresponse(self) -> ResponseStub:
+        if self.failure:
+            raise self.failure
+        return self.response
+
+    def close(self) -> None:
+        self.closed += 1
+
+    def reply(
+        self,
+        body: bytes,
+        content_type: str,
+        status: int = 200,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        self.response = ResponseStub(
+            status, body, {"content-type": content_type, **(headers or {})}
+        )
+
+    def reply_json(self, value: object, status: int = 200) -> None:
+        self.reply(json.dumps(value).encode(), "application/json", status)
+
+    def last_request(self) -> tuple[str, str, bytes | None, dict[str, str]]:
+        method, path, body, headers = self.requests[-1]
+        return method, path, body, {key.lower(): value for key, value in headers.items()}
+
+
+@dataclass
+class CliRunner:
+    monkeypatch: pytest.MonkeyPatch
+    capsys: pytest.CaptureFixture[str]
+    transport: TransportStub
+
+    def run(self, *args: str, stdin: str = "") -> tuple[int, str, str]:
+        self.monkeypatch.setattr(sys, "argv", ["invoices", *args])
+        self.monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+        try:
+            main()
+            code = 0
+        except SystemExit as exc:
+            assert isinstance(exc.code, int)
+            code = exc.code
+        captured = self.capsys.readouterr()
+        assert KEY not in captured.out + captured.err
+        return code, captured.out, captured.err
+
+
+@pytest.fixture
+def workflow_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> CliRunner:
+    transport = TransportStub()
+    monkeypatch.setattr("http.client.HTTPConnection", transport.factory("http"))
+    monkeypatch.setattr("http.client.HTTPSConnection", transport.factory("https"))
+    monkeypatch.setenv("INVOICE_KEY", KEY)
+    monkeypatch.delenv("INVOICE_URL", raising=False)
+    return CliRunner(monkeypatch, capsys, transport)
+
+
+def test_issuer_und_status_verwenden_geschuetzte_api(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    code, out, err = cli.run("issuer")
+    assert (code, json.loads(out), err) == (0, ISSUER, "")
+    method, path, body, headers = cli.transport.last_request()
+    assert (method, path, body) == ("GET", "/v1/issuer", None)
+    assert headers["x-api-key"] == KEY
+    assert cli.transport.connections == [("http", "127.0.0.1", 8080)]
+    assert cli.transport.closed == 1
+    cli.transport.reply_json(INVOICE)
+    code, out, err = cli.run("status", INVOICE_ID)
+    assert (code, json.loads(out), err) == (0, INVOICE, "")
+    assert cli.transport.last_request()[:3] == ("GET", f"/v1/invoices/{INVOICE_ID}", None)
+
+
+def test_liste_und_versandverlauf(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    page = {"items": [INVOICE], "next_cursor": None}
+    cli.transport.reply_json(page)
+    code, out, err = cli.run("list-invoices", "--limit", "12", "--cursor", "45")
+    assert (code, json.loads(out), err) == (0, page, "")
+    method, path, body, _ = cli.transport.last_request()
+    from urllib.parse import parse_qs, urlsplit
+
+    url = urlsplit(path)
+    assert (method, url.path, body) == ("GET", "/v1/invoices", None)
+    assert parse_qs(url.query) == {"limit": ["12"], "cursor": ["45"]}
+    cli.transport.reply_json([DELIVERY])
+    code, out, err = cli.run("deliveries", INVOICE_ID)
+    assert (code, json.loads(out), err) == (0, [DELIVERY], "")
+    assert cli.transport.last_request()[:3] == (
+        "GET",
+        f"/v1/invoices/{INVOICE_ID}/deliveries",
+        None,
+    )
+
+
+def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path: Path) -> None:
+    cli = workflow_cli
+    source = tmp_path / "auftrag.json"
+    payload = {"external_reference": "synthetisch-1", "lines": [{"description": "Prüfung"}]}
+    source.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    output = tmp_path / "entwurf.pdf"
+    cli.transport.reply(PDF, "application/pdf", headers={"x-preview-fingerprint": DIGEST})
+    code, out, err = cli.run("preview", str(source), "--output", str(output))
+    assert (code, err) == (0, "")
+    result = json.loads(out)
+    assert result["fingerprint"] == DIGEST
+    assert result["sha256"] == hashlib.sha256(PDF).hexdigest()
+    assert output.read_bytes() == PDF
+    method, path, body, headers = cli.transport.last_request()
+    assert (method, path) == ("POST", "/v1/invoices/preview")
+    assert body is not None and json.loads(body) == payload
+    assert headers["content-type"] == "application/json"
+    assert headers["x-api-key"] == KEY
+    pending = INVOICE | {"status": "archive_pending", "sha256": None}
+    cli.transport.reply_json(pending, 202)
+    code, out, err = cli.run(
+        "issue",
+        "-",
+        "--fingerprint",
+        DIGEST,
+        "--idempotency-key",
+        "synthetic-1",
+        "--confirm",
+        stdin=json.dumps(payload, ensure_ascii=False),
+    )
+    assert (code, json.loads(out), err) == (0, pending, "")
+    method, path, body, headers = cli.transport.last_request()
+    assert (method, path) == ("POST", "/v1/invoices")
+    assert body is not None and json.loads(body) == payload
+    assert headers["x-preview-fingerprint"] == DIGEST
+    assert headers["idempotency-key"] == "synthetic-1"
+
+
+def test_storno_und_versand_verwenden_eigene_schluessel(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    for action, suffix, payload in (
+        ("cancel", "cancellations", {"reason": "Auftrag aufgehoben"}),
+        ("send", "deliveries", {"recipient": "test@example.org"}),
+    ):
+        response = INVOICE if action == "cancel" else DELIVERY
+        cli.transport.reply_json(response, 202)
+        code, out, err = cli.run(
+            action,
+            INVOICE_ID,
+            "-",
+            "--idempotency-key",
+            f"synthetic-{action}",
+            "--confirm",
+            stdin=json.dumps(payload),
+        )
+        assert (code, json.loads(out), err) == (0, response, "")
+        method, path, body, headers = cli.transport.last_request()
+        assert (method, path) == ("POST", f"/v1/invoices/{INVOICE_ID}/{suffix}")
+        assert body is not None and json.loads(body) == payload
+        assert headers["idempotency-key"] == f"synthetic-{action}"
+
+
+@pytest.mark.parametrize(
+    "extension,content,media", [("pdf", PDF, "application/pdf"), ("xml", XML, "application/xml")]
+)
+def test_download_sichert_bytes_und_pruefsumme(
+    workflow_cli: CliRunner, tmp_path: Path, extension: str, content: bytes, media: str
+) -> None:
+    cli = workflow_cli
+    cli.transport.reply(content, media)
+    target = tmp_path / f"beleg.{extension}"
+    code, out, err = cli.run("download", INVOICE_ID, "--format", extension, "--output", str(target))
+    assert (code, err) == (0, "")
+    assert json.loads(out)["sha256"] == hashlib.sha256(content).hexdigest()
+    assert target.read_bytes() == content
+    assert cli.transport.last_request()[:3] == (
+        "GET",
+        f"/v1/invoices/{INVOICE_ID}/{extension}",
+        None,
+    )
+
+
+def test_vorhandene_dateien_bleiben_unveraendert(workflow_cli: CliRunner, tmp_path: Path) -> None:
+    cli = workflow_cli
+    target = tmp_path / "original.pdf"
+    target.write_bytes(b"existing")
+    cli.transport.reply(PDF, "application/pdf", headers={"x-preview-fingerprint": DIGEST})
+    assert cli.run("preview", "-", "--output", str(target), stdin="{}")[0] == 2
+    assert target.read_bytes() == b"existing"
+    assert cli.run("download", INVOICE_ID, "--format", "pdf", "--output", str(target))[0] == 2
+    assert target.read_bytes() == b"existing"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("issue", "-", "--fingerprint", DIGEST, "--idempotency-key", "key"),
+        ("cancel", INVOICE_ID, "-", "--idempotency-key", "key"),
+        ("send", INVOICE_ID, "-", "--idempotency-key", "key"),
+        ("issue", "-", "--fingerprint", DIGEST, "--idempotency-key", "key", "--conf"),
+        ("download", INVOICE_ID, "--format", "pdf", "--out", "unused"),
+    ],
+)
+def test_freigabe_und_vollstaendige_optionen_sind_pflicht(
+    workflow_cli: CliRunner, args: tuple[str, ...]
+) -> None:
+    assert workflow_cli.run(*args, stdin="{}")[0] == 2
+    assert not workflow_cli.transport.requests
+
+
+def test_api_fehler_und_wiederholungsfrist(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    error = {
+        "code": "invalid_lines",
+        "message": "Bitte prüfen Sie die Position.",
+        "field": "body.lines.0.tax_category",
+        "request_id": "synthetic-request-id",
+    }
+    cli.transport.reply(
+        json.dumps(error).encode(), "application/json", 503, headers={"retry-after": "5"}
+    )
+    code, out, err = cli.run("status", INVOICE_ID)
+    assert (code, out) == (2, "")
+    result = json.loads(err)
+    assert result == error | {"status": 503, "retry_after": 5}
+    assert cli.transport.closed == 1
+
+
+def test_redirect_wird_nie_verfolgt(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    cli.transport.reply(
+        b"redirect", "text/plain", 302, headers={"location": "https://example.org/steal"}
+    )
+    code, out, err = cli.run("issuer")
+    assert (code, out) == (2, "")
+    assert err and "redirect" not in err
+    assert len(cli.transport.connections) == len(cli.transport.requests) == 1
+    assert cli.transport.closed == 1
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.org",
+        "http://localhost:8080",
+        "http://127.0.0.2:8080",
+        "https://example.org/v1",
+        "https://user:password@example.org",
+        "https://example.org?token=secret",
+        "https://example.org#fragment",
+        "not-a-url",
+    ],
+)
+def test_unsichere_oder_ungueltige_origin_wird_abgewiesen(
+    workflow_cli: CliRunner, url: str
+) -> None:
+    cli = workflow_cli
+    cli.monkeypatch.setenv("INVOICE_URL", url)
+    code, out, err = cli.run("issuer")
+    assert (code, out) == (2, "")
+    assert err and url not in err
+    assert not cli.transport.connections
+
+
+@pytest.mark.parametrize(
+    "url,scheme,host,port",
+    [
+        ("https://billing.example.org:8443", "https", "billing.example.org", 8443),
+        ("http://[::1]:8080", "http", "::1", 8080),
+    ],
+)
+def test_erlaubte_origins(
+    workflow_cli: CliRunner, url: str, scheme: str, host: str, port: int
+) -> None:
+    cli = workflow_cli
+    cli.monkeypatch.setenv("INVOICE_URL", url)
+    assert cli.run("issuer")[0] == 0
+    assert cli.transport.connections == [(scheme, host, port)]
+
+
+def test_ohne_schluessel_und_mit_headerumbruch_keine_anfrage(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    for key in (None, "synthetic\r\nInjected: yes"):
+        if key is None:
+            cli.monkeypatch.delenv("INVOICE_KEY", raising=False)
+        else:
+            cli.monkeypatch.setenv("INVOICE_KEY", key)
+        assert cli.run("issuer")[0] == 2
+        assert not cli.transport.connections
+
+
+def test_zeitueberschreitung_ist_vertraulich(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    cli.transport.failure = TimeoutError(f"private diagnostic {KEY}")
+    code, out, err = cli.run("issuer")
+    assert (code, out) == (2, "")
+    assert err and "private diagnostic" not in err
+    assert cli.transport.closed == 1
+
+
+@pytest.mark.parametrize(
+    "body", [b"private response", b"{", b"[]", b'{"message":"private response"}']
+)
+def test_fehlerhafte_api_fehler_lecken_keine_rohdaten(workflow_cli: CliRunner, body: bytes) -> None:
+    cli = workflow_cli
+    cli.transport.reply(body, "application/json", 500)
+    code, out, err = cli.run("issuer")
+    assert (code, out) == (2, "")
+    assert err and "private response" not in err
+
+
+@pytest.mark.parametrize(
+    "body,media", [(b"{", "application/json"), (b"private response", "text/plain")]
+)
+def test_fehlerhafte_erfolgsantworten_sind_fehler(
+    workflow_cli: CliRunner, body: bytes, media: str
+) -> None:
+    cli = workflow_cli
+    cli.transport.reply(body, media)
+    code, out, err = cli.run("issuer")
+    assert (code, out) == (2, "")
+    assert err and "private response" not in err
+
+
+@pytest.mark.parametrize(
+    "body,media,headers",
+    [
+        (PDF, "application/pdf", {}),
+        (PDF, "application/pdf", {"x-preview-fingerprint": "invalid"}),
+        (b"not a PDF", "application/pdf", {"x-preview-fingerprint": DIGEST}),
+        (PDF, "text/plain", {"x-preview-fingerprint": DIGEST}),
+    ],
+)
+def test_ungueltige_vorschau_wird_nicht_gespeichert(
+    workflow_cli: CliRunner, tmp_path: Path, body: bytes, media: str, headers: dict[str, str]
+) -> None:
+    cli = workflow_cli
+    cli.transport.reply(body, media, headers=headers)
+    target = tmp_path / "entwurf.pdf"
+    code, out, err = cli.run("preview", "-", "--output", str(target), stdin="{}")
+    assert (code, out) == (2, "")
+    assert err and not target.exists()
+
+
+@pytest.mark.parametrize(
+    "extension,body,media",
+    [
+        ("pdf", b"bad", "application/pdf"),
+        ("xml", b"bad", "application/xml"),
+        ("pdf", PDF, "text/plain"),
+    ],
+)
+def test_ungueltiger_download_wird_nicht_gespeichert(
+    workflow_cli: CliRunner, tmp_path: Path, extension: str, body: bytes, media: str
+) -> None:
+    cli = workflow_cli
+    cli.transport.reply(body, media)
+    target = tmp_path / f"beleg.{extension}"
+    code, out, err = cli.run("download", INVOICE_ID, "--format", extension, "--output", str(target))
+    assert (code, out) == (2, "")
+    assert err and not target.exists()
+
+
+@pytest.mark.parametrize("stdin", ["{", "[]", "null", '"private input"'])
+def test_json_eingabe_muss_objekt_sein(workflow_cli: CliRunner, tmp_path: Path, stdin: str) -> None:
+    cli = workflow_cli
+    code, out, err = cli.run("preview", "-", "--output", str(tmp_path / "entwurf.pdf"), stdin=stdin)
+    assert (code, out) == (2, "")
+    assert err and "private input" not in err
+    assert not cli.transport.connections
+
+
+def test_versteckter_versand_benoetigt_zusaetzliche_freigabe(workflow_cli: CliRunner) -> None:
+    cli = workflow_cli
+    args = ("issue", "-", "--fingerprint", DIGEST, "--idempotency-key", "synthetic", "--confirm")
+    payload = '{"email_to":"test@example.org"}'
+    assert cli.run(*args, stdin=payload)[0] == 2
+    assert not cli.transport.requests
+    cli.transport.reply_json(INVOICE)
+    assert cli.run(*args, "--confirm-send", stdin=payload)[0] == 0
+    assert len(cli.transport.requests) == 1
+
+
+def test_vertragswidrige_antworten_und_ausgegebene_schluessel_werden_abgewiesen(
+    workflow_cli: CliRunner,
+) -> None:
+    cli = workflow_cli
+    for payload in ({"status": "issued"}, ISSUER | {"has_logo": KEY}):
+        cli.transport.reply_json(payload)
+        code, out, err = cli.run("issuer")
+        assert (code, out) == (2, "")
+        assert err
+    error = {"code": "forbidden", "message": KEY, "field": None, "request_id": "synthetic-id"}
+    cli.transport.reply_json(error, 403)
+    code, out, err = cli.run("issuer")
+    assert (code, out) == (2, "")
+    assert err
+
+
+def test_workflow_benoetigt_keine_datenbank(workflow_cli: CliRunner) -> None:
+    def fail_database(*_: object) -> None:
+        pytest.fail("Workflow darf keine Datenbank öffnen")
+
+    workflow_cli.monkeypatch.setattr("invoices.cli.engine_for", fail_database)
+    assert workflow_cli.run("issuer")[0] == 0
+
+
+@pytest.mark.parametrize("fingerprint,key", [("invalid", "safe"), (DIGEST, "bad\nheader")])
+def test_ungueltige_header_werden_lokal_abgewiesen(
+    workflow_cli: CliRunner, fingerprint: str, key: str
+) -> None:
+    code, out, err = workflow_cli.run(
+        "issue",
+        "-",
+        "--fingerprint",
+        fingerprint,
+        "--idempotency-key",
+        key,
+        "--confirm",
+        stdin="{}",
+    )
+    assert (code, out) == (2, "")
+    assert err and not workflow_cli.transport.connections
+
+
+@pytest.mark.parametrize("source", ["stdin", "file"])
+def test_zu_grosse_utf8_eingabe_oeffnet_keine_verbindung(
+    workflow_cli: CliRunner, tmp_path: Path, source: str
+) -> None:
+    payload = json.dumps({"text": "ü" * (128 * 1024)}, ensure_ascii=False)
+    assert len(payload) < 256 * 1024 < len(payload.encode("utf-8"))
+    path = tmp_path / "auftrag.json"
+    path.write_text(payload, encoding="utf-8")
+    code, out, err = workflow_cli.run(
+        "preview",
+        "-" if source == "stdin" else str(path),
+        "--output",
+        str(tmp_path / "entwurf.pdf"),
+        stdin=payload,
+    )
+    assert (code, out) == (2, "")
+    assert err and not workflow_cli.transport.connections
+
+
+def test_schluessel_im_gueltigen_ausstellerprofil_wird_nicht_ausgegeben(
+    workflow_cli: CliRunner,
+) -> None:
+    payload = json.loads(json.dumps(ISSUER))
+    payload["profile"]["name"] = f"Beispiel {KEY} GmbH"
+    IssuerView.model_validate_json(json.dumps(payload))
+    workflow_cli.transport.reply_json(payload)
+    code, out, err = workflow_cli.run("issuer")
+    assert (code, out) == (2, "")
+    assert err

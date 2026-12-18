@@ -26,29 +26,22 @@ from invoices.archive_settings import (
     update_settings,
 )
 from invoices.contracts import (
+    MAX_BODY_BYTES,
     InvoiceRequest,
     IssuerSnapshot,
-    Record,
     Scope,
 )
 from invoices.database import ApiKey, database_url, engine_for, key_digest
 from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
-from invoices.errors import Problem
+from invoices.errors import Error, Problem
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
 from invoices.routes import Digest, billing_routes, preview_response
 from invoices.ui import ui_routes
 from invoices.ui.access import ui_access
-
-
-class Error(Record):
-    code: str
-    message: str
-    field: str | None
-    request_id: str
 
 
 def error_response(problem: Problem) -> JSONResponse:
@@ -76,7 +69,7 @@ class BodyLimit:
             if event["type"] == "http.disconnect":
                 return
             data.extend(event.get("body", b""))
-            if len(data) > 262144:
+            if len(data) > MAX_BODY_BYTES:
                 response = error_response(Problem(413, "too_large", "Die Anfrage ist zu groß."))
                 await response(scope, receive, send)
                 return

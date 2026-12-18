@@ -13,6 +13,8 @@ from pydantic import (
     model_validator,
 )
 
+MAX_BODY_BYTES = 262144
+
 type Label = Annotated[
     str,
     StringConstraints(

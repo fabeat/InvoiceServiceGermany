@@ -1,7 +1,7 @@
 import secrets
 from collections.abc import Callable
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -21,7 +21,7 @@ from invoices.contracts import (
 )
 from invoices.documents import render_preview
 from invoices.documents.validation import embedded_xml
-from invoices.errors import Problem
+from invoices.errors import Error, Problem
 from invoices.mail_contracts import DeliveryView, SendRequest
 from invoices.originals import original_pdf
 from invoices.service import fingerprint, prepare_preview
@@ -120,7 +120,15 @@ def billing_routes(
     router = APIRouter(prefix="/v1/invoices")
     reader = Depends(authorize("invoice:read"))
 
-    @router.post("", responses={202: {"model": InvoiceView}})
+    location = {"schema": {"type": "string"}}
+    retry = {"schema": {"type": "integer", "minimum": 1}}
+    submission_responses: dict[int | str, dict[str, Any]] = {
+        200: {"model": InvoiceView, "headers": {"Location": location}},
+        202: {"model": InvoiceView, "headers": {"Location": location, "Retry-After": retry}},
+        503: {"model": Error, "headers": {"Retry-After": retry}},
+    }
+
+    @router.post("", responses=submission_responses)
     def issue(
         request: Request,
         response: Response,
@@ -135,7 +143,7 @@ def billing_routes(
             db, archive, request.state.actor, response, issuer, key, payload, expected=expected
         )
 
-    @router.post("/{invoice_id}/cancellations", responses={202: {"model": InvoiceView}})
+    @router.post("/{invoice_id}/cancellations", responses=submission_responses)
     def cancel(
         request: Request,
         response: Response,
@@ -152,7 +160,11 @@ def billing_routes(
 
     sender = Depends(authorize("invoice:send"))
 
-    @router.post("/{invoice_id}/deliveries", status_code=202)
+    @router.post(
+        "/{invoice_id}/deliveries",
+        status_code=202,
+        responses={202: {"headers": {"Location": location}}},
+    )
     def send_invoice(
         invoice_id: UUID,
         request: Request,

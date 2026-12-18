@@ -179,6 +179,7 @@ jobs:
           bash tools/install-verapdf.sh "$RUNNER_TEMP/vera"
           echo "$RUNNER_TEMP/vera" >> "$GITHUB_PATH"
       - run: just proof
+      - run: just workflow-check
       - uses: actions/setup-node@v4
         with:
           node-version: "24"

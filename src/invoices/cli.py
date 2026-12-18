@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from invoices import mailing
+from invoices import client, mailing
 from invoices.archive import ArchiveError
 from invoices.archive_settings import ArchiveChange, get_settings, update_settings
 from invoices.contracts import Issuer
@@ -50,7 +50,46 @@ def main() -> None:
     key.add_argument("issuer_id", type=UUID)
     key.add_argument("--scope", choices=SCOPES, action="append", required=True)
     subs.add_parser("revoke-key").add_argument("digest")
+    for action, description in (
+        ("issuer", "Aussteller des API-Schlüssels anzeigen"),
+        ("preview", "Vorschau mit Fingerabdruck erstellen"),
+        ("issue", "Bestätigte Rechnung ausstellen"),
+        ("list-invoices", "Belege auflisten"),
+        ("status", "Belegstatus abrufen"),
+        ("download", "Original abrufen"),
+        ("cancel", "Vollstorno ausstellen"),
+        ("send", "Original per E-Mail versenden"),
+        ("deliveries", "Versandverlauf abrufen"),
+    ):
+        command = subs.add_parser(action, help=description, allow_abbrev=False)
+        command.set_defaults(workflow=True)
+        if action in {"status", "download", "cancel", "send", "deliveries"}:
+            command.add_argument("invoice_id", type=UUID)
+        if action in {"preview", "issue", "cancel", "send"}:
+            command.add_argument("input", help="JSON-Datei oder - für die Standardeingabe")
+        if action in {"issue", "cancel", "send"}:
+            command.add_argument("--idempotency-key", required=True)
+            command.add_argument("--confirm", action="store_true", required=True)
+        if action in {"issue", "cancel"}:
+            command.add_argument(
+                "--confirm-send", action="store_true", help="Versand an email_to bestätigen"
+            )
+        if action == "issue":
+            command.add_argument("--fingerprint", required=True)
+        if action in {"preview", "download"}:
+            command.add_argument("--output", type=Path, required=True)
+        if action == "download":
+            command.add_argument("--format", choices=("pdf", "xml"), required=True)
+        if action == "list-invoices":
+            command.add_argument("--limit", type=int)
+            command.add_argument("--cursor", type=int)
     args = parser.parse_args()
+    if getattr(args, "workflow", False):
+        try:
+            print(client.execute(args))
+        except client.ClientError as error:
+            parser.exit(2, f"{error}\n")
+        return
     engine = engine_for(database_url())
     try:
         if args.action in {"migrate", "check-db"}:

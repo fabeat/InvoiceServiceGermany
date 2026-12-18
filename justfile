@@ -22,6 +22,9 @@ proof:
     uv run --locked python tools/proof.py reference.pdf
     uv run --locked python tools/demo.py
 
+workflow-check:
+    uv run --locked python tools/browser_server.py --workflow
+
 proxy-check:
     bash tools/check-proxy.sh
 

@@ -11,16 +11,21 @@ import subprocess
 import sys
 import tempfile
 import time
+from hashlib import sha256
 from pathlib import Path
-from unittest.mock import Mock
+from typing import Any
+from unittest.mock import Mock, patch
 
 from cryptography.fernet import Fernet
+from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
 from invoices import smtp
 from invoices.api import create_app
 from invoices.contracts import Issuer
-from invoices.database import engine_for, migrate
+from invoices.database import engine_for, issue_key, migrate
+from invoices.mail_contracts import SMTPChange
+from invoices.mail_settings import update_settings
 from invoices.persistence import create_issuer
 
 
@@ -41,6 +46,70 @@ def interrupted(_signum: int, _frame: object) -> None:
 def browser_app():
     smtp.send = Mock(return_value="sent")
     return create_app()
+
+
+def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
+    assets = Path(".agents/skills/invoice-service-germany/assets").resolve()
+    env = dict(os.environ, INVOICE_URL=origin, INVOICE_KEY=token, SSL_CERT_FILE=str(cert))
+
+    def run(*args: str | Path) -> Any:
+        process = subprocess.run(
+            [Path(sys.executable).with_name("invoices"), *args],
+            env=env,
+            cwd=folder,
+            capture_output=True,
+            timeout=150,
+        )
+        if token.encode() in process.stdout + process.stderr or process.returncode:
+            raise RuntimeError(f"CLI check failed for {args[0]}")
+        return json.loads(process.stdout)
+
+    assert (
+        run("issuer")["profile"]["name"]
+        == json.loads(Path("examples/issuer.json").read_text())["name"]
+    )
+    data = assets / "invoice.json"
+    preview = run("preview", data, "--output", "preview.pdf")
+    assert not run("list-invoices")["items"]
+    issue = (
+        "issue",
+        data,
+        "--fingerprint",
+        preview["fingerprint"],
+        "--idempotency-key",
+        "issue-1",
+        "--confirm",
+    )
+    run(*issue)
+    invoice = run(*issue)
+    identifier = invoice["id"]
+    assert run("status", identifier)["gross_cents"] == 380800
+    assert len(run("list-invoices")["items"]) == 1
+    for extension in ("pdf", "xml"):
+        target = folder / f"invoice.{extension}"
+        result = run("download", identifier, "--format", extension, "--output", target)
+        assert result["sha256"] == sha256(target.read_bytes()).hexdigest()
+    pdf = folder / "invoice.pdf"
+    assert sha256(pdf.read_bytes()).hexdigest() == invoice["sha256"]
+    assert PdfReader(pdf).attachments["factur-x.xml"] == [(folder / "invoice.xml").read_bytes()]
+    send = ("send", identifier, assets / "send.json", "--idempotency-key", "send-1", "--confirm")
+    job = run(*send)
+    assert run(*send)["id"] == job["id"]
+    [delivery] = run("deliveries", identifier)
+    assert delivery["id"] == job["id"]
+    cancel = (
+        "cancel",
+        identifier,
+        assets / "cancellation.json",
+        "--idempotency-key",
+        "cancel-1",
+        "--confirm",
+    )
+    credit = run(*cancel)
+    assert run(*cancel)["id"] == credit["id"]
+    assert credit["original_id"] == identifier and credit["gross_cents"] == -380800
+    assert run("status", identifier)["cancellation_id"] == credit["id"]
+    print("CLI and skill workflow passed")
 
 
 def main() -> None:
@@ -80,6 +149,25 @@ def main() -> None:
                 profile = Issuer.model_validate_json(Path("examples/issuer.json").read_text())
                 issuer = create_issuer(session, profile)
                 issuer_id = str(issuer.issuer_id)
+                token = None
+                if sys.argv[1:] == ["--workflow"]:
+                    token = issue_key(
+                        session,
+                        issuer.issuer_id,
+                        (
+                            "issuer:read",
+                            "invoice:preview",
+                            "invoice:issue",
+                            "invoice:read",
+                            "invoice:send",
+                            "invoice:cancel",
+                        ),
+                    )
+            if token:
+                with patch.dict(os.environ, env):
+                    update_settings(
+                        database, issuer.issuer_id, SMTPChange(mode="global", version=1)
+                    )
         finally:
             database.dispose()
         env["UI_ACCESS"] = json.dumps(
@@ -166,6 +254,9 @@ def main() -> None:
                 time.sleep(0.1)
             else:
                 raise RuntimeError("The local browser test server did not start")
+            if token:
+                check_workflow(origin, folder, cert, token)
+                return
             print(json.dumps({"origin": origin, "secret": env["UI_PROXY_SECRET"]}), flush=True)
             # The parent closes stdin when the browser checks finish or the process exits.
             sys.stdin.buffer.read()
