@@ -32,6 +32,8 @@ def _prepare_attachments(request: InvoiceRequest) -> InvoiceRequest:
 
 
 def prepare_preview(request: InvoiceRequest, issuer: IssuerSnapshot, today: date) -> Preview:
+    if "template" not in request.model_fields_set:
+        request = request.model_copy(update={"template": issuer.profile.invoice_template})
     days = request.payment_terms_days
     if days is None:
         days = issuer.profile.payment_terms_days

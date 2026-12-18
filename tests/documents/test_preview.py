@@ -365,7 +365,7 @@ def test_vorlagen_sind_versioniert_und_unbekannte_ids_werden_abgewiesen(
     assert len(hashes) == 4
     assert (
         template_hash("classic")
-        == "995774fb06f470150f3dbb494e4459f231d0655e56b416e8b86909095706194e"
+        == "6c6913606621df6e25bb1cb8d872ec5ea389c50137b3773e425c02470731c213"
     )
     with pytest.raises(ValidationError):
         Template.model_validate({"id": "../classic"})
@@ -485,10 +485,15 @@ def test_plain_verwendet_zwei_schriftgroessen_und_haelt_logos_unbeschnitten(
 
 @pytest.mark.parametrize(
     ("akzent", "farbe"),
-    [("teal", (23, 104, 94)), ("navy", (32, 60, 104)), ("berry", (134, 40, 82))],
+    [
+        ("teal", (23, 104, 94)),
+        ("navy", (32, 60, 104)),
+        ("berry", (134, 40, 82)),
+        ("#fFeEdD", (255, 238, 221)),
+    ],
 )
 @pytest.mark.parametrize("storno", [False, True])
-def test_feste_akzente_aendern_keine_rechnungsdaten_auf_mehreren_seiten(
+def test_akzente_aendern_keine_rechnungsdaten_auf_mehreren_seiten(
     vorschau: Preview, akzent: str, farbe: tuple[int, int, int], storno: bool
 ) -> None:
     line = vorschau.request.lines[0].model_copy(update={"description": "Beratung für Qualität"})
@@ -519,9 +524,10 @@ def test_feste_akzente_aendern_keine_rechnungsdaten_auf_mehreren_seiten(
     assert farbe in _pdf_colors(result)
     text = " ".join(page.extract_text() for page in result.pages)
     assert ("Stornorechnung (381)" if storno else "Rechnungsnummer · RE-2026-001") in text
+    assert "else if" not in text
 
 
-def test_akzente_erscheinen_auch_in_der_vorschau_und_freie_werte_sind_verboten(
+def test_akzente_erscheinen_auch_in_der_vorschau_und_ungueltige_werte_sind_verboten(
     vorschau: Preview,
 ) -> None:
     selected = Template(id=vorschau.request.template.id, accent="berry")
@@ -531,9 +537,102 @@ def test_akzente_erscheinen_auch_in_der_vorschau_und_freie_werte_sind_verboten(
     reader = PdfReader(BytesIO(render_preview(preview)))
     assert (134, 40, 82) in _pdf_colors(reader)
     assert "ENTWURF" in reader.pages[0].extract_text()
-    for value in ("#ffffff", '#read("/etc/passwd")', "../palette.typ"):
+    for value in ("#fff", "#gg0000", '#read("/etc/passwd")', "../palette.typ"):
         with pytest.raises(ValidationError):
             Template.model_validate({"id": vorschau.request.template.id, "accent": value})
+
+
+def _contrast(first: tuple[int, ...], second: tuple[int, ...]) -> float:
+    def luminance(rgb: tuple[int, ...]) -> float:
+        channels = [value / 255 for value in rgb]
+        linear = [
+            value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+            for value in channels
+        ]
+        return sum(
+            weight * value for weight, value in zip((0.2126, 0.7152, 0.0722), linear, strict=True)
+        )
+
+    low, high = sorted((luminance(first), luminance(second)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def _text_colors(reader: PdfReader) -> list[tuple[str, tuple[int, ...]]]:
+    result: list[tuple[str, tuple[int, ...]]] = []
+    color: tuple[int, ...] = (0, 0, 0)
+
+    def before(operator: bytes, operands: list[object], *_: object) -> None:
+        nonlocal color
+        if operator == b"scn":
+            components = tuple(round(float(str(value)) * 255) for value in operands)
+            color = components * 3 if len(components) == 1 else components
+
+    def visit(text: str, *_: object) -> None:
+        if text.strip():
+            result.append((text, color))
+
+    for page in reader.pages:
+        page.extract_text(visitor_operand_before=before, visitor_text=visit)
+    return result
+
+
+@pytest.mark.parametrize(
+    ("accent", "rgb"),
+    [
+        ("#ffffff", (255, 255, 255)),
+        ("#000000", (0, 0, 0)),
+        ("#fEfDfC", (254, 253, 252)),
+        ("#123456", (18, 52, 86)),
+        ("#00FF00", (0, 255, 0)),
+        ("#fF00aA", (255, 0, 170)),
+    ],
+)
+def test_freie_akzente_in_vorschau_rechnung_und_storno(
+    vorschau: Preview, accent: str, rgb: tuple[int, int, int]
+) -> None:
+    selected = Template.model_validate({"id": vorschau.request.template.id, "accent": accent})
+    preview = vorschau.model_copy(
+        update={"request": vorschau.request.model_copy(update={"template": selected})}
+    )
+    snapshots = [
+        IssuanceSnapshot(**preview.model_dump(), number="RE-2026-001"),
+        IssuanceSnapshot(
+            **preview.model_dump(),
+            number="ST-2026-002",
+            original=OriginalReference(
+                number="RE-2026-001", issue_date=date(2026, 12, 16), reason="Falsche Zuordnung"
+            ),
+        ),
+    ]
+    for pdf, expected in [
+        (render_preview(preview), "ENTWURF"),
+        *((render_invoice(snapshot), snapshot.number) for snapshot in snapshots),
+    ]:
+        reader = PdfReader(BytesIO(pdf))
+        assert rgb in _pdf_colors(reader)
+        assert expected in " ".join(page.extract_text() for page in reader.pages)
+
+
+@pytest.mark.parametrize("akzent", ["#ffffff", "#000000", "#123456", "#00ff00", "#fF00aA"])
+def test_freie_akzente_haben_lesbaren_text(vorschau: Preview, akzent: str) -> None:
+    selected = Template.model_validate({"id": vorschau.request.template.id, "accent": akzent})
+    preview = vorschau.model_copy(
+        update={"request": vorschau.request.model_copy(update={"template": selected})}
+    )
+    reader = PdfReader(BytesIO(render_preview(preview)))
+    totals = [color for text, color in _text_colors(reader) if "Gesamtbetrag" in text]
+    assert len(totals) == 1
+    if vorschau.request.template.id == "plain":
+        # The plain design retains its neutral text.
+        assert _contrast(totals[0], (255, 255, 255)) >= 4.5
+        return
+    rgb = tuple(int(akzent[index : index + 2], 16) for index in (1, 3, 5))
+    # The modern design places the total on the tinted background.
+    soft = tuple(round(component + (255 - component) * 0.9) for component in rgb)
+    background = soft if vorschau.request.template.id == "modern" else (255, 255, 255)
+    assert _contrast(totals[0], background) >= 4.5
+    if _contrast(rgb, soft) >= 4.5:
+        assert totals[0] == rgb
 
 
 @pytest.mark.parametrize("art", ["vorschau", "rechnung", "storno"])

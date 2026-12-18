@@ -56,6 +56,8 @@ def test_ausgeschaltete_oberflaeche_hat_keine_wege(
             "/ui/issuer",
             "/ui/issuer.js",
             "/ui/issuer.css",
+            "/ui/design.css",
+            "/ui/design.js",
             f"/ui/invoices/{uuid4()}",
         ):
             assert client.get(path, headers=proxy()).status_code == 404
@@ -123,6 +125,8 @@ def test_identitaet_und_api_schluessel_bleiben_getrennt(ui, invoice) -> None:
         "/ui/http.js",
         "/ui/issuer.js",
         "/ui/issuer.css",
+        "/ui/design.css",
+        "/ui/design.js",
         "/ui/issuer",
         f"/ui/invoices/{document}",
         f"/ui/invoices/{document}/pdf",
@@ -322,7 +326,9 @@ def test_vorlagen_sind_als_beschriftete_auswahl_verfuegbar(ui) -> None:
         ),
         strict=True,
     ):
-        radio = re.search(r'<input type="radio" name="template" value="([^"]+)"([^>]*)>', option)
+        radio = re.search(
+            r'<input [^>]*type="radio" name="template" value="([^"]+)"([^>]*)>', option
+        )
         assert radio and radio.group(1) == template
         assert ("checked" in radio.group(2)) == (template == "classic")
         assert f"<strong>{label}</strong>" in option
@@ -461,6 +467,8 @@ def test_ui_assets_sind_nur_fuer_angemeldete_nutzer_verfuegbar(ui) -> None:
         ("/ui/http.js", "text/javascript"),
         ("/ui/issuer.js", "text/javascript"),
         ("/ui/issuer.css", "text/css"),
+        ("/ui/design.css", "text/css"),
+        ("/ui/design.js", "text/javascript"),
     ]:
         result = client.get(url, headers=proxy("viewer-123"))
         assert result.status_code == 200 and result.content
@@ -572,14 +580,20 @@ def test_form_settings_follow_profile_without_changing_scope(
     assert client.get(url, headers=proxy("viewer-123")).status_code == 403
     for subject in ("other-123", "editor-456"):
         assert client.get(url, headers=proxy(subject)).json()["scope"] != scope
+    assert original.json()["template"] == {"id": "classic"}
     changes = {"tax_category": "small_business", "payment_terms_days": 30}
+    design = {"id": "modern", "accent": "#aa33bb"}
     updated = client.patch(
         "/v1/issuer",
         headers={"X-API-Key": tokens["first"], "X-Issuer-Version": "1"},
-        json=changes,
+        json=changes | {"default_template": design},
     )
     assert updated.is_success
-    assert client.get(url, headers=proxy()).json() == {"scope": scope, **changes}
+    assert client.get(url, headers=proxy()).json() == {
+        "scope": scope,
+        "template": design,
+        **changes,
+    }
 
 
 def test_diagnose_zeigt_nur_bekannte_fehlercodes(ui, invoice, engine: Engine) -> None:
@@ -597,3 +611,23 @@ def test_diagnose_zeigt_nur_bekannte_fehlercodes(ui, invoice, engine: Engine) ->
         assert document in detail.text and "archive_pending" in detail.text
         assert (error in detail.text) == (error == "archive_failed")
         assert "internal_test_diagnostic" not in detail.text
+
+
+def test_ausstellerdesign_gilt_fuer_ui_ohne_explizite_vorlage(ui, invoice) -> None:
+    client, _ = ui
+    owner = post_headers(client, "owner-a")
+    design = {"id": "minimal", "accent": "#206374"}
+    updated = client.post(
+        "/ui/issuer",
+        headers={**owner, "X-Issuer-Version": "1"},
+        json={"default_template": design},
+    )
+    assert updated.status_code == 200 and updated.json()["profile"]["default_template"] == design
+    for subject, expected in (("user-123", design), ("other-123", {"id": "classic"})):
+        page = client.get("/ui/new", headers=proxy(subject))
+        initial = re.search(r"data-design='([^']+)'", page.text)
+        assert initial and json.loads(unescape(initial[1])) == expected
+    del invoice["template"]
+    response = client.post("/ui/issue", json=invoice, headers=issue_headers(client, invoice))
+    assert response.status_code == 200
+    assert response.json()["rules"].startswith("minimal-1:")

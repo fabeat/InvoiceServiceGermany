@@ -1,6 +1,6 @@
 // All invoice values are decoded as data and passed to text(), never evaluated.
 #let data = json(bytes(sys.inputs.at("payload")))
-#import "palette.typ": accent-colors
+#import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
 #import "annex.typ": annexes
 #let ink = rgb("#19364a")
@@ -22,7 +22,7 @@
       #align(right)[#text(size: 10pt, weight: "bold", fill: accent)[ENTWURF]]
     ]
     #v(2mm)
-    #line(length: 100%, stroke: 0.6pt + accent)
+    #accent-rule(colors, 0.6pt)
   ],
   footer: context [
     #line(length: 100%, stroke: 0.4pt + muted)

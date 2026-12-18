@@ -186,11 +186,18 @@ def issued_operation(db: Engine, issuer_id: UUID, actor: str, key: str) -> UUID 
         )
 
 
-def existing(session: Session, issuer_id: UUID, key: str, request_hash: str) -> Invoice | None:
+def existing(
+    session: Session, issuer_id: UUID, key: str, request_hash: str, legacy_hash: str | None = None
+) -> Invoice | None:
     row = session.scalar(
         select(Invoice).where(Invoice.issuer_id == issuer_id, Invoice.operation_key == key)
     )
     if row and row.request_hash != request_hash:
+        if (
+            row.request_hash == legacy_hash
+            and snapshot(row).issuer.profile.default_template is None
+        ):
+            return row
         raise BillingConflict("Idempotency key already used")
     return row
 
@@ -229,9 +236,11 @@ class IssuanceBusy(Exception):
     pass
 
 
-def existing_id(engine: Engine, issuer_id: UUID, key: str, request_hash: str) -> UUID | None:
+def existing_id(
+    engine: Engine, issuer_id: UUID, key: str, request_hash: str, legacy_hash: str | None = None
+) -> UUID | None:
     with Session(engine) as session:
-        row = existing(session, issuer_id, key, request_hash)
+        row = existing(session, issuer_id, key, request_hash, legacy_hash)
         return row.id if row else None
 
 

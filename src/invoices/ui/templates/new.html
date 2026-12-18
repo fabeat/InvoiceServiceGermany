@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "design.html" import design %}
 {% block title %}Neue Rechnung{% endblock %}
+{% block assets %}<link rel="stylesheet" href="/ui/design.css">{% endblock %}
 {% block content %}
   <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
@@ -65,21 +67,12 @@
           <div class="field"><label for="reference">Externe Referenz <span class="optional">optional</span></label><input id="reference" data-field="external_reference" maxlength="160" placeholder="z. B. Auftragsnummer"></div>
           <div class="field"><label for="terms">Zahlungsziel in Tagen</label><input id="terms" data-field="payment_terms_days" type="number" min="0" max="365" step="1" placeholder="Standard · {{ defaults.payment_terms_days }} Tage"></div>
         </div>
-        <fieldset class="template-options">
-          <legend>Rechnungsvorlage</legend>
-          <div class="template-grid">
-            {% for id, label, description in [('classic', 'Klassisch', 'Zeitlos und klar'), ('modern', 'Modern', 'Akzent und Struktur'), ('minimal', 'Minimal', 'Reduziert und ruhig'), ('plain', 'Schlicht', 'Klare serifenlose Schrift')] %}
-            <label class="template-option">
-              <input type="radio" name="template" value="{{ id }}" {% if id == defaults.template.id %}checked{% endif %}>
-              <span class="template-art art-{{ id }}" aria-hidden="true"><span class="paper-mini"><i></i><i></i><i></i><i></i></span></span>
-              <strong>{{ label }}</strong><small>{{ description }}</small>
-            </label>
-            {% endfor %}
-          </div>
-        </fieldset>
-        <div class="field template-accent"><label for="template-accent">Akzentfarbe <span class="optional">optional</span></label>
-          <select id="template-accent"><option value="">Vorlagenstandard</option><option value="teal">Petrol</option><option value="navy">Marineblau</option><option value="berry">Beere</option></select>
-        </div>
+        <details id="invoice-design" class="invoice-design">
+          <summary>Gestaltung für diese Rechnung anpassen</summary>
+          <p>Die Vorgabe stammt aus dem Ausstellerprofil. Änderungen gelten nur für diese Rechnung.</p>
+          {{ design("template", defaults.template) }}
+        </details>
+        <p id="design-update" class="notice notice-info" role="status" hidden></p>
       </section>
     </div>
     <section class="panel form-panel" id="json-fields" hidden>

@@ -1,6 +1,10 @@
 {
   "components": {
     "schemas": {
+      "Accent": {
+        "pattern": "^(?:teal|navy|berry|#[0-9a-fA-F]{6})(?![\\s\\S])",
+        "type": "string"
+      },
       "ArchiveChange": {
         "additionalProperties": false,
         "properties": {
@@ -441,9 +445,7 @@
           },
           "template": {
             "$ref": "#/components/schemas/Template",
-            "default": {
-              "id": "classic"
-            }
+            "description": "Omit to use the issuer's default template and accent."
           }
         },
         "required": [
@@ -672,9 +674,7 @@
           },
           "template": {
             "$ref": "#/components/schemas/Template",
-            "default": {
-              "id": "classic"
-            }
+            "description": "Omit to use the issuer's default template and accent."
           }
         },
         "required": [
@@ -697,6 +697,16 @@
             "const": "DE",
             "title": "Country",
             "type": "string"
+          },
+          "default_template": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Template"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "iban": {
             "anyOf": [
@@ -756,6 +766,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Label"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default_template": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Template"
               },
               {
                 "type": "null"
@@ -1070,18 +1090,12 @@
           "accent": {
             "anyOf": [
               {
-                "enum": [
-                  "teal",
-                  "navy",
-                  "berry"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/Accent"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Accent"
+            ]
           },
           "id": {
             "default": "classic",

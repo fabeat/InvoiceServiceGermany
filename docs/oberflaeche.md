@@ -103,7 +103,17 @@ Das Recht muss ein JSON-Boolean sein. Bei `viewer` mit `true` bricht der Start
 ab. Nach dem Ändern der Berechtigungen alle Instanzen neu starten und die
 Seite neu laden. Die CSRF-Nachweise sind an die vergebenen Rechte gebunden.
 
-Über den Ausstellernamen im Kopf der Seite öffnet sich `/ui/issuer`.
+Der Firmenname oben rechts öffnet die Einstellungen des Unternehmens.
+Je nach Berechtigung stehen **Ausstellerprofil**, **Archivierung** und
+**E-Mail-Versand** zur Verfügung. Der erste zugelassene Bereich öffnet sich
+direkt. Ohne Einstellungsrechte ist der Firmenname kein Link.
+
+Unter **Ausstellerprofil** (`/ui/issuer`) im Abschnitt **Gestaltung** eine
+Vorlage auswählen. Für die Akzentfarbe das Farbfeld öffnen oder einen
+Hex-Wert wie `#203C68` eingeben. **Zurücksetzen** stellt die Farbe der
+gewählten Vorlage wieder her. **Profil speichern** übernimmt die Gestaltung
+für neue Rechnungen dieses Unternehmens.
+
 Profil und Logo separat speichern. Das Logo muss ein einzelnes PNG mit
 höchstens 1024 × 1024 Pixeln und 256 KiB Eingabegröße sein. Nach der
 Normalisierung sind höchstens 60 KiB erlaubt. Ein leeres IBAN-Feld entfernt
@@ -131,7 +141,10 @@ prüfen.
 - Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
   Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
   oder Archivierung ist, führt ein Link zum laufenden Vorgang.
-- Ohne Vorlage verwendet das Formular Classic. Ein leeres Zahlungsziel
+- Neue Rechnungen übernehmen die Gestaltung aus dem Ausstellerprofil.
+  Unter **Gestaltung für diese Rechnung anpassen** können Sie für einen
+  Beleg davon abweichen. Ohne Profilvorgabe gilt Klassisch. Im JSON-Modus
+  übernimmt ein Auftrag ohne `template` die Profilvorgabe. Ein leeres Zahlungsziel
   übernimmt den Ausstellerstandard. Ändert sich die Steuerkategorie, bleiben
   die Formulareingaben erhalten. Die nächste Vorschau muss erneut angefordert
   werden. Im JSON-Modus die Kategorie ausdrücklich selbst anpassen.
@@ -182,7 +195,7 @@ Bei Ausfall von Tinyauth darf keine Anfrage zum Dienst durchgelassen werden.
 ## Archivwahl
 
 Nur `editor` mit explizitem `"manage_archive": true` in `UI_ACCESS` erhält
-den Link **Archiv** und Zugriff auf `/ui/archive`. Diese Berechtigung gilt
+den Bereich **Archivierung** in den Einstellungen und Zugriff auf `/ui/archive`. Diese Berechtigung gilt
 unabhängig von der Profilpflege. Sie erlaubt das Abschalten der Archivierung
 bis zur ersten verbindlich gespeicherten Rechnung. Bei einem Konflikt die
 Seite neu laden und die [Archivwahl](vertraege.md#archivwahl-je-unternehmenskonto) prüfen.

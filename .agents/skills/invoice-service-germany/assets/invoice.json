@@ -20,6 +20,5 @@
       "tax_category": "standard"
     }
   ],
-  "payment_terms_days": 14,
-  "template": {"id": "classic"}
+  "payment_terms_days": 14
 }

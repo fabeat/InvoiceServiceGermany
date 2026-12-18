@@ -99,7 +99,7 @@ def test_akzent_ist_optional_und_teil_der_freigabe(examples: Path) -> None:
         for accent in (None, "teal", "navy", "berry")
     ]
     assert len({fingerprint(prepare_preview(v, issuer, date(2026, 12, 17))) for v in variants}) == 4
-    for template in ({"accent": "#ffffff"}, {"source": "custom.typ"}, {"accent": {"name": "navy"}}):
+    for template in ({"accent": "#fffffg"}, {"source": "custom.typ"}, {"accent": {"name": "navy"}}):
         with pytest.raises(ValidationError):
             Template.model_validate(template)
 
@@ -169,3 +169,41 @@ def test_gueltige_positionsbeschreibung(
         Draft202012Validator(schema).validate(data)
     request = InvoiceRequest.model_validate(data)
     assert request.lines[0].details == gespeichert
+
+
+@pytest.mark.parametrize("accent", ["#011aFF", "#ffffff", "#000000", "berry", "teal", "navy", None])
+def test_akzent_in_profil_und_auftrag(examples, accent):
+    design = {"id": "minimal", "accent": accent}
+    for model, example, field in (
+        (Issuer, "issuer", "default_template"),
+        (InvoiceRequest, "invoice", "template"),
+    ):
+        data = json.loads((examples / f"{example}.json").read_bytes()) | {field: design}
+        Draft202012Validator(model.model_json_schema()).validate(data)
+        assert getattr(model.model_validate(data), field).accent == accent
+
+
+@pytest.mark.parametrize(
+    "accent",
+    [
+        "#abc",
+        "#abcdef01",
+        "#ff00gg",
+        " #ffffff",
+        "#ffffff\n",
+        "red",
+        "000000",
+        "navy\n",
+        "navy ",
+        "rgb(0,0,0)",
+    ],
+)
+def test_ungueltige_akzente_in_profil_und_auftrag(examples, accent):
+    for model, example, field in (
+        (Issuer, "issuer", "default_template"),
+        (InvoiceRequest, "invoice", "template"),
+    ):
+        data = json.loads((examples / f"{example}.json").read_bytes()) | {field: {"accent": accent}}
+        assert not Draft202012Validator(model.model_json_schema()).is_valid(data)
+        with pytest.raises(ValidationError):
+            model.model_validate(data)

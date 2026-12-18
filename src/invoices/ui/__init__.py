@@ -120,7 +120,7 @@ def _defaults(user: User, today: str) -> dict[str, object]:
             }
         ],
         "payment_terms_days": profile.payment_terms_days,
-        "template": {"id": "classic"},
+        "template": profile.invoice_template.model_dump(),
     }
 
 
@@ -153,6 +153,9 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         editor = user.grant.role == "editor"
         html = templates.get_template(name).render(
             issuer=user.issuer.profile,
+            settings_page=name.removesuffix(".html")
+            if name in {"issuer.html", "archive.html", "smtp.html"}
+            else None,
             csrf=access.token(user.grant),
             can_issue=editor,
             can_cancel=editor,
@@ -193,6 +196,14 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     @router.get("/http.js")
     def http_script() -> Response:
         return asset("http.js", "text/javascript")
+
+    @router.get("/design.js")
+    def design_script() -> Response:
+        return asset("design.js", "text/javascript")
+
+    @router.get("/design.css")
+    def design_style() -> Response:
+        return asset("design.css", "text/css")
 
     @router.get("/issuer.js")
     def issuer_script() -> Response:
@@ -328,6 +339,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         return JSONResponse(
             {
                 "scope": user.scope,
+                "template": profile.invoice_template.model_dump(),
                 "tax_category": profile.tax_category,
                 "payment_terms_days": profile.payment_terms_days,
             },
@@ -421,7 +433,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             response,
             user.issuer,
             key,
-            IssueRequest(**dict(bind(request, payload))),
+            IssueRequest.model_validate(bind(request, payload).invoice_fields()),
             expected=fingerprint,
             prefix="/ui/invoices",
         )

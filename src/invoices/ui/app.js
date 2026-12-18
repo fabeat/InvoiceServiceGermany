@@ -1,3 +1,4 @@
+import { createDesign } from "./design.js";
 import { fieldLabel, postInvoice, postJson, RequestError, showMessage } from "./http.js";
 
 function goToInvoice(view) {
@@ -130,6 +131,14 @@ if (invoiceForm) {
   const sizeLimit = 5 * 1024 * 1024;
   let attachmentSequence = 0;
   const storageKey = `isg.issue.${invoiceForm.dataset.scope}`;
+  const designRoot = document.querySelector("#invoice-design .design-editor");
+  const design = createDesign(designRoot);
+  const designUpdate = document.getElementById("design-update");
+  let defaultTemplate = JSON.parse(designRoot.dataset.design);
+  let designOverridden = false;
+  designRoot.addEventListener("input", () => { designOverridden = true; });
+  designRoot.addEventListener("change", () => { designOverridden = true; });
+  let settingsRequest = null;
   const templateIds = new Set(Array.from(invoiceForm.querySelectorAll('input[name="template"]'), input => input.value));
   let operationKey = null;
   let taxCategory = invoiceForm.dataset.taxCategory;
@@ -348,6 +357,8 @@ if (invoiceForm) {
     editorError.hidden = false;
     errorTarget = targetForField(path);
     if (errorTarget) {
+      const designDetails = errorTarget.closest("#invoice-design");
+      if (designDetails) designDetails.open = true;
       errorTarget.setAttribute("aria-invalid", "true");
       const descriptions = (errorTarget.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
       errorTarget.setAttribute("aria-describedby", [...new Set([...descriptions, "editor-error-message"])].join(" "));
@@ -396,23 +407,54 @@ if (invoiceForm) {
     }
   }
 
-  async function refreshSettings() {
-    const response = await fetch("/ui/form-settings", { cache: "no-store", redirect: "error" });
-    if (!response.ok) throw new Error();
-    const settings = await response.json();
-    if (settings.scope !== invoiceForm.dataset.scope) throw new Error();
-    const changed = taxCategory !== settings.tax_category;
-    taxCategory = settings.tax_category;
-    document.getElementById("terms").placeholder = `Standard · ${settings.payment_terms_days} Tage`;
-    return changed;
+  async function refreshSettings(updateTax = false) {
+    if (!settingsRequest) {
+      settingsRequest = (async () => {
+        const response = await fetch("/ui/form-settings", { cache: "no-store", redirect: "error" });
+        if (!response.ok) throw new Error();
+        const settings = await response.json();
+        if (settings.scope !== invoiceForm.dataset.scope) throw new Error();
+        return settings;
+      })();
+    }
+    try {
+      const settings = await settingsRequest;
+      const changed = updateTax && taxCategory !== settings.tax_category;
+      if (updateTax) {
+        taxCategory = settings.tax_category;
+        document.getElementById("terms").placeholder = `Standard · ${settings.payment_terms_days} Tage`;
+      }
+      const sameTemplate = settings.template?.id === defaultTemplate?.id &&
+        (settings.template?.accent ?? null) === (defaultTemplate?.accent ?? null);
+      if (settings.template && !sameTemplate) {
+        defaultTemplate = settings.template;
+        if (!designOverridden) {
+          design.set(defaultTemplate);
+          if (mode === "form") invalidate();
+        }
+        showMessage(designUpdate, !designOverridden && mode === "form"
+          ? "Die Gestaltungsvorgabe wurde aus dem Ausstellerprofil aktualisiert."
+          : "Die Gestaltungsvorgabe im Ausstellerprofil wurde geändert. Ihre Eingabe bleibt erhalten.");
+      }
+      return changed;
+    } finally {
+      settingsRequest = null;
+    }
   }
+
+  function refreshOnFocus() {
+    if (!document.hidden && !uncertainIssue && !dialogBusy && !issueDialog.open) refreshSettings().catch(() => {});
+  }
+
+  window.addEventListener("focus", refreshOnFocus);
+  document.addEventListener("visibilitychange", refreshOnFocus);
 
   async function showValidationError(problem, fallback, currentRevision, afterIssue = false) {
     let message = problem.message || fallback;
     let changed = false;
     if (problem.code === "invalid_lines" || problem.code === "unsupported_period") {
       try {
-        changed = await refreshSettings();
+        changed = await refreshSettings(true);
         if (changed) {
           const category = taxCategory === "standard" ? "Regelbesteuerung" : "Kleinunternehmerregelung";
           const jsonHint = mode === "json" ? " Bitte prüfen Sie die Steuerkategorie in der JSON-Eingabe." : "";
@@ -542,9 +584,7 @@ if (invoiceForm) {
         tax_category: taxCategory
       };
     });
-    const template = { id: invoiceForm.querySelector('input[name="template"]:checked').value };
-    const accent = document.getElementById("template-accent").value;
-    if (accent) template.accent = accent;
+    const template = designOverridden ? design.read() : undefined;
     return {
       schema_version: "1",
       external_reference: get("external_reference") || null,
@@ -557,7 +597,7 @@ if (invoiceForm) {
       service_period: { start: get("service_period.start"), end: get("service_period.end") },
       lines: entries,
       payment_terms_days: get("payment_terms_days") === "" ? null : Number(get("payment_terms_days")),
-      template
+      ...(template ? { template } : {})
     };
   }
 
@@ -580,7 +620,8 @@ if (invoiceForm) {
       const date = new Date(`${value}T00:00:00Z`);
       return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
     };
-    const template = data?.template === undefined ? {} : data.template;
+    const hasTemplate = data?.template !== undefined;
+    const template = hasTemplate ? data.template : defaultTemplate;
     const templateId = template?.id === undefined ? "classic" : template.id;
     const days = data?.payment_terms_days;
     if (!keys(data, ["schema_version", "external_reference", "customer", "currency", "service_period", "lines", "payment_terms_days", "template"]) ||
@@ -591,7 +632,8 @@ if (invoiceForm) {
         !dateValue(data.service_period.start) || !dateValue(data.service_period.end) ||
         (data.external_reference != null && typeof data.external_reference !== "string") ||
         !templateIds.has(templateId) ||
-        (template.accent != null && !["teal", "navy", "berry"].includes(template.accent)) ||
+        (template.accent != null && !["teal", "navy", "berry"].includes(template.accent) &&
+          !(typeof template.accent === "string" && /^#[0-9a-f]{6}$/i.test(template.accent))) ||
         data.customer.country !== "DE" || !["business", "private"].includes(data.customer.capacity) ||
         !Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 100 ||
         !data.lines.every(line => keys(line, ["description", "details", "quantity", "unit", "unit_net_cents", "tax_category"]) &&
@@ -608,8 +650,8 @@ if (invoiceForm) {
       const value = parts.length === 2 ? data[parts[0]]?.[parts[1]] : data[parts[0]];
       input.value = value ?? "";
     });
-    invoiceForm.querySelectorAll('input[name="template"]').forEach(input => { input.checked = input.value === templateId; });
-    document.getElementById("template-accent").value = template.accent ?? "";
+    design.set({ id: templateId, accent: template.accent ?? null });
+    designOverridden = hasTemplate;
     lines.replaceChildren();
     data.lines.forEach(appendLine);
   }
@@ -624,7 +666,7 @@ if (invoiceForm) {
         if (Array.isArray(data?.lines) && data.lines.some(line => line?.tax_category !== taxCategory)) {
           const current = revision;
           try {
-            await refreshSettings();
+            await refreshSettings(true);
           } catch {
             throw new Error("Die Einstellungen konnten nicht geladen werden. Bitte prüfen Sie die Anmeldung.");
           }
@@ -672,6 +714,15 @@ if (invoiceForm) {
     event.preventDefault();
     if (previewBusy || uncertainIssue) return;
     clearEditorError();
+    previewBusy = true;
+    try {
+      await refreshSettings();
+    } catch {
+      showEditorError("Die Ausstellereinstellungen konnten nicht geladen werden. Bitte prüfen Sie die Anmeldung.");
+      return;
+    } finally {
+      previewBusy = false;
+    }
     const invalidAttachment = Array.from(attachmentList.querySelectorAll(".attachment-description"))
       .find(input => !input.checkValidity());
     if (invalidAttachment) {
@@ -683,8 +734,9 @@ if (invoiceForm) {
       const inputs = Array.from(fields.querySelectorAll("input, select, textarea"));
       const invalid = inputs.find(input => !input.checkValidity());
       if (invalid) {
-        const path = invalid.dataset.field || (invalid.dataset.line &&
-          `body.lines.${Array.from(lines.querySelectorAll(".line-item")).indexOf(invalid.closest(".line-item"))}.${invalid.dataset.line === "price" ? "unit_net_cents" : invalid.dataset.line}`);
+        const path = invalid.dataset.field || (invalid.hasAttribute("data-design-accent") ? "template.accent" : null) ||
+          (invalid.dataset.line &&
+            `body.lines.${Array.from(lines.querySelectorAll(".line-item")).indexOf(invalid.closest(".line-item"))}.${invalid.dataset.line === "price" ? "unit_net_cents" : invalid.dataset.line}`);
         const isDetails = invalid.dataset.line === "details";
         showEditorError(isDetails ? invalid.validationMessage : "Bitte prüfen Sie die Eingabedaten.", path);
         if (!isDetails) invalid.reportValidity();

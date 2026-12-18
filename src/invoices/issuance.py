@@ -54,17 +54,22 @@ def submit(
     issuer_id = issuer.issuer_id
     operation_key = ledger.operation_digest(key)
     files = attachment_hashes(payload) if isinstance(payload, IssueRequest) else b""
-    request_hash = sha256(
-        f"{original_id}|{expected}|{payload.model_dump_json()}".encode() + files
-    ).hexdigest()
-    invoice_id = ledger.existing_id(db, issuer_id, operation_key, request_hash)
+
+    def digest(body: str) -> str:
+        return sha256(f"{original_id}|{expected}|{body}".encode() + files).hexdigest()
+
+    request_hash = digest(payload.model_dump_json())
+    legacy_hash = None
+    if isinstance(payload, IssueRequest) and "template" not in payload.model_fields_set:
+        # Older clients could omit the template and still get the hash for explicit Classic.
+        legacy_hash = request_hash
+        request_hash = digest(payload.model_dump_json(exclude={"template"}))
+    invoice_id = ledger.existing_id(db, issuer_id, operation_key, request_hash, legacy_hash)
     if invoice_id is None:
         original = None
         replaces_id = None
         if isinstance(payload, IssueRequest):
-            request = InvoiceRequest(
-                **{name: getattr(payload, name) for name in InvoiceRequest.model_fields}
-            )
+            request = InvoiceRequest.model_validate(payload.invoice_fields())
             prepared = prepare_preview(request, issuer, today)
             if expected and expected != fingerprint(prepared):
                 raise ledger.BillingConflict("Preview changed")

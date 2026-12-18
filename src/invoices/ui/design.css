@@ -1,0 +1,25 @@
+.design-editor { padding: 22px 26px 0; min-width: 0; }
+.design-templates { border: 0; margin: 0; padding: 0; min-width: 0; }
+.design-templates legend { font-weight: 650; font-size: 14px; padding: 0; margin-bottom: 10px; }
+.design-color { display: grid; grid-template-columns: minmax(100px, 150px) minmax(120px, 1fr) auto; align-items: end; gap: 8px 14px; margin-top: 20px; }
+.design-color input[type="color"] { padding: 4px; height: 43px; cursor: pointer; }
+.design-color input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.design-color input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.design-color input[type="color"]::-moz-color-swatch { border: 0; border-radius: 5px; }
+.design-color input[type="text"] { font-variant-numeric: tabular-nums; }
+.design-color .field-help { grid-column: 1 / -1; margin: 0; }
+.invoice-design { margin: 22px 26px 0; border-top: 1px solid var(--line); padding-top: 15px; }
+.invoice-design summary { cursor: pointer; color: var(--teal-dark); font-weight: 650; }
+.invoice-design > p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
+.invoice-design .design-editor { padding: 16px 0 0; }
+#design-update { margin: 16px 26px 0; }
+@media (max-width: 560px) {
+  .design-editor { padding: 18px 17px 0; }
+  .design-color { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .design-color .button { grid-column: 1 / -1; justify-self: start; }
+  .invoice-design { margin-left: 17px; margin-right: 17px; }
+  #design-update { margin-left: 17px; margin-right: 17px; }
+}
+.issuer-settings .template-grid { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+.issuer-settings .design-color { grid-template-columns: minmax(80px, 120px) minmax(100px, 1fr); }
+.issuer-settings .design-color .button { grid-column: 1 / -1; justify-self: start; }

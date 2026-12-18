@@ -582,3 +582,24 @@ def test_api_begrenzt_cursor_und_schuetzt_datenbankfehler(api, invoice, monkeypa
     response = client.post("/v1/invoices", json=invoice, headers=headers)
     _problem(response, 503)
     assert "private" not in response.text and response.headers["Retry-After"] == "5"
+
+
+def test_wiederholung_eines_altauftrags_ohne_vorlage_nach_profilaenderung(api, invoice) -> None:
+    client, tokens = api
+    # Previously, omitted templates were hashed exactly like explicit Classic.
+    key = "legacy-template"
+    token = tokens["a"]
+    original = _issue(client, token, key, invoice)
+    del invoice["template"]
+    updated = client.patch(
+        "/v1/issuer",
+        headers=_headers(token, **{"X-Issuer-Version": "1"}),
+        json={"default_template": {"id": "modern"}},
+    )
+    assert updated.status_code == 200
+    assert _issue(client, token, key, invoice) == original
+    assert _issue(client, token, "new", invoice)["rules"].startswith("modern-1:")
+    explicit = invoice | {"template": {"id": "classic"}}
+    _issue(client, token, "explicit", explicit)
+    changed = client.post("/v1/invoices", headers=_headers(token, "explicit"), json=invoice)
+    _problem(changed, 409)

@@ -1,6 +1,6 @@
 // Invoice values are passed to text() as data and are never evaluated.
 #import "standard.typ": issuer-address, metadata, positions
-#import "palette.typ": accent-colors
+#import "palette.typ": accent-colors, accent-rule
 #import "annex.typ": annexes
 
 #let data = json(bytes(sys.inputs.at("payload")))
@@ -9,7 +9,7 @@
 #let ink = rgb("#222222")
 #let muted = rgb("#555555")
 #let rule = rgb("#d5d5d5")
-#let accent = if data.accent != none { accent-colors(data.accent, ink, white).strong } else { rule }
+#let colors = accent-colors(data.accent, rule, white)
 
 #set document(title: title, author: "Rechnungsdienst")
 #set text(font: ("Arial", "Liberation Sans"), fallback: false, lang: "de", size: 10.5pt, fill: ink)
@@ -73,7 +73,7 @@
   #issuer
 ]
 #v(4mm)
-#line(length: 100%, stroke: 0.4pt + accent)
+#accent-rule(colors, 0.4pt)
 #v(8mm)
 #text(fill: muted)[Empfänger]
 #v(1mm)

@@ -95,7 +95,14 @@ wird auch ins ZUGFeRD-XML übernommen. Der [Beispielauftrag](docs/vertraege.md#b
 zeigt beide Felder. Alle vier Vorlagen zeigen in Vorschau, Rechnung und
 Storno die aktuelle Seite und die Seitenzahl, etwa „Seite 1 von 3“.
 
-Das Feld `template.id` wählt `classic` (Standard), `modern`, `minimal` oder `plain`.
+Über den Firmennamen öffnen Sie die Einstellungen für Ausstellerprofil,
+Archivierung und E-Mail-Versand. Im Profil speichern Sie die Rechnungsvorlage
+und wählen die Akzentfarbe mit dem Farbwähler oder per Hex-Wert. Bei einer
+neuen Rechnung können Sie die Gestaltung für diesen einen Beleg anpassen.
+
+Ohne `template` übernehmen API, CLI und Oberfläche die Vorgabe des Ausstellers.
+Ohne Profilvorgabe gilt `classic`. Für eine abweichende Rechnung wählen Sie
+mit `template.id` eine der Vorlagen `classic`, `modern`, `minimal` oder `plain` aus.
 **Schlicht** (`{"template": {"id": "plain"}}`) nutzt Arial, einen weißen
 Hintergrund und einen freien Logobereich rechts oben. Für den Fließtext sind
 10,5 pt vorgesehen, für Titel und Gesamtbetrag 15 pt. Bei sehr breiten Zahlen
@@ -105,8 +112,9 @@ mitgelieferte Liberation Sans zurück. Ohne Arial gilt das für den ganzen Beleg
 Die [Schriftkonfiguration](docs/entwicklung.md#schrift-für-schlicht) gilt für
 Vorschau, Rechnung und Storno.
 
-Für eine Akzentfarbe ist etwa `"template": {"id": "modern", "accent": "berry"}`
-möglich. Ohne Angabe bleibt die Standardgestaltung erhalten.
+Mit `"template": {"id": "modern", "accent": "#203C68"}` erhält eine einzelne
+Rechnung die Vorlage Modern mit marineblauem Akzent. Auch die bisherigen
+[Farbnamen](docs/vertraege.md#gestaltung) bleiben gültig.
 Die Freigabe bindet die gewählte Vorlage und Farbe. Ein Update der Vorlagendateien
 allein erfordert keine neue Bestätigung. Bei der Ausstellung gilt die aktuelle Fassung.
 Die Server-API und die Oberfläche

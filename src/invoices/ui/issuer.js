@@ -1,3 +1,4 @@
+import { createDesign } from "./design.js";
 import { postJson, postPng, RequestError, showMessage } from "./http.js";
 
 const settings = document.querySelector(".issuer-settings");
@@ -5,9 +6,12 @@ const profile = document.getElementById("issuer-form");
 const logo = document.getElementById("logo-form");
 const version = document.getElementById("issuer-version");
 const conflict = document.getElementById("issuer-conflict");
+const design = createDesign(profile.querySelector(".design-editor"));
 
 function profileData() {
   const values = Object.fromEntries(new FormData(profile));
+  delete values["issuer-template"];
+  values.default_template = design.read();
   values.payment_terms_days = Number(values.payment_terms_days);
   values.iban = values.iban.replace(/\s/g, "").toUpperCase() || null;
   return values;
@@ -16,9 +20,10 @@ function profileData() {
 function saved(form, result) {
   version.textContent = String(result.version);
   if (form === profile) {
-    for (const input of profile.querySelectorAll("[name]")) {
+    for (const input of profile.querySelectorAll("[name]:not([data-design-id])")) {
       input.value = result.profile[input.name] ?? "";
     }
+    design.set(result.profile.default_template);
     document.querySelector(".issuer-text strong").textContent = result.profile.name;
   } else {
     logo.reset();
@@ -51,7 +56,9 @@ async function save(event) {
     } else {
       showMessage(error, problem instanceof RequestError ? problem.message : "Bitte prüfen Sie den aktuellen Stand vor dem erneuten Speichern.");
       const field = problem.field?.replace(/^body\./, "");
-      if (field) form.elements.namedItem(field)?.focus();
+      if (field?.startsWith("default_template")) {
+        profile.querySelector("[data-design-accent]").focus();
+      } else if (field) form.elements.namedItem(field)?.focus();
     }
   } finally {
     settings.inert = false;

@@ -1,0 +1,29 @@
+{% macro design(prefix, selected) -%}
+{% set current = selected or {'id': 'classic'} %}
+<div class="design-editor" data-design='{{ current | tojson }}'>
+  <fieldset class="design-templates">
+    <legend>Rechnungsvorlage</legend>
+    <div class="template-grid">
+      {% for id, label, description in [('classic', 'Klassisch', 'Zeitlos und klar'), ('modern', 'Modern', 'Akzent und Struktur'), ('minimal', 'Minimal', 'Reduziert und ruhig'), ('plain', 'Schlicht', 'Klare serifenlose Schrift')] %}
+      <label class="template-option">
+        <input id="{{ prefix }}-{{ id }}" type="radio" name="{{ prefix }}" value="{{ id }}" data-design-id {% if id == current.id %}checked{% endif %}>
+        <span class="template-art art-{{ id }}" aria-hidden="true"><span class="paper-mini"><i></i><i></i><i></i><i></i></span></span>
+        <strong>{{ label }}</strong><small>{{ description }}</small>
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <div class="design-color">
+    <div class="field">
+      <label for="{{ prefix }}-color">Akzentfarbe auswählen</label>
+      <input id="{{ prefix }}-color" type="color" data-design-color aria-describedby="{{ prefix }}-help">
+    </div>
+    <div class="field">
+      <label for="{{ prefix }}-accent">Hex-Farbwert</label>
+      <input id="{{ prefix }}-accent" type="text" data-design-accent pattern="#[0-9A-Fa-f]{6}" spellcheck="false" autocomplete="off" aria-describedby="{{ prefix }}-help">
+    </div>
+    <button id="{{ prefix }}-reset" class="button button-secondary" type="button" data-design-reset aria-label="Auf Vorlagenstandard zurücksetzen">Zurücksetzen</button>
+    <p id="{{ prefix }}-help" class="field-help">„Zurücksetzen“ stellt die Farbe der gewählten Vorlage wieder her. Helle Farben werden für Text bei Bedarf abgedunkelt.</p>
+  </div>
+</div>
+{%- endmacro %}

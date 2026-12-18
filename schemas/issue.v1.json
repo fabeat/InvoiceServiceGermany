@@ -1,5 +1,9 @@
 {
   "$defs": {
+    "Accent": {
+      "pattern": "^(?:teal|navy|berry|#[0-9a-fA-F]{6})(?![\\s\\S])",
+      "type": "string"
+    },
     "Attachment": {
       "additionalProperties": false,
       "properties": {
@@ -182,19 +186,13 @@
         "accent": {
           "anyOf": [
             {
-              "enum": [
-                "teal",
-                "navy",
-                "berry"
-              ],
-              "type": "string"
+              "$ref": "#/$defs/Accent"
             },
             {
               "type": "null"
             }
           ],
-          "default": null,
-          "title": "Accent"
+          "default": null
         },
         "id": {
           "default": "classic",
@@ -298,9 +296,7 @@
     },
     "template": {
       "$ref": "#/$defs/Template",
-      "default": {
-        "id": "classic"
-      }
+      "description": "Omit to use the issuer's default template and accent."
     }
   },
   "required": [

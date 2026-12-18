@@ -17,7 +17,7 @@ Ausstellung, Storno, Archivierung und Abruf wie bisher möglich.
    uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
 
-2. In der [Oberfläche](oberflaeche.md) unter **E-Mail-Versand** die Versandart
+2. In der [Oberfläche](oberflaeche.md) über den Firmennamen unter **E-Mail-Versand** die Versandart
    **Eigener SMTP-Zugang** wählen. Server, Port, Benutzername, Passwort,
    Absenderadresse und Anzeigename eintragen und speichern. Die Konfiguration
    gehört dem angemeldeten Unternehmen. Beim Speichern findet kein Testversand statt.

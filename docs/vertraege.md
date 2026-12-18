@@ -81,14 +81,34 @@ auslesen kann, führen bei Vorschau und Ausstellung zu HTTP 422 mit
 
 ## Gestaltung
 
-`template.id` wählt `classic`, `modern`, `minimal` oder `plain`. Optional setzt
-`template.accent` eine der fest hinterlegten Akzentfarben `teal` (Petrol),
-`navy` (Marineblau) oder `berry` (Beere). Ein fehlender Wert oder `null` erhält
-die Standardfarben der jeweiligen Vorlage. Beide Varianten haben denselben
-Auftrags-Hash wie bisher. Die Farbe ist Teil der Eingabe und damit des
-Prüffingerabdrucks und der gespeicherten Rechnung. Das Vollstorno übernimmt
-die ursprüngliche Gestaltung. Andere Werte, Dateipfade und Typst-Quelltext
-werden als Vorlagenangaben abgewiesen.
+Im Ausstellerprofil legt `default_template` die Gestaltung für neue Belege
+fest. Beispiel für `PATCH /v1/issuer` mit dem Recht `issuer:write` und der
+aktuellen Profilversion im Header `X-Issuer-Version`
+
+```json
+{"default_template": {"id": "modern", "accent": "#203C68"}}
+```
+
+Der Patch ersetzt die ganze Vorgabe. Ein Patch ohne dieses Feld lässt sie
+unverändert, `{"default_template": null}` setzt sie auf Klassisch mit den
+Vorlagenfarben zurück. Bestehende Profile ohne das Feld benötigen keine
+Migration. Die Vorgabe gehört zur jeweiligen Profilversion des Unternehmens.
+
+- Fehlt `template` im Auftrag, gilt die Profilvorgabe bei Vorschau und Ausstellung.
+- Ein mitgesendetes `template` ersetzt die Vorgabe für den einzelnen Beleg.
+  So wählt `{"template": {"id": "plain"}}` Schlicht mit den eigenen
+  Vorlagenfarben. Zulässig sind `classic` (auch bei fehlender ID), `modern`,
+  `minimal` und `plain`.
+- `accent` akzeptiert sechs hexadezimale Ziffern mit führendem `#` sowie
+  `teal` (Petrol), `navy` (Marineblau) und `berry` (Beere). Ein fehlender
+  Wert oder `null` erhält die Farben der gewählten Vorlage. Bei hellen
+  Akzenten bleibt die gewählte Farbe auf Linien sichtbar. Der Dienst
+  dunkelt Schrift bei Bedarf für besseren Kontrast ab.
+
+Die Freigabe bindet die Profilversion und die tatsächlich verwendete Gestaltung.
+Für eine Wiederholung den ursprünglichen Auftrag unverändert senden, also
+auch ein zuvor ausgelassenes `template` weglassen. Bereits ausgestellte
+Belege und ihr Vollstorno behalten die ursprüngliche Gestaltung.
 
 ## API
 

@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
+{% from "design.html" import design %}
 {% block title %}Ausstellerprofil{% endblock %}
 {% block assets %}
   <link rel="stylesheet" href="/ui/issuer.css">
+  <link rel="stylesheet" href="/ui/design.css">
   <script src="/ui/issuer.js" type="module"></script>
 {% endblock %}
 {% block content %}
@@ -42,6 +44,8 @@
         <div class="field"><label for="issuer-terms">Zahlungsziel in Tagen</label><input id="issuer-terms" name="payment_terms_days" type="number" min="0" max="365" step="1" value="{{ issuer.payment_terms_days }}" required></div>
         <div class="field"><label for="issuer-iban">IBAN (optional)</label><input id="issuer-iban" name="iban" value="{{ issuer.iban or '' }}" placeholder="DE…" spellcheck="false"></div>
       </div>
+      <div class="panel-heading" id="issuer-design"><div><h2>Gestaltung</h2><p>Vorgabe für neue Rechnungen</p></div></div>
+      {{ design("issuer-template", issuer.invoice_template.model_dump()) }}
       <div class="issuer-actions">
         <div class="notice notice-error" role="alert" hidden></div>
         <div class="notice notice-info" role="status" hidden></div>

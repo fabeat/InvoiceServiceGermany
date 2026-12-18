@@ -91,7 +91,7 @@ lokalem Archiv und simulierten Proxy-Headern. Er prüft mobile Breiten, eine
 veraltete Steuerkategorie, die Vorschaufreigabe, eine verlorene Antwort nach
 der Ausstellung, Vollstorno, JSON-Standardwerte und Feldfehler. Außerdem
 prüft er konkurrierende Profiländerungen, PNG-Uploads, Tastatureingabe,
-die Akzentfarbe, Beleg-ID und Vorschau bei 320, 390 und 1366 Pixeln. Der echte
+den Farbwähler, das Hex-Feld, die Übernahme der Profilvorgabe, Beleg-ID und Vorschau bei 320, 390 und 1366 Pixeln. Der echte
 Login bleibt Teil der [Betriebsabnahme](oberflaeche.md).
 
 ## Datenbanken und Verträge

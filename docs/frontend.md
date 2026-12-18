@@ -15,7 +15,7 @@ können nach der Ersteinrichtung ohne weitere Fachanwendung Rechnungen erstellen
 abrufen und stornieren. Für beides gilt die gleiche schlanke Bedienung.
 Die Anmeldung bleibt extern. Die Ersteinrichtung per CLI bleibt vorerst bestehen.
 
-## Stand P3
+## Ansichten
 
 FastAPI liefert unter `/ui/` die Jinja-Vorlagen, CSS und JavaScript-Module
 direkt aus dem Python-Paket. Es gibt keinen Bundler, kein CDN und keinen
@@ -27,7 +27,8 @@ Node-Prozess im Betrieb. Anmeldung und Rollen stehen in der
 | Belegliste | Suche nach Nummer oder Referenz, Statusfilter, Folgeseiten |
 | Neue Rechnung | Formular oder JSON, Vorlagenwahl mit Akzentfarbe, flüchtige PDF-Vorschau, Bestätigung |
 | Detail | Kopierbare ID, Referenz, Verarbeitungsstatus, PDF und XML, Vollstorno mit Begründung und Gegenbeleg |
-| Ausstellerprofil | Anschrift, Steuerdaten, Zahlungsziel, Bankverbindung und PNG-Logo für ausdrücklich berechtigte Editoren |
+| Ausstellerprofil | Anschrift, Steuerdaten, Zahlungsziel, Bankverbindung, PNG-Logo, Vorlage und Akzentfarbe |
+| Archivierung und E-Mail-Versand | Separate Bereiche in den Ausstellereinstellungen mit eigenen Zugriffsrechten |
 
 ### P3.2 · Ausstellerprofil und Logo
 

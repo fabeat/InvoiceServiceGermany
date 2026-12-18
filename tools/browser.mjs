@@ -291,7 +291,7 @@ async function setTaxCategory(page, origin, category) {
   try {
     await settings.goto(`${origin}/ui/issuer`);
     await settings.locator("#issuer-category").selectOption(category);
-    await settings.locator("#issuer-form button").click();
+    await settings.locator('#issuer-form button[type="submit"]').click();
     await settings.getByText("Profil gespeichert.").waitFor();
   } finally {
     await settings.close();
@@ -409,21 +409,32 @@ async function checkIssuer(page, origin) {
     await stale.goto(page.url());
     await stale.locator("#issuer-name").fill("Änderung im zweiten Tab");
     await page.locator("#issuer-iban").fill("DE00000000000000000000");
-    await page.locator("#issuer-form button").click();
+    await page.locator('#issuer-form button[type="submit"]').click();
     const error = page.locator('#issuer-form [role="alert"]');
     await error.waitFor();
     assert.match(await error.innerText(), /IBAN .*invalid_issuer .*Vorgangs-ID/);
     await page.locator("#issuer-iban").fill("DE36 0000 0000 0000 0000 00");
     await page.locator("#issuer-name").fill("Büro Nord & Süd");
-    await page.locator("#issuer-form button").click();
+    await page.locator(".art-minimal").click();
+    const color = page.locator("#issuer-template-color");
+    const hex = page.locator("#issuer-template-accent");
+    await color.fill("#a42c19");
+    assert.equal((await hex.inputValue()).toLowerCase(), "#a42c19");
+    await page.locator("#issuer-template-reset").click();
+    assert.notEqual(await color.inputValue(), "#a42c19");
+    await hex.fill("#ggg");
+    assert.equal(await hex.evaluate(input => input.checkValidity()), false);
+    await hex.fill("#3652AC");
+    assert.equal(await color.inputValue(), "#3652ac");
+    await page.locator('#issuer-form button[type="submit"]').click();
     await page.getByText("Profil gespeichert.").waitFor();
     assert.equal(await page.locator("#issuer-version").innerText(), "2");
     assert.equal(await page.locator(".issuer-text strong").innerText(), "Büro Nord & Süd");
 
-    await stale.locator("#issuer-form button").click();
+    await stale.locator('#issuer-form button[type="submit"]').click();
     await stale.locator("#issuer-conflict").waitFor();
     assert.equal(await stale.locator("#issuer-name").inputValue(), "Änderung im zweiten Tab");
-    assert.ok(await stale.locator("#issuer-form button").isDisabled());
+    assert.ok(await stale.locator('#issuer-form button[type="submit"]').isDisabled());
     assert.ok(await stale.locator("#logo-form button").isDisabled());
   } finally {
     await stale.close();
@@ -444,6 +455,8 @@ async function checkIssuer(page, origin) {
   assert.equal(await page.locator("#issuer-version").innerText(), "3");
   await page.reload();
   assert.equal(await page.locator("#issuer-city").inputValue(), "Hamburg");
+  assert.ok(await page.locator("#issuer-template-minimal").isChecked());
+  assert.equal(await page.locator("#issuer-template-color").inputValue(), "#3652ac");
   assert.equal(await page.locator("#issuer-iban").inputValue(), "DE36000000000000000000");
   assert.equal(await page.locator("#logo-status").innerText(), "Logo hinterlegt");
   assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
@@ -481,11 +494,11 @@ async function checkPreviewLayout(page) {
   assert.ok(!Object.hasOwn(JSON.parse(await page.locator("#json-input").inputValue()).lines[0], "details"));
   await page.locator('[data-mode="form"]').click();
   await details.fill(lineDetails);
-  await page.locator("#template-accent").selectOption("berry");
+  await page.locator("#template-color").fill("#862852");
   await page.locator('[data-mode="json"]').click();
   await page.locator("#json-fields").waitFor();
   const json = JSON.parse(await page.locator("#json-input").inputValue());
-  assert.equal(json.template.accent, "berry");
+  assert.equal(json.template.accent, "#862852");
   assert.equal(json.lines[0].details, lineDetails);
   const invalidJson = JSON.stringify({ ...json, lines: [{ ...json.lines[0], details: `${"x".repeat(500)} ` }] });
   await page.locator("#json-input").fill(invalidJson);
@@ -495,7 +508,7 @@ async function checkPreviewLayout(page) {
   await page.locator("#json-input").fill(JSON.stringify(json, null, 2));
   await page.locator('[data-mode="form"]').click();
   await page.locator("#form-fields").waitFor();
-  assert.equal(await page.locator("#template-accent").inputValue(), "berry");
+  assert.equal(await page.locator("#template-accent").inputValue(), "#862852");
   assert.equal(await details.inputValue(), lineDetails);
   const payload = await preview(page);
   assert.equal(payload.lines[0].details, lineDetails);
@@ -545,6 +558,15 @@ async function checkFlow(page, origin, observations) {
   await page.locator("#add-line").press("Enter");
   assert.ok(await page.locator('[data-line="description"]').last().evaluate(input => input === document.activeElement));
   await page.locator(".remove-line").last().click();
+  assert.ok(await page.locator("#template-minimal").isChecked());
+  assert.equal(await page.locator("#template-color").inputValue(), "#3652ac");
+  await page.locator('[data-mode="json"]').click();
+  const inherited = JSON.parse(await page.locator("#json-input").inputValue());
+  assert.equal(Object.hasOwn(inherited, "template"), false);
+  await page.locator('[data-mode="form"]').click();
+  await page.locator("#invoice-design summary").click();
+  await checkWidth(page, 320, 740);
+  await checkWidth(page, 1366, 900);
   await page.locator(".art-modern").click();
   await page.locator("#preview-button").click();
   await page.getByText(/Steuerkategorie wurde geändert/).waitFor();
@@ -701,7 +723,8 @@ async function checkFlow(page, origin, observations) {
   await page.locator("#form-fields").waitFor();
   assert.ok(await page.locator("#form-fields").isVisible());
   assert.ok(await page.locator("#json-fields").isHidden());
-  assert.equal(await page.locator('input[name="template"]:checked').inputValue(), "classic");
+  assert.equal(await page.locator('input[name="template"]:checked').inputValue(), "minimal");
+  assert.equal(await page.locator("#template-color").inputValue(), "#3652ac");
   assert.equal(await page.locator("#terms").inputValue(), "");
   await checkPositionError(/Position 2/);
   await page.locator(".remove-line").last().click();
@@ -784,7 +807,12 @@ async function main() {
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(`${server.origin}/ui/`);
-    await page.locator('a[href="/ui/archive"]').click();
+    assert.equal(await page.locator('a[href="/ui/archive"], a[href="/ui/smtp"]').count(), 0);
+    await page.locator("a.issuer-chip").click();
+    const settings = page.locator(".settings-nav");
+    assert.equal(await settings.locator('[aria-current="page"]').innerText(), "Ausstellerprofil");
+    await settings.locator('a[href="/ui/archive"]').click();
+    assert.equal(await settings.locator('[aria-current="page"]').innerText(), "Archivierung");
     await checkWidth(page, 320, 740);
     const archive = page.locator("#archive-mode");
     assert.equal(await archive.inputValue(), "local");

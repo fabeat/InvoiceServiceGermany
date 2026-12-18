@@ -79,11 +79,30 @@ class Customer(Address):
     capacity: Literal["business", "private"]
 
 
+type Accent = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=False,
+        pattern=re.compile(r"^(?:teal|navy|berry|#[0-9a-fA-F]{6})(?![\s\S])"),
+    ),
+]
+
+
+class Template(Record):
+    id: Literal["classic", "modern", "minimal", "plain"] = "classic"
+    accent: Accent | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class Issuer(Address):
     tax_number: str = Field(pattern=r"^[0-9][0-9/ ]{8,16}[0-9]$")
     tax_category: TaxCategory
     payment_terms_days: int = Field(default=14, ge=0, le=365)
     iban: str | None = Field(default=None, pattern=r"^DE[0-9]{20}$")
+    default_template: Template | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def invoice_template(self) -> Template:
+        return self.default_template or Template()
 
     @field_validator("tax_number")
     @classmethod
@@ -137,14 +156,6 @@ class InvoiceLine(Record):
     unit: Literal["HUR", "C62"]
     unit_net_cents: int = Field(ge=1, le=999999999)
     tax_category: TaxCategory
-
-
-class Template(Record):
-    id: Literal["classic", "modern", "minimal", "plain"] = "classic"
-    # Preserve the serialized request hash for retries of pre-accent invoices.
-    accent: Literal["teal", "navy", "berry"] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
 
 
 ATTACHMENT_TYPES = {
@@ -232,10 +243,21 @@ class InvoiceRequest(Record):
     service_period: ServicePeriod
     lines: list[InvoiceLine] = Field(min_length=1, max_length=100)
     payment_terms_days: int | None = Field(default=None, ge=0, le=365)
-    template: Template = Template()
+    template: Template = Field(
+        default_factory=Template,
+        description="Omit to use the issuer's default template and accent.",
+    )
     attachments: list[Attachment] = Field(
         default_factory=list, max_length=MAX_ATTACHMENTS, exclude_if=lambda value: not value
     )
+
+    def invoice_fields(self) -> dict[str, object]:
+        # Preserve omitted defaults and the private bytes of bound uploads across request types.
+        return {
+            key: getattr(self, key)
+            for key in InvoiceRequest.model_fields
+            if key in self.model_fields_set
+        }
 
     @field_validator("attachments")
     @classmethod

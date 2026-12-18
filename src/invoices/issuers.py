@@ -2,7 +2,7 @@ from pydantic import ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from invoices.contracts import Issuer, IssuerSnapshot, Label, Record, TaxCategory
+from invoices.contracts import Issuer, IssuerSnapshot, Label, Record, TaxCategory, Template
 from invoices.errors import Problem
 from invoices.persistence import Conflict, update_issuer
 from invoices.service import normalize_logo
@@ -17,6 +17,7 @@ class IssuerPatch(Record):
     tax_category: TaxCategory | None = None
     payment_terms_days: int | None = None
     iban: str | None = None
+    default_template: Template | None = None
 
 
 class IssuerView(Record):

@@ -1,6 +1,6 @@
 // Required invoice fields are rendered here for both standard designs.
 // Values arrive as JSON and are always passed to text(), never evaluated.
-#import "palette.typ": accent-colors
+#import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
 #import "annex.typ": annexes
 #let ink = rgb("#172c40")
@@ -145,7 +145,7 @@
     columns: position-columns(wide),
     align: (left, right, right, right),
     inset: (x: 4pt, y: if modern { 7pt } else { 5pt }),
-    stroke: (x, y) => if modern { (bottom: 0.4pt + rule) } else if y == 0 { (bottom: 0.6pt + if data.accent != none { colors(data).strong } else { black }) } else { none },
+    stroke: (x, y) => if modern { (bottom: 0.4pt + rule) } else if y == 0 { (bottom: 0.6pt + if data.accent != none { colors(data).decoration } else { black }) } else { none },
     fill: (x, y) => if modern and y == 0 { ink } else if modern and calc.odd(y) { colors(data).soft } else { none },
     table.header(
       ..("Leistung", "Menge", "Einzelpreis", "Netto").map(label =>
@@ -202,7 +202,9 @@
         #align(right)[#text(font: mono, size: 9pt, weight: "bold", fill: if modern { blue } else { gray })[ENTWURF]]
       ]
       #v(2mm)
-      #line(length: 100%, stroke: if modern { 1.4pt + colors(data).strong } else if data.accent != none { 0.4pt + colors(data).strong } else { 0.4pt + rule })
+      #if modern { accent-rule(colors(data), 1.4pt) } else if data.accent != none {
+        accent-rule(colors(data), 0.4pt)
+      } else { line(length: 100%, stroke: 0.4pt + rule) }
     ],
     footer: context [
       #line(length: 100%, stroke: 0.4pt + rule)
