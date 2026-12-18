@@ -100,8 +100,12 @@ erwartete Ausstellerversion. Nur eine darf gewinnen.
 1. Neue Aufträge anhalten. Je Unternehmenskonto per `GET /v1/invoices` mit
    `status=reserved`, `status=archive_pending` und `status=failed` alle
    Ergebnisse einschließlich Folgeseiten erfassen. Offene Reservierungen
-   möglichst mit der bisherigen Version abschließen. Dann alle Instanzen
-   stoppen und Datenbank sowie Archiv gemeinsam sichern.
+   mit der bisherigen Version abschließen. Die neue Seitenzählung und die
+   Positionsbeschreibungen ändern alle Vorlagen-Hashes. Noch offene
+   P3-Reservierungen ohne PDF aus den alten Vorlagen würden beim Wiederanlauf
+   mit `rule_version_changed` scheitern. Bereits gespeicherte PDFs bleiben
+   unverändert. Dann alle Instanzen stoppen und Datenbank sowie Archiv
+   gemeinsam sichern.
 2. `uv run invoices migrate` ausführen. Die Tabellen und die Alembic-Revision
    bleiben für P4.1 unverändert. Kein Zurücksetzen der Zähler. Alte und neue
    Prozesse nicht mischen. Vor der Umstellung erstellte, noch unbestätigte
@@ -135,7 +139,9 @@ die [FastAPI-Routen](../tools/demo.py) mit einer temporären SQLite-Datenbank
 je Steuerfall. Für Regelbesteuerung und Kleinunternehmer werden jeweils eine
 Rechnung und ein Vollstorno ausgestellt und aus dem Archiv gelesen. Der Lauf umfasst alle vier Vorlagen.
 Die PDFs liegen unter `data/demo/` je Steuerfall. Classic liegt direkt im
-Ordner des Steuerfalls, Modern, Minimal und Schlicht in eigenen Unterordnern. Alle Beispiele sind synthetisch.
+Ordner des Steuerfalls, Modern, Minimal und Schlicht in eigenen Unterordnern.
+Unter `standard/plain/mehrseitig/` liegen zusätzlich Rechnung und Storno mit
+mehrzeiligen Positionsbeschreibungen. Alle Beispiele sind synthetisch.
 
 Die CLI von [veraPDF](https://docs.verapdf.org/install/) muss im Suchpfad
 stehen. Alternativ installiert das folgende Beispiel die auf eine Prüfsumme

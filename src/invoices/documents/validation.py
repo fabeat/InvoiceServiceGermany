@@ -1,4 +1,3 @@
-import re
 import subprocess
 from decimal import Decimal
 from io import BytesIO
@@ -38,7 +37,8 @@ def _validate(xml: bytes) -> list[str]:
 
 
 def compact(value: str) -> str:
-    return "".join(normalize("NFKC", value).replace("\u200b", "").replace("\xad", "").split())
+    value = value.replace("\u200b", "").replace("\xad", "")
+    return "".join(normalize("NFKC", value).split())
 
 
 def embedded_xml(pdf: bytes) -> bytes:
@@ -53,6 +53,7 @@ def _visible_lines(document: ET.Element) -> str:
     rows = []
     for line in document.findall(".//{*}IncludedSupplyChainTradeLineItem"):
         name = line.findtext(".//{*}SpecifiedTradeProduct/{*}Name")
+        details = line.findtext(".//{*}SpecifiedTradeProduct/{*}Description") or ""
         quantity = line.find(".//{*}BilledQuantity")
         price = line.findtext(".//{*}NetPriceProductTradePrice/{*}ChargeAmount")
         net = line.findtext(".//{*}LineTotalAmount")
@@ -60,7 +61,7 @@ def _visible_lines(document: ET.Element) -> str:
             raise ValueError("Missing line item")
         unit = {"HUR": "Std.", "C62": "Stk."}[quantity.attrib["unitCode"]]
         count = quantity.text.replace(".", ",")
-        rows.append(f"{name}{count}{unit}{_amount(price)}€{_amount(net)}€")
+        rows.append(f"{name}{details}{count}{unit}{_amount(price)}€{_amount(net)}€")
     return "".join(rows)
 
 
@@ -77,9 +78,26 @@ def check_hybrid(pdf: bytes, xml: bytes) -> None:
     if check_xml(xml):
         raise ValueError("Invalid EN 16931 document")
     document = ET.fromstring(xml)
-    pages = [re.sub(r"\nSeite \d+\s*$", "", page.extract_text()) for page in reader.pages]
+    pages = []
+    for index, page in enumerate(reader.pages, start=1):
+        text = page.extract_text().replace("\u200b", "").replace("\xad", "").rstrip()
+        footer = f"\nSeite {index} von {len(reader.pages)}"
+        if not text.endswith(footer):
+            raise ValueError("Inconsistent page numbering")
+        pages.append(text[: -len(footer)])
+    if not pages:
+        raise ValueError("Missing pages")
     header = "LeistungMengeEinzelpreisNetto"
-    visible = compact(pages[0]) + "".join(compact(page).removeprefix(header) for page in pages[1:])
+    visible = ""
+    seen_header = False
+    for page in pages:
+        text = compact(page)
+        # A table can start on a later page when the first row is tall.
+        if seen_header:
+            text = text.removeprefix(header)
+        elif header in text:
+            seen_header = True
+        visible += text
     required = ["ExchangedDocument/{*}ID", "SellerTradeParty/{*}Name", "BuyerTradeParty/{*}Name"]
     labels = [document.findtext(".//{*}" + field) for field in required]
     labels.append(header + _visible_lines(document))

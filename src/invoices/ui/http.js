@@ -22,7 +22,7 @@ export function fieldLabel(path) {
   const line = /^lines\.(\d{1,2})(?:\.(\w+))?$/.exec(name);
   if (line) {
     const labels = {
-      description: "Beschreibung", quantity: "Menge", unit: "Einheit",
+      description: "Bezeichnung", details: "Beschreibung", quantity: "Menge", unit: "Einheit",
       unit_net_cents: "Nettopreis", tax_category: "Steuerkategorie"
     };
     const position = `Position ${Number(line[1]) + 1}`;

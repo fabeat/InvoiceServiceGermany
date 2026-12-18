@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -20,6 +21,18 @@ type Label = Annotated[
         max_length=160,
         pattern=r"^[^\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+$",
     ),
+]
+_DETAIL_CHAR = r"[^\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069\ufeff]"
+# Match the raw input in both Python and JSON Schema, including any final LF.
+type LineDetails = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=False,
+        min_length=1,
+        max_length=500,
+        pattern=re.compile(rf"^(?=[\s\S]*\S){_DETAIL_CHAR}*(?:\n{_DETAIL_CHAR}*){{0,7}}(?![\s\S])"),
+    ),
+    AfterValidator(str.strip),
 ]
 type TaxCategory = Literal["standard", "small_business"]
 type Scope = Literal[
@@ -98,6 +111,7 @@ class ServicePeriod(Record):
 
 class InvoiceLine(Record):
     description: Label
+    details: LineDetails | None = Field(default=None, exclude_if=lambda value: value is None)
     quantity: str = Field(
         pattern=r"^(?:[1-9][0-9]{0,5}(?:\.[0-9]{1,4})?|0\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
         max_length=11,

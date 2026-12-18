@@ -1,6 +1,7 @@
 """Black-box issuance, cancellation and archive retrieval through the public API."""
 
 import json
+import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -155,13 +156,13 @@ def test_vorlagenupdate_nach_vorschau_und_wiederholung_ohne_neues_rendern(
 ) -> None:
     client, tokens = api
     auth = _headers(tokens["a"])
-    source_template, source_palette = documents._TEMPLATES["classic"]
-    template = tmp_path / source_template.name
-    palette = tmp_path / source_palette.name
-    copyfile(source_template, template)
-    copyfile(source_palette, palette)
+    sources = documents._TEMPLATES["classic"]
+    copies = tuple(tmp_path / source.name for source in sources)
+    for source_file, copied_file in zip(sources, copies, strict=True):
+        copyfile(source_file, copied_file)
+    template = copies[0]
     monkeypatch.setattr(documents, "_DIRECTORY", tmp_path)
-    monkeypatch.setitem(documents._TEMPLATES, "classic", (template, palette))
+    monkeypatch.setitem(documents._TEMPLATES, "classic", copies)
 
     preview = client.post("/v1/invoices/preview", json=invoice, headers=auth)
     assert preview.status_code == 200
@@ -427,14 +428,126 @@ def test_storno_nach_fehlgeschlagener_validierung(api, invoice, monkeypatch) -> 
     _problem(client.post(path, headers=_headers(tokens["a"], "third"), json=data), 409)
 
 
-def test_mehrseitiger_beleg_mit_umbruch(api, invoice) -> None:
+@pytest.mark.parametrize("vorlage", ["classic", "modern", "minimal", "plain"])
+def test_mehrseitiger_beleg_mit_umbruch(api, invoice, vorlage: str) -> None:
     client, tokens = api
+    invoice["template"]["id"] = vorlage
     invoice["lines"] = [
-        dict(invoice["lines"][0], description=f"Position {index} " + "Leistung & Beratung " * 7)
-        for index in range(35)
+        dict(
+            invoice["lines"][0],
+            description=f"Position {index:03d}",
+            details=f"Leistungsnachweis {index:03d}\nZusatzangabe {index:03d}",
+        )
+        for index in range(1, 41)
     ]
     info = _issue(client, tokens["a"], "multipage", invoice)
-    assert info["gross_cents"] == 35 * 380800
+    assert info["gross_cents"] == 40 * 380800
+    path = f"/v1/invoices/{info['id']}"
+    auth = _headers(tokens["a"])
+    pdf = client.get(f"{path}/pdf", headers=auth)
+    xml = client.get(f"{path}/xml", headers=auth)
+    assert pdf.status_code == xml.status_code == 200
+    assert pdf.headers["content-type"].startswith("application/pdf")
+    assert xml.headers["content-type"].startswith(("application/xml", "text/xml"))
+    assert sha256(pdf.content).hexdigest() == info["sha256"]
+    reader = PdfReader(BytesIO(pdf.content))
+    assert dict(reader.attachments) == {"factur-x.xml": [xml.content]}
+    assert check_xml(xml.content) == []
+
+    page_count = len(reader.pages)
+    assert page_count >= 3
+    visible_names = []
+    for number, page in enumerate(reader.pages, start=1):
+        positions = []
+
+        def capture_footer(text, cm, tm, font, size, positions=positions):
+            if "Seite" in text:
+                y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+                positions.append(y)
+
+        text = page.extract_text(visitor_text=capture_footer)
+        assert len(positions) == 1
+        assert 0 < positions[0] < float(page.mediabox.height) * 0.1
+        assert re.findall(r"\bSeite\s+(\d+)\s+von\s+(\d+)\b", text) == [
+            (str(number), str(page_count))
+        ]
+        assert len(re.findall(r"\bSeite\b", text)) == 1
+        names = re.findall(r"\bPosition\s+(\d{3})\b", text)
+        assert names == re.findall(r"\bLeistungsnachweis\s+(\d{3})\b", text)
+        assert names == re.findall(r"\bZusatzangabe\s+(\d{3})\b", text)
+        visible_names.extend(names)
+    assert visible_names == [f"{index:03d}" for index in range(1, 41)]
+
+    items = ET.fromstring(xml.content).findall(".//{*}IncludedSupplyChainTradeLineItem")
+    assert len(items) == len(invoice["lines"])
+    for index, (item, line) in enumerate(zip(items, invoice["lines"], strict=True), start=1):
+        assert item.findtext("./{*}AssociatedDocumentLineDocument/{*}LineID") == str(index)
+        assert item.findtext("./{*}SpecifiedTradeProduct/{*}Name") == line["description"]
+        assert item.findtext("./{*}SpecifiedTradeProduct/{*}Description") == line["details"]
+
+
+def test_positionsdetails_bleiben_unveraendert_bei_abruf_und_wiederholung(api, invoice) -> None:
+    client, tokens = api
+    invoice["lines"][0]["details"] = "Erste Zeile & Prüfung\nZweite Zeile"
+    auth = _headers(tokens["a"])
+    headers = _headers(tokens["a"], "details")
+    preview = client.post("/v1/invoices/preview", json=invoice, headers=auth)
+    assert preview.status_code == 200
+    issued = _issue(client, tokens["a"], "details", invoice)
+    path = f"/v1/invoices/{issued['id']}"
+    pdf = client.get(f"{path}/pdf", headers=auth)
+    xml = client.get(f"{path}/xml", headers=auth)
+    assert pdf.status_code == xml.status_code == 200
+    assert PdfReader(BytesIO(pdf.content)).attachments["factur-x.xml"] == [xml.content]
+    text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+    assert "Erste Zeile & Prüfung" in text and "Zweite Zeile" in text
+    product = ET.fromstring(xml.content).find(".//{*}SpecifiedTradeProduct")
+    assert product is not None
+    assert product.findtext("./{*}Name") == invoice["lines"][0]["description"]
+    assert product.findtext("./{*}Description") == invoice["lines"][0]["details"]
+
+    repeated = client.post("/v1/invoices", json=invoice, headers=headers)
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json() == issued
+    changed = invoice | {"lines": [invoice["lines"][0] | {"details": "Andere Angaben"}]}
+    _problem(client.post("/v1/invoices", json=changed, headers=headers), 409)
+    stale = auth | {"X-Preview-Fingerprint": preview.headers["x-preview-fingerprint"]}
+    _problem(client.post("/v1/invoices/preview", json=changed, headers=stale), 409)
+    assert client.get(f"{path}/pdf", headers=auth).content == pdf.content
+    assert client.get(f"{path}/xml", headers=auth).content == xml.content
+    listing = client.get("/v1/invoices", headers=auth)
+    assert listing.status_code == 200
+    assert [item["id"] for item in listing.json()["items"]] == [issued["id"]]
+
+
+def test_positionsdetails_werden_begrenzt_und_duerfen_zeilenumbrueche_enthalten(
+    api, invoice
+) -> None:
+    client, tokens = api
+    auth = _headers(tokens["a"])
+    for details in ("", "x" * 501):
+        invalid = invoice | {"lines": [invoice["lines"][0] | {"details": details}]}
+        _problem(client.post("/v1/invoices/preview", json=invalid, headers=auth), 422)
+        _problem(
+            client.post("/v1/invoices", json=invalid, headers=_headers(tokens["a"], "invalid")),
+            422,
+        )
+    assert client.get("/v1/invoices", headers=auth).json()["items"] == []
+    issued = _issue(client, tokens["a"], "ohne-details", invoice)
+    xml = client.get(f"/v1/invoices/{issued['id']}/xml", headers=auth)
+    assert xml.status_code == 200
+    product = ET.fromstring(xml.content).find(".//{*}SpecifiedTradeProduct")
+    assert product is not None
+    assert product.findtext("./{*}Name") == invoice["lines"][0]["description"]
+    assert product.find("./{*}Description") is None
+    for index, details in enumerate((None, "x", "Wort " * 98 + "Zeile\nEnde")):
+        valid = invoice | {"lines": [invoice["lines"][0] | {"details": details}]}
+        issued = _issue(client, tokens["a"], f"boundary-{index}", valid)
+        xml = client.get(f"/v1/invoices/{issued['id']}/xml", headers=auth)
+        assert xml.status_code == 200
+        product = ET.fromstring(xml.content).find(".//{*}SpecifiedTradeProduct")
+        assert product is not None
+        assert product.findtext("./{*}Description") == details
 
 
 def test_wiederanlauf_bei_ausfall_des_pruefers(api, invoice, monkeypatch) -> None:

@@ -24,7 +24,7 @@
   footer: context [
     #line(length: 100%, stroke: 0.4pt + rule)
     #v(2mm)
-    #align(right)[#text(fill: muted)[Seite #counter(page).display("1")]]
+    #align(right)[#text(fill: muted)[Seite #counter(page).display("1") von #counter(page).final().first()]]
   ],
 )
 
@@ -86,6 +86,6 @@
 #v(2mm)
 #metadata(data)
 #v(5mm)
-#positions(data, false)
+#positions(data, false, plain: true)
 #v(4mm)
 #summary

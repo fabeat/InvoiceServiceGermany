@@ -190,6 +190,24 @@ def test_abweichender_gesamtbetrag_wird_abgewiesen() -> None:
     assert check_xml(corrupted)
 
 
+def test_positionsdetails_folgen_dem_namen_und_sind_optional() -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    first, second = snapshot.request.lines
+    details = "Prüfung der Schnittstelle\nAbnahme & Übergabe"
+    request = snapshot.request.model_copy(
+        update={"lines": [first.model_copy(update={"details": details}), second]}
+    )
+    xml = build_xml(snapshot.model_copy(update={"request": request}))
+    assert check_xml(xml) == []
+    root = ET.fromstring(xml)
+    products = root.findall(
+        f"{_TRANSACTION}/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedTradeProduct", _NS
+    )
+    assert [element.tag.rsplit("}", 1)[-1] for element in products[0]] == ["Name", "Description"]
+    assert products[0].findtext("ram:Description", namespaces=_NS) == details
+    assert products[1].find("ram:Description", namespaces=_NS) is None
+
+
 def test_halbe_cent_werden_auf_pos_und_steuergruppenebene_gerundet() -> None:
     snapshot = _snapshot("standard", cancellation=False, iban=None)
     lines = [

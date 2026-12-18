@@ -153,7 +153,10 @@ if (invoiceForm) {
   function clearEditorError() {
     if (errorTarget) {
       errorTarget.removeAttribute("aria-invalid");
-      errorTarget.removeAttribute("aria-describedby");
+      const descriptions = (errorTarget.getAttribute("aria-describedby") || "").split(/\s+/)
+        .filter(id => id && id !== "editor-error-message");
+      if (descriptions.length) errorTarget.setAttribute("aria-describedby", descriptions.join(" "));
+      else errorTarget.removeAttribute("aria-describedby");
     }
     errorTarget = null;
     editorErrorLink.hidden = true;
@@ -169,7 +172,8 @@ if (invoiceForm) {
     errorTarget = targetForField(path);
     if (errorTarget) {
       errorTarget.setAttribute("aria-invalid", "true");
-      errorTarget.setAttribute("aria-describedby", "editor-error-message");
+      const descriptions = (errorTarget.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+      errorTarget.setAttribute("aria-describedby", [...new Set([...descriptions, "editor-error-message"])].join(" "));
       editorErrorLink.hidden = false;
       editorErrorLink.setAttribute("aria-label", label ? `Zum Feld wechseln · ${label}` : "Zum Feld wechseln");
       errorTarget.focus();
@@ -251,6 +255,15 @@ if (invoiceForm) {
     const items = Array.from(lines.querySelectorAll(".line-item"));
     items.forEach((item, index) => {
       item.querySelector(".line-number").textContent = String(index + 1);
+      const details = item.querySelector('[data-line="details"]');
+      const help = item.querySelector(".field-help");
+      const label = item.querySelector(".line-details label");
+      details.id = `line-details-${index}`;
+      help.id = `line-details-help-${index}`;
+      label.htmlFor = details.id;
+      const descriptions = (details.getAttribute("aria-describedby") || "").split(/\s+/)
+        .filter(id => id && !id.startsWith("line-details-help-"));
+      details.setAttribute("aria-describedby", [help.id, ...descriptions].join(" "));
       const remove = item.querySelector(".remove-line");
       remove.disabled = items.length === 1;
       remove.setAttribute("aria-label", `Position ${index + 1} entfernen`);
@@ -263,6 +276,7 @@ if (invoiceForm) {
     const item = fragment.querySelector(".line-item");
     const values = {
       description: line.description ?? "",
+      details: line.details ?? "",
       quantity: line.quantity ?? "1",
       unit: line.unit ?? "HUR",
       price: line.unit_net_cents ? (`${Math.floor(line.unit_net_cents / 100)},${String(line.unit_net_cents % 100).padStart(2, "0")}`) : ""
@@ -309,6 +323,20 @@ if (invoiceForm) {
     return cents;
   }
 
+  function detailsError(value) {
+    if (Array.from(value).length > 500 || value.split("\n").length > 8) {
+      return "Bitte geben Sie höchstens 500 Zeichen und 8 Zeilen ein.";
+    }
+    for (const character of value) {
+      const code = character.codePointAt(0);
+      if (code === 0xfeff || (code < 32 && code !== 10) || (code >= 127 && code <= 159) ||
+          (code >= 0x2028 && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) {
+        return "Bitte entfernen Sie nicht unterstützte Steuerzeichen aus der Beschreibung.";
+      }
+    }
+    return "";
+  }
+
   function readForm(allowBlank = false) {
     const get = name => invoiceForm.querySelector(`[data-field="${name}"]`).value.trim();
     const entries = Array.from(lines.querySelectorAll(".line-item")).map((item, index) => {
@@ -320,8 +348,15 @@ if (invoiceForm) {
         quantity.reportValidity();
         throw new RequestError("Bitte prüfen Sie die Mengen der Positionen.", 422, "invalid_input", `body.lines.${index}.quantity`);
       }
+      const details = field("details").value;
+      const error = detailsError(details);
+      if (error) {
+        field("details").setCustomValidity(error);
+        throw new RequestError(error, 422, "invalid_input", `body.lines.${index}.details`);
+      }
       return {
         description: field("description").value.trim(),
+        ...(details.trim() ? { details } : {}),
         quantity: normalized,
         unit: field("unit").value,
         unit_net_cents: parsePrice(field("price"), allowBlank, index),
@@ -372,8 +407,10 @@ if (invoiceForm) {
         (template.accent != null && !["teal", "navy", "berry"].includes(template.accent)) ||
         data.customer.country !== "DE" || !["business", "private"].includes(data.customer.capacity) ||
         !Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 100 ||
-        !data.lines.every(line => keys(line, ["description", "quantity", "unit", "unit_net_cents", "tax_category"]) &&
-          typeof line.description === "string" && typeof line.quantity === "string" &&
+        !data.lines.every(line => keys(line, ["description", "details", "quantity", "unit", "unit_net_cents", "tax_category"]) &&
+          typeof line.description === "string" &&
+          (line.details == null || (typeof line.details === "string" && line.details.trim() && !detailsError(line.details))) &&
+          typeof line.quantity === "string" &&
           ["HUR", "C62"].includes(line.unit) && line.tax_category === taxCategory &&
           Number.isSafeInteger(line.unit_net_cents) && line.unit_net_cents >= 0 && line.unit_net_cents <= 999999999) ||
         (days != null && (!Number.isInteger(days) || days < 0 || days > 365))) {
@@ -437,6 +474,7 @@ if (invoiceForm) {
   });
   function onEdit(event) {
     if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
+    if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
     invalidate();
   }
   invoiceForm.addEventListener("input", onEdit);
@@ -452,8 +490,9 @@ if (invoiceForm) {
       if (invalid) {
         const path = invalid.dataset.field || (invalid.dataset.line &&
           `body.lines.${Array.from(lines.querySelectorAll(".line-item")).indexOf(invalid.closest(".line-item"))}.${invalid.dataset.line === "price" ? "unit_net_cents" : invalid.dataset.line}`);
-        showEditorError("Bitte prüfen Sie die Eingabedaten.", path);
-        invalid.reportValidity();
+        const isDetails = invalid.dataset.line === "details";
+        showEditorError(isDetails ? invalid.validationMessage : "Bitte prüfen Sie die Eingabedaten.", path);
+        if (!isDetails) invalid.reportValidity();
         return;
       }
     }

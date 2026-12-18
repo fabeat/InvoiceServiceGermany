@@ -102,3 +102,70 @@ def test_akzent_ist_optional_und_teil_der_freigabe(examples: Path) -> None:
     for template in ({"accent": "#ffffff"}, {"source": "custom.typ"}, {"accent": {"name": "navy"}}):
         with pytest.raises(ValidationError):
             Template.model_validate(template)
+
+
+def test_optionale_positionsbeschreibung(examples: Path) -> None:
+    data = json.loads((examples / "invoice.json").read_text())
+    line = data["lines"][0]
+    original = IssueRequest.model_validate(data)
+    assert "details" not in original.model_dump()["lines"][0]
+    line["details"] = None
+    assert IssueRequest.model_validate(data).model_dump_json() == original.model_dump_json()
+    line["details"] = "Prüfung & Entwurf\n" + "A" * 482
+    assert len(line["details"]) == 500
+    request = IssueRequest.model_validate(data)
+    assert request.model_dump()["lines"][0]["details"] == line["details"]
+    Draft202012Validator(IssueRequest.model_json_schema()).validate(data)
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        "",
+        "   ",
+        " \n  ",
+        "a" * 501,
+        " " + "a" * 499 + " ",
+        "\ta",
+        "a\t",
+        "a\tb",
+        "a\u202eb",
+        "\ufeff",
+        "A\ufeffB",
+        "a\x00b",
+        "a\nb\nc\nd\ne\nf\ng\nh\ni",
+        "\n" * 8 + "Text",
+        "Text" + "\n" * 8,
+        8,
+    ],
+)
+def test_ungueltige_positionsbeschreibung(examples: Path, details: object) -> None:
+    data = json.loads((examples / "invoice.json").read_text())
+    data["lines"][0]["details"] = details
+    published = json.loads((examples.parent / "schemas" / "invoice.v1.json").read_text())
+    for schema in (InvoiceRequest.model_json_schema(), published):
+        assert not Draft202012Validator(schema).is_valid(data)
+    with pytest.raises(ValidationError) as error:
+        InvoiceRequest.model_validate(data)
+    assert error.value.errors()[0]["loc"] == ("lines", 0, "details")
+
+
+@pytest.mark.parametrize(
+    ("details", "gespeichert"),
+    [
+        (None, None),
+        ("a" * 500, "a" * 500),
+        ("  Erste Zeile  \n  Zweite Zeile  ", "Erste Zeile  \n  Zweite Zeile"),
+        ("a\nb\nc\nd\ne\nf\ng\nh", "a\nb\nc\nd\ne\nf\ng\nh"),
+    ],
+)
+def test_gueltige_positionsbeschreibung(
+    examples: Path, details: str | None, gespeichert: str | None
+) -> None:
+    data = json.loads((examples / "invoice.json").read_text())
+    data["lines"][0]["details"] = details
+    published = json.loads((examples.parent / "schemas" / "invoice.v1.json").read_text())
+    for schema in (InvoiceRequest.model_json_schema(), published):
+        Draft202012Validator(schema).validate(data)
+    request = InvoiceRequest.model_validate(data)
+    assert request.lines[0].details == gespeichert

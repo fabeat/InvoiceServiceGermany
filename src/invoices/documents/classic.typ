@@ -1,6 +1,7 @@
 // All invoice values are decoded as data and passed to text(), never evaluated.
 #let data = json(bytes(sys.inputs.at("payload")))
 #import "palette.typ": accent-colors
+#import "position.typ": position-columns, position-text, position-width
 #let ink = rgb("#19364a")
 #let muted = rgb("#526675")
 #let colors = accent-colors(data.accent, rgb("#17685e"), rgb("#e9f1f0"))
@@ -25,7 +26,7 @@
   footer: context [
     #line(length: 100%, stroke: 0.4pt + muted)
     #v(2mm)
-    #align(right)[#text(size: 9pt, fill: muted)[Seite #counter(page).display("1")]]
+    #align(right)[#text(size: 9pt, fill: muted)[Seite #counter(page).display("1") von #counter(page).final().first()]]
   ],
 )
 #set par(leading: 0.65em)
@@ -80,14 +81,21 @@
 
 #let wide-values = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)
 #let value-size = if wide-values { 8pt } else { 10.5pt }
+#let label-width = position-width(wide-values)
 #let cells = data.lines.map(item => (
-  table.cell(breakable: false)[#text(item.description)],
+  table.cell(breakable: false)[
+    #position-text(item.description, label-width)
+    #if item.details != none [
+      #linebreak()
+      #text(size: 9pt, fill: muted)[#position-text(item.details, label-width)]
+    ]
+  ],
   [#text(size: value-size, item.quantity)],
   [#text(size: value-size, item.unit_price)],
   [#text(size: value-size, item.net)],
 )).flatten()
 #table(
-  columns: if wide-values { (1fr, 29mm, 33mm, 37mm) } else { (1fr, 22mm, 30mm, 30mm) },
+  columns: position-columns(wide-values),
   align: (left, right, right, right),
   inset: (x: 4pt, y: 7pt),
   stroke: (x, y) => (bottom: 0.4pt + rgb("#c9d6d7")),

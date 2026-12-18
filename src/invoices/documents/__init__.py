@@ -4,7 +4,7 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-from unicodedata import bidirectional
+from unicodedata import bidirectional, category, normalize
 
 import typst
 
@@ -22,13 +22,28 @@ __all__ = [
 
 _DIRECTORY = Path(__file__).parent
 _TEMPLATES = {
-    "classic": (_DIRECTORY / "classic.typ", _DIRECTORY / "palette.typ"),
-    "modern": (_DIRECTORY / "modern.typ", _DIRECTORY / "standard.typ", _DIRECTORY / "palette.typ"),
-    "plain": (_DIRECTORY / "plain.typ", _DIRECTORY / "standard.typ", _DIRECTORY / "palette.typ"),
+    "classic": (
+        _DIRECTORY / "classic.typ",
+        _DIRECTORY / "palette.typ",
+        _DIRECTORY / "position.typ",
+    ),
+    "modern": (
+        _DIRECTORY / "modern.typ",
+        _DIRECTORY / "standard.typ",
+        _DIRECTORY / "palette.typ",
+        _DIRECTORY / "position.typ",
+    ),
+    "plain": (
+        _DIRECTORY / "plain.typ",
+        _DIRECTORY / "standard.typ",
+        _DIRECTORY / "palette.typ",
+        _DIRECTORY / "position.typ",
+    ),
     "minimal": (
         _DIRECTORY / "minimal.typ",
         _DIRECTORY / "standard.typ",
         _DIRECTORY / "palette.typ",
+        _DIRECTORY / "position.typ",
     ),
 }
 _BIDI_CONTROLS = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f]")
@@ -76,6 +91,15 @@ def _breakable(value: str) -> str:
     )
 
 
+def _position_text(value: str) -> str:
+    # Soft hyphens may become visible during line breaking and disrupt PDF extraction.
+    value = normalize("NFC", value.replace("\xad", "").replace("\u200b", ""))
+    # PDF extraction is unreliable for combining marks that cannot be composed.
+    if any(category(character).startswith("M") for character in value):
+        raise UnsupportedGlyph("The document contains unsupported characters")
+    return value
+
+
 def _payload(preview: Preview) -> dict[str, Any]:
     issuer = preview.issuer.profile
     customer = preview.request.customer
@@ -115,7 +139,8 @@ def _payload(preview: Preview) -> dict[str, Any]:
         "period_end": _date(period.end),
         "lines": [
             {
-                "description": _breakable(line.description),
+                "description": _position_text(line.description),
+                "details": _position_text(line.details) if line.details is not None else None,
                 "quantity": line.quantity.replace(".", ",")
                 + (" Std." if line.unit == "HUR" else " Stk."),
                 "unit_price": _money(line.unit_net_cents),

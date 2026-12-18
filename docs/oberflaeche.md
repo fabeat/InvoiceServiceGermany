@@ -110,6 +110,9 @@ prüfen.
   geänderten Stammdaten, geänderter Vorlagenwahl oder anderem Ausstellungsdatum
   eine neue Vorschau erstellen. Ein Update der gewählten Vorlagendateien allein
   lässt die Freigabe gültig. Bei der Ausstellung gilt die aktuelle Fassung.
+- Pro Position ist die Bezeichnung erforderlich. Die optionale Beschreibung
+  erscheint darunter und darf bis zu 500 Zeichen auf acht Eingabezeilen
+  enthalten. Im JSON-Modus heißen die Felder `description` und `details`.
 - Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
   Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
   oder Archivierung ist, führt ein Link zum laufenden Vorgang.

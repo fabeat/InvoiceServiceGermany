@@ -23,6 +23,7 @@ die geltenden Verträge erst mit Umsetzung und Abnahme.
   "lines": [
     {
       "description": "Softwareentwicklung",
+      "details": "Import von Bestandsdaten\nAbgleich mit dem Kundenportal",
       "quantity": "32",
       "unit": "HUR",
       "unit_net_cents": 10000,
@@ -41,6 +42,30 @@ Der Dienst validiert Steuerkategorie und anwendbaren Satz für den Leistungszeit
 Für den synthetischen Testfall mit 19 % gelten 320000 Cent netto, 60800 Cent
 Steuer und 380800 Cent brutto. Unbekannte Felder und nicht unterstützte Fälle
 scheitern eindeutig. Auch bei einer einzelnen Position keine Gleitkommazahlen.
+
+### Positionen
+
+`lines[].description` ist weiterhin die Pflichtbezeichnung (bis 160 Zeichen).
+`lines[].details` ergänzt eine optionale Beschreibung mit 1 bis 500 Zeichen
+und höchstens acht Eingabezeilen. Einen Zeilenumbruch in JSON als `\n`
+schreiben. Die Grenzen gelten für die Eingabe einschließlich Leerzeichen
+und Zeilenumbrüchen. Der Dienst prüft den Text vor dem Entfernen von Leerraum
+an den Rändern. Reiner Leerraum, Tabulatoren und das unsichtbare Zeichen U+FEFF
+sind unzulässig.
+Ohne Beschreibung das Feld weglassen oder `null` senden. Beides erhält
+den bisherigen Auftrags-Hash.
+Eine Änderung am Text erfordert eine neue Vorschau, falls die Ausstellung
+einen Vorschaufingerabdruck verwendet. Dieselbe Idempotenzkennung mit
+geändertem Text ergibt HTTP 409.
+
+Im PDF erscheint die Beschreibung unter der Bezeichnung. Im eingebetteten
+XML stehen beide unter `SpecifiedTradeProduct` als `Name` und optionales
+`Description`. Ein Vollstorno übernimmt beide Texte aus dem Original.
+Für den Druck fasst der Dienst zusammengesetzte Umlaute zusammen und
+setzt Umbrüche selbst. Im XML bleiben die Eingabezeichen erhalten.
+Verbleibende kombinierende Zeichen, die der PDF-Prüfer nicht zuverlässig
+auslesen kann, führen bei Vorschau und Ausstellung zu HTTP 422 mit
+`unsupported_glyph`.
 
 ## Gestaltung
 

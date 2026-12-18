@@ -1,6 +1,7 @@
 // Required invoice fields are rendered here for both standard designs.
 // Values arrive as JSON and are always passed to text(), never evaluated.
 #import "palette.typ": accent-colors
+#import "position.typ": position-columns, position-text, position-width
 #let ink = rgb("#172c40")
 #let blue = rgb("#156b83")
 #let light = rgb("#eaf3f6")
@@ -123,17 +124,24 @@
   }
 }
 
-#let positions(data, modern) = {
+#let positions(data, modern, plain: false) = {
   let wide = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)
   let value-size = if wide { 8pt } else { 10.5pt }
+  let label-width = position-width(wide)
   let cells = data.lines.map(item => (
-    table.cell(breakable: false)[#text(item.description)],
+    table.cell(breakable: false)[
+      #position-text(item.description, label-width)
+      #if item.details != none [
+        #linebreak()
+        #text(size: if plain { 10.5pt } else { 9pt }, fill: gray)[#position-text(item.details, label-width)]
+      ]
+    ],
     [#text(size: value-size, item.quantity)],
     [#text(size: value-size, item.unit_price)],
     [#text(size: value-size, item.net)],
   )).flatten()
   table(
-    columns: if wide { (1fr, 29mm, 33mm, 37mm) } else { (1fr, 22mm, 30mm, 30mm) },
+    columns: position-columns(wide),
     align: (left, right, right, right),
     inset: (x: 4pt, y: if modern { 7pt } else { 5pt }),
     stroke: (x, y) => if modern { (bottom: 0.4pt + rule) } else if y == 0 { (bottom: 0.6pt + if data.accent != none { colors(data).strong } else { black }) } else { none },
@@ -198,7 +206,7 @@
     footer: context [
       #line(length: 100%, stroke: 0.4pt + rule)
       #v(2mm)
-      #align(right)[#text(size: 9pt, fill: gray)[Seite #counter(page).display("1")]]
+      #align(right)[#text(size: 9pt, fill: gray)[Seite #counter(page).display("1") von #counter(page).final().first()]]
     ],
   )
   brand(data, modern)

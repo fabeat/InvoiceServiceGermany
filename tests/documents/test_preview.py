@@ -2,6 +2,7 @@
 
 from datetime import date
 from io import BytesIO
+from types import SimpleNamespace
 from typing import cast
 from uuid import UUID
 
@@ -32,9 +33,10 @@ from invoices.documents import (
     render_invoice,
     render_preview,
     template_hash,
+    validation,
 )
 from invoices.documents.cii import build_xml
-from invoices.documents.validation import assemble, embedded_xml
+from invoices.documents.validation import assemble, compact, embedded_xml
 from invoices.domain import calculate
 
 
@@ -95,6 +97,7 @@ def test_standardvorschau_enthaelt_pflichtangaben(vorschau: Preview) -> None:
     reader = PdfReader(BytesIO(pdf))
     assert len(reader.pages) == 1
     text = " ".join(reader.pages[0].extract_text().split())
+    assert text.endswith("Seite 1 von 1")
     for expected in (
         "ENTWURF",
         "Beispielstudio GmbH",
@@ -289,7 +292,9 @@ def test_stornogrund_wird_ebenfalls_auf_zeichen_geprueft(vorschau: Preview) -> N
     "zeichen",
     ["שָׁלוֹם", "مرحبا", "١٢٣", "\u200e", "\u200f", "\u061c", "\u202e", "\u2067", "\u206a"],
 )
-@pytest.mark.parametrize("feld", ["aussteller", "kunde", "leistung", "referenz", "stornogrund"])
+@pytest.mark.parametrize(
+    "feld", ["aussteller", "kunde", "leistung", "details", "referenz", "stornogrund"]
+)
 def test_bidirektionaler_text_wird_vor_dem_rendern_abgewiesen(
     vorschau: Preview, zeichen: str, feld: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -306,6 +311,11 @@ def test_bidirektionaler_text_wird_vor_dem_rendern_abgewiesen(
         )
     elif feld == "leistung":
         line = preview.request.lines[0].model_copy(update={"description": zeichen})
+        preview = preview.model_copy(
+            update={"request": preview.request.model_copy(update={"lines": [line]})}
+        )
+    elif feld == "details":
+        line = preview.request.lines[0].model_copy(update={"details": zeichen})
         preview = preview.model_copy(
             update={"request": preview.request.model_copy(update={"lines": [line]})}
         )
@@ -355,7 +365,7 @@ def test_vorlagen_sind_versioniert_und_unbekannte_ids_werden_abgewiesen(
     assert len(hashes) == 4
     assert (
         template_hash("classic")
-        == "2094b9acc3c1eef92d1e395c8d79f00cec21a4f82856531744a4bfef44171dc8"
+        == "cc49a2b109d1c02c2be0d3d005178480ebc17bf672fe2651e5ef344a80588837"
     )
     with pytest.raises(ValidationError):
         Template.model_validate({"id": "../classic"})
@@ -524,3 +534,150 @@ def test_akzente_erscheinen_auch_in_der_vorschau_und_freie_werte_sind_verboten(
     for value in ("#ffffff", '#read("/etc/passwd")', "../palette.typ"):
         with pytest.raises(ValidationError):
             Template.model_validate({"id": vorschau.request.template.id, "accent": value})
+
+
+@pytest.mark.parametrize("art", ["vorschau", "rechnung", "storno"])
+def test_positionsdetails_und_seitenzahlen_auf_mehreren_seiten(vorschau: Preview, art: str) -> None:
+    basis = vorschau.request.lines[0]
+    details = "Prüfung der Schnittstelle\nAbnahme & Übergabe " + "W" * 180
+    lines = [
+        basis.model_copy(
+            update={"description": f"Leistung {index}", "details": details if index % 2 else None}
+        )
+        for index in range(1, 21)
+    ]
+    request = vorschau.request.model_copy(update={"lines": lines})
+    preview = vorschau.model_copy(
+        update={"request": request, "totals": calculate(request, vorschau.issuer.profile)}
+    )
+    if art == "vorschau":
+        pdf = render_preview(preview)
+    else:
+        snapshot = IssuanceSnapshot(
+            **preview.model_dump(),
+            number="ST-2026-002" if art == "storno" else "RE-2026-001",
+            original=OriginalReference(
+                number="RE-2026-001", issue_date=date(2026, 12, 16), reason="Falsche Zuordnung"
+            )
+            if art == "storno"
+            else None,
+        )
+        xml = build_xml(snapshot)
+        pdf = assemble(render_invoice(snapshot), xml)
+        assert embedded_xml(pdf) == xml
+
+    reader = PdfReader(BytesIO(pdf))
+    assert len(reader.pages) > 2
+    texts = [page.extract_text() for page in reader.pages]
+    for index, text in enumerate(texts, start=1):
+        assert text.rstrip().endswith(f"Seite {index} von {len(texts)}")
+    visible = compact("".join(texts))
+    assert visible.count(compact(details)) == 10
+    assert "Leistung 2 32 Std." in " ".join(" ".join(text.split()) for text in texts)
+
+
+@pytest.mark.parametrize("changed", [None, "Abweichende Details"])
+def test_hybridpruefung_erkennt_fehlende_oder_abweichende_details(
+    vorschau: Preview, changed: str | None
+) -> None:
+    line = vorschau.request.lines[0].model_copy(update={"details": "Originaldetails"})
+    request = vorschau.request.model_copy(update={"lines": [line]})
+    snapshot = IssuanceSnapshot(
+        **vorschau.model_copy(update={"request": request}).model_dump(), number="RE-2026-001"
+    )
+    source = render_invoice(snapshot)
+    altered_line = line.model_copy(update={"details": changed})
+    altered = snapshot.model_copy(
+        update={"request": request.model_copy(update={"lines": [altered_line]})}
+    )
+    with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+        assemble(source, build_xml(altered))
+
+
+def test_hybridpruefung_erkennt_falsche_seitenzahl(
+    vorschau: Preview, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot = IssuanceSnapshot(**vorschau.model_dump(), number="RE-2026-001")
+    xml = build_xml(snapshot)
+    pdf = assemble(render_invoice(snapshot), xml)
+    reader = PdfReader(BytesIO(pdf))
+    text = reader.pages[0].extract_text().replace("Seite 1 von 1", "Sei\u200bte 1 von 1\xad")
+    damaged = SimpleNamespace(
+        attachments=reader.attachments,
+        root_object=reader.root_object,
+        pages=[SimpleNamespace(extract_text=lambda: text)],
+    )
+    monkeypatch.setattr(validation, "PdfReader", lambda _: damaged)
+    validation.check_hybrid(pdf, xml)
+    text = text.replace("von 1", "von 2")
+    with pytest.raises(ValueError, match="Inconsistent page numbering"):
+        validation.check_hybrid(pdf, xml)
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        ("Leistungsabrechnungs\xadverarbeitung " * 10).strip(),
+        "Ueberpru\u0308fungsdokumentation" * 12,
+        "Prüfung der E-Mail und der Schnittstelle\u200bmit Abnahme",
+    ],
+)
+def test_unicode_positionsdetails_im_hybriden_beleg(vorschau: Preview, details: str) -> None:
+    line = vorschau.request.lines[0].model_copy(
+        update={"description": "E-Mail zur Überpru\u0308fung", "details": details}
+    )
+    request = vorschau.request.model_copy(update={"lines": [line]})
+    snapshot = IssuanceSnapshot(
+        **vorschau.model_copy(update={"request": request}).model_dump(), number="RE-2026-001"
+    )
+    xml = build_xml(snapshot)
+    assert details.encode() in xml
+    pdf = assemble(render_invoice(snapshot), xml)
+    assert embedded_xml(pdf) == xml
+    text = "".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages)
+    assert compact(details) in compact(text)
+    assert "E-Mail" in text
+
+
+def test_vergleich_normalisiert_nach_entfernung_der_trennzeichen() -> None:
+    assert compact("u\u200b\u0308") == "ü"
+    assert compact("u\xad\u0308") == "ü"
+    assert compact("E-Mail") == "E-Mail"
+
+
+@pytest.mark.parametrize("feld", ["description", "details"])
+def test_nicht_zusammensetzbare_zeichen_werden_vor_ausgabe_abgewiesen(
+    vorschau: Preview, feld: str
+) -> None:
+    line = vorschau.request.lines[0].model_copy(update={feld: "W" * 20 + "q\u0308" + "W" * 50})
+    request = vorschau.request.model_copy(update={"lines": [line]})
+    preview = vorschau.model_copy(update={"request": request})
+    snapshot = IssuanceSnapshot(**preview.model_dump(), number="RE-2026-001")
+    for render in (assert_supported, render_preview):
+        with pytest.raises(UnsupportedGlyph):
+            render(preview)
+    with pytest.raises(UnsupportedGlyph):
+        render_invoice(snapshot)
+
+
+def test_maximale_positionsdetails_bleiben_vollstaendig(vorschau: Preview) -> None:
+    details = "\n".join(["W" * 63] * 7 + ["W" * 52])
+    line = vorschau.request.lines[0].model_copy(
+        update={
+            "description": "W" * 160,
+            "details": details,
+            "quantity": "999999.9999",
+            "unit_net_cents": 999999999,
+        }
+    )
+    request = vorschau.request.model_copy(update={"lines": [line]})
+    snapshot = IssuanceSnapshot(
+        **vorschau.model_copy(
+            update={"request": request, "totals": calculate(request, vorschau.issuer.profile)}
+        ).model_dump(),
+        number="RE-2026-001",
+    )
+    source = render_invoice(snapshot)
+    reader = PdfReader(BytesIO(source))
+    assert sum(page.extract_text().count("W") for page in reader.pages) == 653
+    assert embedded_xml(assemble(source, build_xml(snapshot))) == build_xml(snapshot)

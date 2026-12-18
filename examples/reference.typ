@@ -1,4 +1,8 @@
-#set page(paper: "a4", margin: 24mm)
+#set page(
+  paper: "a4",
+  margin: 24mm,
+  footer: context align(right)[Seite #counter(page).display("1") von #counter(page).final().first()],
+)
 #set text(font: "Libertinus Serif", lang: "de", size: 12pt)
 #set document(title: "Testrechnung TEST-2026-001", author: "Beispielstudio GmbH")
 #let ink = rgb("#12364b")

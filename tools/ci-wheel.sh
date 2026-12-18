@@ -34,6 +34,7 @@ required = {
     "invoices/documents/fonts/OFL.txt",
     "invoices/documents/standard.typ",
     "invoices/documents/palette.typ",
+    "invoices/documents/position.typ",
     "invoices/migrations/env.py",
     "invoices/migrations/script.py.mako",
     "invoices/migrations/versions/0001_issuers.py",

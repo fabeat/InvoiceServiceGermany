@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const serverScript = fileURLToPath(new URL("./browser_server.py", import.meta.url));
+const lineDetails = "Analyse der Anforderungen\nUmsetzung & Prüfung <Entwurf>";
 
 async function startServer() {
   const child = spawn(process.env.PYTHON || "python", [serverScript], {
@@ -61,6 +62,7 @@ async function preview(page) {
   assert.equal(result.status(), 200);
   assert.match(result.headers()["content-type"], /^application\/pdf/);
   await page.locator("#preview-panel").waitFor({ state: "visible" });
+  return result.request().postDataJSON();
 }
 
 async function setTaxCategory(page, origin, category) {
@@ -152,14 +154,50 @@ async function checkPreviewLayout(page) {
   const input = page.locator('[data-line="description"]').first();
   const description = "Änderungen an der Software · ".repeat(5).trim();
   await input.fill(description);
+  const details = page.locator('[data-line="details"]').first();
+  await details.fill("A\uFEFFB");
+  assert.equal(await details.inputValue(), "A\uFEFFB");
+  assert.match(await details.evaluate(input => input.validationMessage), /Steuerzeichen/);
+  await details.fill("");
+  await details.focus();
+  await page.keyboard.insertText("😀".repeat(251));
+  assert.equal(await details.inputValue(), "😀".repeat(251));
+  assert.equal(await details.evaluate(input => input.validationMessage), "");
+  await details.selectText();
+  await page.keyboard.insertText("😀".repeat(501));
+  assert.equal(await details.inputValue(), "😀".repeat(501));
+  assert.match(await details.evaluate(input => input.validationMessage), /500 Zeichen/);
+  await page.locator("#preview-button").click();
+  await page.locator("#editor-error").waitFor({ state: "visible" });
+  assert.equal(await details.getAttribute("aria-invalid"), "true");
+  await details.fill(Array(9).fill("Zeile").join("\n"));
+  await page.locator("#preview-button").click();
+  await page.locator("#editor-error").waitFor({ state: "visible" });
+  assert.equal(await details.getAttribute("aria-invalid"), "true");
+  assert.match(await details.evaluate(input => input.validationMessage), /8 Zeilen/);
+  await details.fill("   ");
+  await page.locator('[data-mode="json"]').click();
+  assert.ok(!Object.hasOwn(JSON.parse(await page.locator("#json-input").inputValue()).lines[0], "details"));
+  await page.locator('[data-mode="form"]').click();
+  await details.fill(lineDetails);
   await page.locator("#template-accent").selectOption("berry");
   await page.locator('[data-mode="json"]').click();
   await page.locator("#json-fields").waitFor();
-  assert.equal(JSON.parse(await page.locator("#json-input").inputValue()).template.accent, "berry");
+  const json = JSON.parse(await page.locator("#json-input").inputValue());
+  assert.equal(json.template.accent, "berry");
+  assert.equal(json.lines[0].details, lineDetails);
+  const invalidJson = JSON.stringify({ ...json, lines: [{ ...json.lines[0], details: `${"x".repeat(500)} ` }] });
+  await page.locator("#json-input").fill(invalidJson);
+  await page.locator('[data-mode="form"]').click();
+  assert.ok(await page.locator("#json-fields").isVisible());
+  assert.equal(await page.locator("#json-input").inputValue(), invalidJson);
+  await page.locator("#json-input").fill(JSON.stringify(json, null, 2));
   await page.locator('[data-mode="form"]').click();
   await page.locator("#form-fields").waitFor();
   assert.equal(await page.locator("#template-accent").inputValue(), "berry");
-  await preview(page);
+  assert.equal(await details.inputValue(), lineDetails);
+  const payload = await preview(page);
+  assert.equal(payload.lines[0].details, lineDetails);
   await checkWidth(page, 1366, 900);
   const inline = await page.evaluate(() => navigator.pdfViewerEnabled !== false);
   assert.equal(await page.locator("#preview-frame").isVisible(), inline);
@@ -176,6 +214,7 @@ async function checkPreviewLayout(page) {
     await page.locator("#preview-back").click();
     assert.ok(await panel.isHidden());
     assert.equal(await input.inputValue(), description);
+    assert.equal(await details.inputValue(), lineDetails);
     assert.equal(await page.locator("#preview-open").getAttribute("href"), null);
     await preview(page);
   }
@@ -223,6 +262,7 @@ async function checkFlow(page, origin, observations) {
   await checkStaleIssue(page, "invalid_lines", /Position 1 · Steuerkategorie/);
   assert.equal(await page.locator("#reference").inputValue(), "Projekt Nord");
   assert.equal(await field("description").inputValue(), "Softwareentwicklung");
+  assert.equal(await field("details").inputValue(), lineDetails);
   assert.equal(await field("quantity").inputValue(), "32");
   assert.equal(await field("price").inputValue(), "100,00");
   assert.equal(observations.validationIssueKeys.length, 1);
@@ -233,6 +273,7 @@ async function checkFlow(page, origin, observations) {
   assert.ok(smallBusinessInput.lines.every(line => line.tax_category === "small_business"));
   assert.equal(smallBusinessInput.external_reference, "Projekt Nord");
   assert.equal(smallBusinessInput.lines[0].description, "Softwareentwicklung");
+  assert.equal(smallBusinessInput.lines[0].details, lineDetails);
   const changedJson = { ...smallBusinessInput };
   changedJson.service_period = { start: "2020-06-30", end: "2020-07-01" };
   const smallBusinessPeriodJson = JSON.stringify(changedJson, null, 2);
@@ -250,6 +291,7 @@ async function checkFlow(page, origin, observations) {
   await page.locator('[data-mode="form"]').click();
   assert.equal(await page.locator("#reference").inputValue(), "Projekt Nord");
   assert.equal(await field("description").inputValue(), "Softwareentwicklung");
+  assert.equal(await field("details").inputValue(), lineDetails);
   await preview(page);
 
   await page.locator("#issue-button").click();
@@ -282,6 +324,8 @@ async function checkFlow(page, origin, observations) {
   await page.locator("#copy-invoice-id").click();
   await page.locator("#copy-status").waitFor();
   assert.match(await page.locator("main").innerText(), /Projekt Nord/);
+  assert.equal(await page.locator(".position-details").innerText(), lineDetails);
+  assert.equal(await page.locator(".position-details entwurf, .position-details script").count(), 0);
   assert.equal(observations.issueKeys.length, 2, "Reload must not reissue the invoice");
   assert.deepEqual(observations.statusKeys, [observations.issueKeys[0]]);
   assert.ok((await page.locator("main").innerText()).includes("3.808,00"));

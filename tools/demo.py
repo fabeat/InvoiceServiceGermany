@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 
 
-def run(directory: Path, small: bool, design: str) -> None:
+def run(directory: Path, small: bool, design: str, *, multipage: bool = False) -> None:
     engine = engine_for(f"sqlite:///{directory / 'demo.db'}")
     migrate(engine)
     profile = json.loads((EXAMPLES / "issuer.json").read_text())
@@ -25,6 +25,16 @@ def run(directory: Path, small: bool, design: str) -> None:
     if small:
         profile["tax_category"] = "small_business"
         payload["lines"][0]["tax_category"] = "small_business"
+    if multipage:
+        payload["lines"] = [
+            payload["lines"][0]
+            | {
+                "description": f"Arbeitspaket {index:02d}",
+                "quantity": "2",
+                "details": f"Umsetzung und Test von Modul {index:02d}\nDokumentation der Ergebnisse",
+            }
+            for index in range(1, 33)
+        ]
     with Session(engine) as session, session.begin():
         issuer = create_issuer(session, Issuer.model_validate(profile))
         key = issue_key(
@@ -52,6 +62,8 @@ def run(directory: Path, small: bool, design: str) -> None:
             folder = ROOT / "data/demo" / profile["tax_category"]
             if design != "classic":
                 folder /= design
+            if multipage:
+                folder /= "mehrseitig"
             output = folder / (name + ".pdf")
             output.parent.mkdir(exist_ok=True, parents=True)
             output.write_bytes(pdf.content)
@@ -66,3 +78,5 @@ if __name__ == "__main__":
         for template in ("classic", "modern", "minimal", "plain"):
             with TemporaryDirectory() as work:
                 run(Path(work).resolve(), small_business, template)
+    with TemporaryDirectory() as work:
+        run(Path(work).resolve(), False, "plain", multipage=True)

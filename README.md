@@ -55,6 +55,12 @@ weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
 
 ## Vorlagen und Oberfläche
 
+Jede Position hat eine Bezeichnung (`description`) und kann eine zusätzliche
+Beschreibung (`details`) enthalten. Sie steht direkt unter der Bezeichnung und
+wird auch ins ZUGFeRD-XML übernommen. Der [Beispielauftrag](docs/vertraege.md#beispielauftrag-für-vorschau-und-ausstellung)
+zeigt beide Felder. Alle vier Vorlagen zeigen in Vorschau, Rechnung und
+Storno die aktuelle Seite und die Seitenzahl, etwa „Seite 1 von 3“.
+
 Das Feld `template.id` wählt `classic` (Standard), `modern`, `minimal` oder `plain`.
 **Schlicht** (`{"template": {"id": "plain"}}`) nutzt Arial, einen weißen
 Hintergrund und einen freien Logobereich rechts oben. Für den Fließtext sind

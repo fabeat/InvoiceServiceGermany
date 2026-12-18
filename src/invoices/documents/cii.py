@@ -67,7 +67,10 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
     ):
         item = _ram(transaction, "IncludedSupplyChainTradeLineItem")
         _ram(_ram(item, "AssociatedDocumentLineDocument"), "LineID", str(index))
-        _ram(_ram(item, "SpecifiedTradeProduct"), "Name", line.description)
+        product = _ram(item, "SpecifiedTradeProduct")
+        _ram(product, "Name", line.description)
+        if line.details is not None:
+            _ram(product, "Description", line.details)
         agreement = _ram(item, "SpecifiedLineTradeAgreement")
         _ram(
             _ram(agreement, "NetPriceProductTradePrice"),
