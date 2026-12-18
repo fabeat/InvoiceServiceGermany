@@ -7,7 +7,6 @@ import secrets
 from dataclasses import dataclass, field
 from time import time
 from typing import Literal
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import Request
@@ -53,9 +52,12 @@ class Access:
 
     def authorize(self, request: Request) -> Grant:
         proof = single(request, "X-UI-Proxy-Secret")
-        if not hmac.compare_digest(
-            self.secret, proof.encode()
-        ) or self.origin != "https://" + single(request, "Host"):
+        host = single(request, "Host")
+        if (
+            not hmac.compare_digest(self.secret, proof.encode())
+            or not host.isascii()
+            or self.origin != "https://" + host.lower()
+        ):
             raise denied()
         grant = self.grants.get(single(request, "Remote-Sub"))
         if grant is None:
@@ -79,19 +81,29 @@ class Access:
         return grant
 
 
+def canonical_origin(value: str) -> str:
+    match = re.fullmatch(r"(?ai:https)://([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?", value)
+    if not match:
+        raise ValueError
+    hostname, port_text = match.groups()
+    if len(hostname) > 253 or not all(
+        re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+        for label in hostname.split(".")
+    ):
+        raise ValueError
+    port = int(port_text) if port_text else 443
+    if not 1 <= port <= 65535:
+        raise ValueError
+    suffix = f":{port}" if port != 443 else ""
+    return f"https://{hostname.lower()}{suffix}"
+
+
 def _configuration() -> Access:
-    origin = os.environ["UI_ORIGIN"]
-    url = urlsplit(origin)
+    origin = canonical_origin(os.environ["UI_ORIGIN"])
     provider = os.environ["UI_PROVIDER"]
     secret = os.environ["UI_PROXY_SECRET"]
     if (
-        url.scheme != "https"
-        or not url.hostname
-        or url.username is not None
-        or origin != f"https://{url.netloc}"
-        or url.port in (0, 443)
-        or not re.fullmatch(r"[A-Za-z0-9.-]+(:[0-9]{1,5})?", url.netloc)
-        or not provider.strip()
+        not provider.strip()
         or provider != provider.strip()
         or not re.fullmatch("[a-zA-Z0-9_-]{32,256}", secret)
     ):

@@ -9,19 +9,21 @@ from io import BytesIO
 from pathlib import Path
 from time import time
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 from xml.etree import ElementTree as ET
 
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from invoices import ledger
 from invoices.api import create_app
 from invoices.contracts import Issuer
 from invoices.database import SCOPES, issue_key
 from invoices.persistence import create_issuer
+from invoices.persistence.billing import Invoice
 
 ORIGIN = "https://invoices.example.test"
 PROVIDER = "https://id.example.test"
@@ -504,3 +506,106 @@ def test_ui_bestaetigung_erfordert_eindeutigen_auftrag(ui, invoice) -> None:
         response = client.post("/ui/issue", json=invoice, headers=headers | extra)
         assert response.status_code == 403
     assert "Noch keine Belege" in client.get("/ui/", headers=proxy()).text
+
+
+def test_ausstehendes_storno_zeigt_beleg_und_verhindert_doppelte_aktion(
+    ui, invoice, engine
+) -> None:
+    client, tokens = ui
+    issued = client.post("/ui/issue", json=invoice, headers=issue_headers(client, invoice))
+    assert issued.status_code == 200
+    original_id = UUID(issued.json()["id"])
+    path = f"/ui/invoices/{original_id}"
+    cancelled = client.post(
+        path + "/cancel",
+        json={"reason": "Synthetischer Fehler"},
+        headers={**post_headers(client), "Idempotency-Key": str(uuid4()), "X-Confirm": "cancel"},
+    )
+    assert cancelled.status_code == 200
+    cancellation_id = UUID(cancelled.json()["id"])
+
+    # Simulate the worker's intermediate states without generating another document.
+    for status in ("reserved", "archive_pending", "failed", "issued"):
+        with Session(engine) as session, session.begin():
+            cancellation = session.scalar(select(Invoice).where(Invoice.id == cancellation_id))
+            assert cancellation is not None
+            issuer_id = cancellation.issuer_id
+            cancellation.status = status
+            cancellation.link_active = None if status == "failed" else 1
+        with Session(engine) as session:
+            pending = ledger.pending_cancellation(session, issuer_id, original_id)
+            assert ledger.pending_cancellation(session, uuid4(), original_id) is None
+        api_detail = client.get(
+            f"/v1/invoices/{original_id}", headers={"X-API-Key": tokens["api_key"]}
+        )
+        assert api_detail.status_code == 200
+        assert api_detail.json()["cancellation_id"] == (
+            str(cancellation_id) if status == "issued" else None
+        )
+        detail = client.get(path, headers=proxy())
+        assert detail.status_code == 200
+        if status in ("reserved", "archive_pending"):
+            assert pending == cancellation_id
+            assert f"/ui/invoices/{cancellation_id}" in detail.text
+            assert "Storno öffnen" in detail.text and "cancel-dialog" not in detail.text
+        elif status == "failed":
+            assert pending is None
+            assert f"/ui/invoices/{cancellation_id}" not in detail.text
+            assert "cancel-dialog" in detail.text
+        else:
+            assert pending is None
+            assert f"/ui/invoices/{cancellation_id}" in detail.text
+            assert "Storno öffnen" in detail.text and "cancel-dialog" not in detail.text
+
+
+def test_issue_status_is_bound_to_editor_and_issuer(
+    ui: tuple[TestClient, dict[str, str]], invoice: dict[str, Any]
+) -> None:
+    client, _ = ui
+    headers = issue_headers(client, invoice)
+    url = "/ui/issue/status"
+    key = {"Idempotency-Key": headers["Idempotency-Key"]}
+    auth = post_headers(client)
+    assert client.post(url, headers=auth, json={}).status_code == 403
+    assert client.post(url, headers={**auth, "Idempotency-Key": "bad"}, json={}).status_code == 403
+    assert client.post(url, headers={**proxy(), **key}, json={}).status_code == 403
+    assert client.post(url, headers={**auth, **key}, json={}).json() == {"id": None}
+    issued = client.post("/ui/issue", headers=headers, json=invoice).json()
+    found = client.post(url, headers={**post_headers(client), **key}, json={})
+    assert found.headers["cache-control"] == "no-store"
+    assert found.json() == {"id": issued["id"]}
+    for subject in ("editor-456", "other-123"):
+        result = client.post(url, headers={**post_headers(client, subject), **key}, json={})
+        assert result.json() == {"id": None}
+    viewer = post_headers(client, "viewer-123")
+    assert client.post(url, headers={**viewer, **key}, json={}).status_code == 403
+    cancellation_key = {"Idempotency-Key": str(uuid4())}
+    credit = client.post(
+        f"/ui/invoices/{issued['id']}/cancel",
+        headers={**auth, **cancellation_key, "X-Confirm": "cancel"},
+        json={"reason": "Doppelt erfasst"},
+    )
+    assert credit.is_success
+    assert client.post(url, headers={**auth, **cancellation_key}, json={}).json() == {"id": None}
+
+
+def test_form_settings_follow_profile_without_changing_scope(
+    ui: tuple[TestClient, dict[str, str]],
+) -> None:
+    client, tokens = ui
+    url = "/ui/form-settings"
+    original = client.get(url, headers=proxy())
+    scope = original.json()["scope"]
+    assert original.headers["cache-control"] == "no-store"
+    assert scope in client.get("/ui/new", headers=proxy()).text
+    assert client.get(url, headers=proxy("viewer-123")).status_code == 403
+    for subject in ("other-123", "editor-456"):
+        assert client.get(url, headers=proxy(subject)).json()["scope"] != scope
+    changes = {"tax_category": "small_business", "payment_terms_days": 30}
+    updated = client.patch(
+        "/v1/issuer",
+        headers={"X-API-Key": tokens["api_key"], "X-Issuer-Version": "1"},
+        json=changes,
+    )
+    assert updated.is_success
+    assert client.get(url, headers=proxy()).json() == {"scope": scope, **changes}

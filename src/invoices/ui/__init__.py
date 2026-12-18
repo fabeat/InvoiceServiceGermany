@@ -1,12 +1,13 @@
 import re
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -47,6 +48,10 @@ def money(cents: int) -> str:
 class User:
     grant: Grant
     issuer: IssuerSnapshot
+
+    @property
+    def scope(self) -> str:
+        return sha256(f"{self.grant.actor}|{self.grant.issuer_id}".encode()).hexdigest()
 
 
 def _defaults(user: User, today: str) -> dict[str, object]:
@@ -157,14 +162,33 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         if user.grant.role != "editor":
             raise denied()
         today = berlin_today().isoformat()
-        return page("new.html", user, today=today, defaults=_defaults(user, today))
+        return page(
+            "new.html", user, today=today, defaults=_defaults(user, today), scope=user.scope
+        )
+
+    @router.get("/form-settings")
+    def settings(user: Annotated[User, auth]) -> JSONResponse:
+        if user.grant.role != "editor":
+            raise denied()
+        profile = user.issuer.profile
+        return JSONResponse(
+            {
+                "scope": user.scope,
+                "tax_category": profile.tax_category,
+                "payment_terms_days": profile.payment_terms_days,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @router.get("/invoices/{invoice_id}")
     def detail(invoice_id: UUID, user: Annotated[User, auth]) -> HTMLResponse:
         info = ledger.detail(db, user.grant.issuer_id, invoice_id)
         with Session(db) as session:
             snapshot = ledger.snapshot(ledger.find(session, user.grant.issuer_id, invoice_id))
-        return page("detail.html", user, invoice=info, snapshot=snapshot)
+            pending = ledger.pending_cancellation(session, user.grant.issuer_id, invoice_id)
+        return page(
+            "detail.html", user, invoice=info, snapshot=snapshot, pending_cancellation_id=pending
+        )
 
     @router.get("/invoices/{invoice_id}/{extension}")
     def original(
@@ -176,13 +200,25 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     def preview(payload: InvoiceRequest, user: Annotated[User, auth]) -> Response:
         return preview_response(payload, user.issuer)
 
-    def confirmed(request: Request, action: str) -> str:
-        if single(request, "X-Confirm") != action:
-            raise denied()
+    def operation_key(request: Request) -> str:
         try:
             return str(UUID(single(request, "Idempotency-Key")))
         except ValueError:
             raise denied() from None
+
+    def confirmed(request: Request, action: str) -> str:
+        if single(request, "X-Confirm") != action:
+            raise denied()
+        return operation_key(request)
+
+    @router.post("/issue/status")
+    def issue_status(request: Request, user: Annotated[User, auth]) -> JSONResponse:
+        invoice_id = ledger.issued_operation(
+            db, user.grant.issuer_id, user.grant.actor, operation_key(request)
+        )
+        return JSONResponse(
+            {"id": str(invoice_id) if invoice_id else None}, headers={"Cache-Control": "no-store"}
+        )
 
     @router.post("/issue")
     def issue(

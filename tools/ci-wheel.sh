@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+uv build --wheel --out-dir "$scratch/wheels"
+wheels=("$scratch"/wheels/*.whl)
+[[ ${#wheels[@]} -eq 1 && -f "${wheels[0]}" ]]
+
+uv run --locked python - "${wheels[0]}" <<'PYTHON'
+import sys
+from zipfile import ZipFile
+
+required = {
+    "invoices/ui/app.js",
+    "invoices/ui/style.css",
+    "invoices/ui/templates/base.html",
+    "invoices/ui/templates/list.html",
+    "invoices/ui/templates/new.html",
+    "invoices/ui/templates/detail.html",
+    "invoices/ui/templates/icons.html",
+    "invoices/documents/classic.typ",
+    "invoices/documents/modern.typ",
+    "invoices/documents/minimal.typ",
+    "invoices/documents/standard.typ",
+    "invoices/migrations/env.py",
+    "invoices/migrations/script.py.mako",
+    "invoices/migrations/versions/0001_issuers.py",
+    "invoices/migrations/versions/0002_invoice_lifecycle.py",
+}
+with ZipFile(sys.argv[1]) as wheel:
+    missing = required.difference(wheel.namelist())
+if missing:
+    raise SystemExit(f"Missing wheel files: {sorted(missing)}")
+PYTHON
+
+# Install the locked runtime dependencies before testing the built wheel.
+UV_PROJECT_ENVIRONMENT="$scratch/venv" uv sync --locked --no-dev --no-install-project
+uv pip install --python "$scratch/venv/bin/python" --no-deps "${wheels[0]}"
+(
+    cd "$scratch"
+    "$scratch/venv/bin/python" -I -c 'from invoices.api import create_app; assert callable(create_app)'
+    "$scratch/venv/bin/invoices" --help
+)

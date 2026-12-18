@@ -179,7 +179,11 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     @app.exception_handler(UnsupportedGlyph)
     async def glyph_error(_: Request, exc: UnsupportedGlyph) -> JSONResponse:
         return error_response(
-            Problem(422, "unsupported_glyph", "Die Vorlage kann einzelne Zeichen nicht darstellen.")
+            Problem(
+                422,
+                "unsupported_glyph",
+                "Die Vorlage unterstützt einzelne Zeichen oder die Schreibrichtung nicht.",
+            )
         )
 
     @app.exception_handler(ledger.MissingInvoice)

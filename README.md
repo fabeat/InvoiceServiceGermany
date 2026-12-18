@@ -2,7 +2,7 @@
 
 Ein eigenständiger Python-Dienst mit FastAPI für Rechnungsprozesse in Deutschland.
 
-**Stand P3 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P3.1 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale lokal. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und drei feste Typst-Vorlagen sind integriert.
@@ -58,6 +58,10 @@ Die [optionale Oberfläche mit Tinyauth](docs/oberflaeche.md) bietet eine
 Belegliste mit Suche, die Rechnungseingabe mit Vorschau und eine Detailansicht
 mit Downloads und Vollstorno. Sie bleibt ohne Aktivierung ausgeschaltet.
 Ein [Caddyfile](examples/Caddyfile) zeigt die Proxy-Konfiguration.
+FastAPI liefert HTML, Vanilla CSS und JavaScript direkt aus. Der
+[Frontend-Plan](docs/frontend.md) trennt den aktuellen Umfang von den Vorschlägen
+für die nächsten Schritte. Die [Entwicklungsanleitung](docs/entwicklung.md)
+beschreibt die lokalen Prüfungen und GitHub Actions.
 
 ## Ausstellung ausprobieren
 

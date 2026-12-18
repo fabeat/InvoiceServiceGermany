@@ -1,35 +1,99 @@
 name: Check
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
 
+env:
+  UV_NO_PROGRESS: "1"
+
 jobs:
-  checks:
+  lint:
+    name: Python lint and format
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
-      - run: uvx --python 3.12 --from semgrep==1.189.0 semgrep scan --config p/python --config p/javascript --metrics=off --disable-version-check --strict --error src tools
-      - run: node --check src/invoices/ui/app.js
-      - run: bash tools/check-proxy.sh
-      - run: uv run --locked ruff check .
-      - run: uv run --locked ruff format --check .
-      - run: uv run --locked pyright
-      - run: uv run --locked pytest --cov=src/invoices --cov-fail-under=90
-      - run: uv run --locked python tools/export.py && git diff --exit-code -- schemas
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
-      - name: Validate the synthetic hybrid invoice
-        run: |
-          bash tools/install-verapdf.sh "$RUNNER_TEMP/vera"
-          export PATH="$RUNNER_TEMP/vera:$PATH"
-          uv run --locked python tools/proof.py reference.pdf
-          uv run --locked python tools/demo.py
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just install
+      - run: just lint
+
+  types:
+    name: Python types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just install
+      - run: just types
+
+  javascript:
+    name: JavaScript and CSS lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just js-check
+
+  semgrep:
+    name: Semgrep (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just semgrep-${{ matrix.language }}
+
+  sqlite:
+    name: SQLite tests and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just install
+      - run: just coverage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: python-coverage
+          path: |
+            build/coverage.xml
+            build/coverage/
+          if-no-files-found: warn
 
   databases:
+    name: ${{ matrix.dialect }} tests
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -55,8 +119,82 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just install
       - name: Run integration tests
         env:
-          TEST_DATABASE_URL: ${{ matrix.dialect }}+pymysql://invoice:local-test-only@127.0.0.1:${{ job.services.db.ports[3306] }}/invoices_test
-        run: uv run --locked pytest
+          TEST_DATABASE_URL: ${{ matrix.dialect }}+pymysql://invoice:local-test-only@127.0.0.1:${{ job.services.db.ports['3306'] }}/invoices_test
+        run: just test
+
+  contracts:
+    name: Contract drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just install
+      - run: just contract-check
+
+  wheel:
+    name: Wheel contents and install
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just install
+      - run: just wheel-check
+
+  proof:
+    name: PDF proof and browser flows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: just install
+      - name: Install local PDF validator
+        run: |
+          bash tools/install-verapdf.sh "$RUNNER_TEMP/vera"
+          echo "$RUNNER_TEMP/vera" >> "$GITHUB_PATH"
+      - run: just proof
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm install --prefix "$PWD" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.58.2
+      - run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Run browser flows
+        env:
+          PYTHON: .venv/bin/python
+        run: node tools/browser.mjs
+
+  proxy:
+    name: Proxy isolation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - run: just proxy-check

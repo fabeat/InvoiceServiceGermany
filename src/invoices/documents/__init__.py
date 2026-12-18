@@ -4,6 +4,7 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from unicodedata import bidirectional
 
 import typst
 
@@ -24,6 +25,7 @@ _TEMPLATES = {
     "modern": (_DIRECTORY / "modern.typ", _DIRECTORY / "standard.typ"),
     "minimal": (_DIRECTORY / "minimal.typ", _DIRECTORY / "standard.typ"),
 }
+_BIDI_CONTROLS = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f]")
 
 
 def template_hash(template_id: str) -> str:
@@ -120,8 +122,24 @@ def _payload(preview: Preview) -> dict[str, Any]:
     }
 
 
+def _contains_bidi(value: object) -> bool:
+    if isinstance(value, str):
+        return bool(_BIDI_CONTROLS.search(value)) or any(
+            bidirectional(character) in {"R", "AL", "AN"} for character in value
+        )
+    if isinstance(value, dict):
+        return any(_contains_bidi(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_bidi(item) for item in value)
+    return False
+
+
 def _render(preview: Preview) -> bytes:
-    payload = json.dumps(_payload(preview), ensure_ascii=False, separators=(",", ":"))
+    data = _payload(preview)
+    # PDF text extraction may reorder bidirectional text, breaking the hybrid check.
+    if any(_contains_bidi(value) for key, value in data.items() if key != "logo"):
+        raise UnsupportedGlyph("The document contains unsupported characters")
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     try:
         template = _TEMPLATES[preview.request.template.id][0]
         return typst.compile(

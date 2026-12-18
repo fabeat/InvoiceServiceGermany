@@ -54,7 +54,7 @@ def submit(
     expected: str | None = None,
 ) -> InvoiceView:
     issuer_id = issuer.issuer_id
-    operation_key = sha256(key.encode()).hexdigest()
+    operation_key = ledger.operation_digest(key)
     request_hash = sha256(
         f"{original_id}|{expected}|{payload.model_dump_json()}".encode()
     ).hexdigest()

@@ -41,6 +41,7 @@
           <div><dt>Referenz</dt><dd>{{ invoice.reference or '–' }}</dd></div>
           {% if invoice.original_id %}<div><dt>Originalbeleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.original_id }}">Original öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
           {% if invoice.cancellation_id %}<div><dt>Stornobeleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.cancellation_id }}">Storno öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+          {% if pending_cancellation_id %}<div><dt>Stornobeleg in Bearbeitung</dt><dd><a class="text-link" href="/ui/invoices/{{ pending_cancellation_id }}">Storno öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
           {% if invoice.replaces_invoice_id %}<div><dt>Ersetzt Beleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.replaces_invoice_id }}">Beleg öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
         </dl>
       </div>
@@ -71,11 +72,11 @@
       <a class="button button-primary" href="/ui/invoices/{{ invoice.id }}/pdf">{{ icon('download', 18) }} PDF herunterladen</a>
       <a class="button button-secondary" href="/ui/invoices/{{ invoice.id }}/xml">{{ icon('code', 18) }} XML herunterladen</a>
     </div>
-    {% if can_cancel and not invoice.original_id and not invoice.cancellation_id %}
+    {% if can_cancel and not invoice.original_id and not invoice.cancellation_id and not pending_cancellation_id %}
     <button class="button button-danger-outline" type="button" data-open-dialog="cancel-dialog">{{ icon('refresh', 17) }} Stornieren</button>
     {% endif %}
   </div>
-  {% if can_cancel and not invoice.original_id and not invoice.cancellation_id %}
+  {% if can_cancel and not invoice.original_id and not invoice.cancellation_id and not pending_cancellation_id %}
   <dialog id="cancel-dialog" class="dialog" aria-labelledby="cancel-title">
     <form id="cancel-form" method="post" action="/ui/invoices/{{ invoice.id }}/cancel" data-invoice-id="{{ invoice.id }}">
       <div class="dialog-heading"><span class="dialog-icon">{{ icon('refresh', 21) }}</span><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">{{ icon('close', 19) }}</button></div>

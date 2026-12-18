@@ -2,21 +2,49 @@
 
 ## Lokale Befehle
 
-Benötigt werden uv, just, Node.js und Semgrep im Suchpfad. Die CI nutzt Semgrep
-1.189.0. `just check` prüft Python und JavaScript mit `p/python` und
-`p/javascript`, prüft die JavaScript-Syntax mit Node.js und
-führt Ruff für Lint und Format, Pyright und die Tests aus. Unter 90 %
-Zeilenabdeckung unter `src/invoices` einschließlich Migrationen scheitert die Prüfung. Semgrep lädt die
-Regeln aus der Registry. Die Belegvalidierung arbeitet lokal.
+Benötigt werden uv, just und Node.js mit npm. `just check` prüft Python mit
+Ruff und Pyright, JavaScript mit Node.js und JavaScript und CSS mit Biome.
+uvx startet Semgrep 1.189.0 für `p/python` und `p/javascript`. Die Regelpakete
+werden aus der Registry geladen. Die Prüfung umfasst die Tests und einen
+Vergleich der erzeugten Verträge mit Git. Die Python-Zeilenabdeckung unter
+`src/invoices` einschließlich Migrationen muss mindestens 90 % erreichen.
+HTML- und XML-Berichte liegen unter `build/`.
 
 ```bash
 just install
 just check
+just wheel-check
 just proxy-check
-just export
-git diff --exit-code -- schemas
-uv build --wheel
 ```
+
+Der [Workflow](../.github/workflows/check.yml) läuft bei Push, Pull Request
+oder manuellem Start mit lesendem Repository-Zugriff. Er trennt Lint, Typen,
+Semgrep, SQLite mit Abdeckungsbericht, MariaDB 11.8, MySQL 8.4,
+Vertragsabgleich, Installation des Wheels, Proxy sowie PDF- und Browserprüfung.
+Die Datenbankjobs verwenden leere Testdatenbanken. Es gibt keinen
+Veröffentlichungsschritt.
+
+## Browserprüfung
+
+Die UI hat keinen Build-Schritt. Für den Test mit Chromium nach der Einrichtung
+von Java und veraPDF im Suchpfad im Projektverzeichnis ausführen. Die folgenden
+Befehle installieren Playwright lokal für die Prüfung. Sie benötigen zusätzlich
+OpenSSL und die Systembibliotheken von Chromium.
+
+```bash
+npm install --prefix "$PWD" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.58.2
+./node_modules/.bin/playwright install chromium
+PYTHON=.venv/bin/python node tools/browser.mjs
+```
+
+Mit `CHROMIUM_EXECUTABLE` lässt sich ein vorhandener Browser auswählen. Der Test
+startet einen temporären HTTPS-Dienst auf Loopback mit eigener SQLite-Datenbank,
+lokalem Archiv und simulierten Proxy-Headern. Er prüft mobile Breiten, eine
+veraltete Steuerkategorie, die Vorschaufreigabe, eine verlorene Antwort nach
+der Ausstellung, Vollstorno, JSON-Standardwerte und Feldfehler. Der echte
+Login bleibt Teil der [Betriebsabnahme](oberflaeche.md).
+
+## Datenbanken und Verträge
 
 Die Rezepte stehen im [justfile](../justfile). Die Server-Migration läuft mit
 `just migrate`, der Modellabgleich mit `uv run invoices check-db`. Produktions-

@@ -142,6 +142,35 @@ def detail(engine: Engine, issuer_id: UUID, invoice_id: UUID) -> InvoiceView:
     return page.items[0]
 
 
+def pending_cancellation(session: Session, issuer_id: UUID, invoice_id: UUID) -> UUID | None:
+    return session.scalar(
+        select(Invoice.id).where(
+            Invoice.issuer_id == issuer_id,
+            Invoice.original_id == invoice_id,
+            Invoice.status.in_(("reserved", "archive_pending")),
+        )
+    )
+
+
+def operation_digest(key: str) -> str:
+    return sha256(key.encode()).hexdigest()
+
+
+def issued_operation(db: Engine, issuer_id: UUID, actor: str, key: str) -> UUID | None:
+    with Session(db) as session:
+        return session.scalar(
+            select(Invoice.id)
+            .join(Event, Event.invoice_sequence == Invoice.sequence)
+            .where(
+                Invoice.issuer_id == issuer_id,
+                Invoice.original_id.is_(None),
+                Invoice.operation_key == operation_digest(key),
+                Event.action == "reserved",
+                Event.actor == actor,
+            )
+        )
+
+
 def existing(session: Session, issuer_id: UUID, key: str, request_hash: str) -> Invoice | None:
     row = session.scalar(
         select(Invoice).where(Invoice.issuer_id == issuer_id, Invoice.operation_key == key)

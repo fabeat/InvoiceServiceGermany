@@ -157,6 +157,18 @@ nach isolierter Prüfung und Freigabe je Version produktiv zulassen.
 Header, fremde Beleg-ID und fehlender CSRF-Nachweis scheitern. Die Oberfläche
 und der API-Client erzeugen aus derselben Eingabe denselben fachlichen Inhalt.
 
+### P3.1 · Wiederaufnahme, Eingabe und Prüfläufe
+
+Im selben Browser-Tab muss ein erneuter Aufruf nach verlorener Antwort den
+vorhandenen Beleg finden. Ein laufendes Vollstorno bleibt über das Original
+erreichbar. Bei geänderten Steuereinstellungen muss das Formular ohne
+Datenverlust eine neue Vorschau erlauben. Optionale JSON-Felder und
+Fehlerhinweise pro Position müssen in beiden Eingabearten funktionieren.
+Host und Port werden vor der Prüfung des Ursprungs eindeutig behandelt.
+Nicht zuverlässig darstellbarer bidirektionaler Text scheitert vor der
+Nummernvergabe. Die [Prüfläufe](entwicklung.md) umfassen auch den Browser.
+Weitere UI-Vorschläge stehen im [Frontend-Plan](frontend.md).
+
 ## P4 · Betrieb und Freigabe
 
 - SQLite mit lokalem persistentem Volume als einfacher Einstieg. Lokales

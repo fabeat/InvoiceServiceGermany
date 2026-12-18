@@ -46,8 +46,10 @@ export UI_ACCESS='[
 uv run --locked uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log
 ```
 
-`UI_ORIGIN` muss dem HTTPS-Ursprung im Browser entsprechen. Keinen Pfad,
-abschließenden Schrägstrich oder Standardport angeben. Ohne vollständige
+`UI_ORIGIN` muss dem HTTPS-Ursprung im Browser entsprechen. Den Host als
+ASCII-Namen ohne Pfad oder abschließenden Schrägstrich angeben. Der Dienst
+normalisiert Großbuchstaben und den Standardport 443. Andere Ports müssen
+in Konfiguration, Host und Browser-Ursprung übereinstimmen. Ohne vollständige
 Konfiguration oder bei mehrfacher Zuordnung derselben Kennung bricht der Start
 ab. Eine fehlende Aussteller-ID in der Datenbank führt beim Zugriff zu 403.
 Änderungen an der Zuordnung brauchen einen Neustart aller Instanzen.
@@ -80,12 +82,34 @@ Der UI-Host veröffentlicht keine API-Routen.
   keine Nummer. Bei geänderten Stammdaten, Vorlage oder anderem Ausstellungsdatum
   eine neue Vorschau erstellen.
 - Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
-  Der ursprüngliche Beleg bleibt abrufbar. Wenn die Archivierung noch läuft,
-  vor einem erneuten Auftrag den Belegstatus prüfen.
+  Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
+  oder Archivierung ist, führt ein Link zum laufenden Vorgang.
+- Ohne Vorlage verwendet das Formular Classic. Ein leeres Zahlungsziel
+  übernimmt den Ausstellerstandard. Ändert sich die Steuerkategorie, bleiben
+  die Formulareingaben erhalten. Die nächste Vorschau muss erneut angefordert
+  werden. Im JSON-Modus die Kategorie ausdrücklich selbst anpassen.
+- Texte mit von rechts nach links laufender Schrift und bestimmten
+  Richtungssteuerzeichen können derzeit nicht zuverlässig gegen den
+  maschinenlesbaren Teil geprüft werden. Der Dienst weist sie vor der
+  Nummernvergabe ab. Namen im Fehlerfall nicht eigenmächtig abändern.
 - Der Dienst speichert keine UI-Sitzung und setzt keine eigenen Cookies.
   Schreibzugriffe erfordern denselben Origin, einen eine Stunde gültigen
   benutzergebundenen CSRF-Nachweis und JSON. Eine offene Eingabe vor dem
   Neuladen selbst sichern. Der Entwurf wird nicht auf dem Server gespeichert.
+
+## Wenn die Antwort nach dem Ausstellen fehlt
+
+Den gleichen Tab neu laden. Vor dem Senden speichert die Oberfläche einen
+zufälligen Auftragsschlüssel im `sessionStorage`, getrennt nach Benutzer und
+Aussteller. Die Statusabfrage öffnet den zugehörigen Beleg, sobald sie ihn
+findet. Das gilt auch für laufende und fehlgeschlagene Aufträge. Wurde bisher
+kein Beleg gefunden, kann die Eingabe mit demselben Schlüssel wiederholt werden.
+Schlägt die Abfrage fehl, bleibt die Eingabe bis zur erneuten Prüfung gesperrt.
+
+Der Tab speichert dafür weder Rechnungsdaten noch PDF oder API-Schlüssel.
+Mit einem anderen Tab, Gerät oder nach Löschen des Sitzungsspeichers steht
+die Zuordnung möglicherweise nicht mehr zur Verfügung. Dann zuerst in der
+Belegliste prüfen, ob der Auftrag bereits vorliegt.
 
 ## Abnahme vor dem Einsatz
 

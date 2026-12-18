@@ -11,7 +11,8 @@
     </div>
   </div>
   <noscript><div class="notice notice-error">Für die Eingabe und Vorschau muss JavaScript aktiviert sein.</div></noscript>
-  <form id="invoice-form" method="post" action="/ui/preview" novalidate data-tax-category="{{ defaults.lines[0].tax_category }}">
+  <div id="recovery" class="notice notice-info" role="status" hidden></div>
+  <form id="invoice-form" method="post" action="/ui/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}">
     <div class="editor-toolbar">
       <div class="mode-switch" role="group" aria-label="Eingabemethode">
         <button type="button" class="mode-button active" data-mode="form" aria-pressed="true">Formular</button>
@@ -56,7 +57,7 @@
         <div class="panel-heading"><div class="section-title"><span class="section-number">03</span><div><h2>Belegangaben</h2><p>Zahlungsziel und Gestaltung</p></div></div></div>
         <div class="form-grid">
           <div class="field"><label for="reference">Externe Referenz <span class="optional">optional</span></label><input id="reference" data-field="external_reference" maxlength="160" placeholder="z. B. Auftragsnummer"></div>
-          <div class="field"><label for="terms">Zahlungsziel in Tagen</label><input id="terms" data-field="payment_terms_days" type="number" min="0" max="365" step="1" value="{{ defaults.payment_terms_days }}" required></div>
+          <div class="field"><label for="terms">Zahlungsziel in Tagen</label><input id="terms" data-field="payment_terms_days" type="number" min="0" max="365" step="1" placeholder="Standard · {{ defaults.payment_terms_days }} Tage"></div>
         </div>
         <fieldset class="template-options">
           <legend>Rechnungsvorlage</legend>

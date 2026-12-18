@@ -1,5 +1,3 @@
-"use strict";
-
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
 
 function showMessage(element, message) {
@@ -16,12 +14,35 @@ class RequestError extends Error {
   }
 }
 
+function fieldLabel(path) {
+  if (typeof path !== "string") return "";
+  const name = path.replace(/^body\./, "");
+  const line = /^lines\.(\d{1,2})(?:\.(\w+))?$/.exec(name);
+  if (line) {
+    const labels = { description: "Beschreibung", quantity: "Menge", unit: "Einheit",
+      unit_net_cents: "Nettopreis", tax_category: "Steuerkategorie" };
+    const position = `Position ${Number(line[1]) + 1}`;
+    return Object.hasOwn(labels, line[2]) ? `${position} · ${labels[line[2]]}` : position;
+  }
+  const labels = {
+    customer: "Empfänger", "customer.name": "Name", "customer.street": "Straße",
+    "customer.postal_code": "Postleitzahl", "customer.city": "Ort", "customer.country": "Land",
+    "customer.capacity": "Empfängerart", service_period: "Leistungszeitraum",
+    "service_period.start": "Leistungsbeginn", "service_period.end": "Leistungsende",
+    lines: "Positionen", payment_terms_days: "Zahlungsziel", external_reference: "Referenz",
+    template: "Vorlage", "template.id": "Vorlage", schema_version: "Schemaversion",
+    currency: "Währung", reason: "Stornogrund"
+  };
+  return Object.hasOwn(labels, name) ? labels[name] : "";
+}
+
 async function postJson(url, payload, headers = {}) {
   let response;
   try {
     response = await fetch(url, {
       method: "POST",
       credentials: "same-origin",
+      redirect: "error",
       cache: "no-store",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf, ...headers },
       body: JSON.stringify(payload)
@@ -33,8 +54,9 @@ async function postJson(url, payload, headers = {}) {
     let problem = {};
     try { problem = await response.json(); } catch { /* The response may not be JSON. */ }
     const message = typeof problem.message === "string" ? problem.message : "Die Anfrage konnte nicht verarbeitet werden.";
-    const id = typeof problem.request_id === "string" ? " Vorgangs-ID: " + problem.request_id : "";
-    throw new RequestError(message + id, response.status, problem.code);
+    const field = fieldLabel(problem.field);
+    const id = /^[a-f0-9]{32}$/.test(problem.request_id) ? ` Vorgangs-ID: ${problem.request_id}` : "";
+    throw new RequestError((field ? `${field} · ` : "") + message + id, response.status, problem.code);
   }
   return response;
 }
@@ -43,7 +65,7 @@ function goToInvoice(view) {
   if (!view || typeof view.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id)) {
     throw new RequestError("Die Antwort konnte nicht zugeordnet werden. Bitte versuchen Sie es erneut.", 0);
   }
-  window.location.assign("/ui/invoices/" + view.id);
+  window.location.replace(`/ui/invoices/${view.id}`);
 }
 
 async function openResult(response) {
@@ -99,7 +121,7 @@ if (cancelForm) {
     reason.readOnly = true;
     showMessage(error, "");
     try {
-      const response = await postJson("/ui/invoices/" + cancelForm.dataset.invoiceId + "/cancel", { reason: value }, {
+      const response = await postJson(`/ui/invoices/${cancelForm.dataset.invoiceId}/cancel`, { reason: value }, {
         "Idempotency-Key": cancelKey, "X-Confirm": "cancel"
       });
       await openResult(response);
@@ -132,7 +154,10 @@ if (invoiceForm) {
   const issueDialog = document.getElementById("issue-dialog");
   const issueForm = document.getElementById("issue-form");
   const issueButton = document.getElementById("issue-button");
-  const taxCategory = invoiceForm.dataset.taxCategory;
+  const recovery = document.getElementById("recovery");
+  const storageKey = `isg.issue.${invoiceForm.dataset.scope}`;
+  let operationKey = null;
+  let taxCategory = invoiceForm.dataset.taxCategory;
   let mode = "form";
   let revision = 0;
   let previewUrl = null;
@@ -140,13 +165,45 @@ if (invoiceForm) {
   let previewBusy = false;
   let uncertainIssue = false;
 
+  async function recoverIssue() {
+    invoiceForm.inert = true;
+    try {
+      operationKey = sessionStorage.getItem(storageKey);
+      if (operationKey) {
+        showMessage(recovery, "Der letzte Auftrag wird geprüft …");
+        const response = await postJson("/ui/issue/status", {}, { "Idempotency-Key": operationKey });
+        const view = await response.json();
+        if (view.id !== null) {
+          goToInvoice(view);
+          sessionStorage.removeItem(storageKey);
+          return;
+        }
+        showMessage(recovery, "Bisher wurde kein Beleg gefunden. Bei erneuter Eingabe wird derselbe Auftragsschlüssel verwendet.");
+      }
+      invoiceForm.inert = false;
+    } catch {
+      showMessage(recovery, "Der letzte Auftrag konnte nicht geprüft werden. Bitte erlauben Sie den Sitzungsspeicher und laden Sie die Seite neu.");
+    }
+  }
+
+  async function refreshSettings() {
+    const response = await fetch("/ui/form-settings", { cache: "no-store", redirect: "error" });
+    if (!response.ok) throw new Error();
+    const settings = await response.json();
+    if (settings.scope !== invoiceForm.dataset.scope) throw new Error();
+    const changed = taxCategory !== settings.tax_category;
+    taxCategory = settings.tax_category;
+    document.getElementById("terms").placeholder = `Standard · ${settings.payment_terms_days} Tage`;
+    return changed;
+  }
+
   function updateLines() {
     const items = Array.from(lines.querySelectorAll(".line-item"));
     items.forEach((item, index) => {
       item.querySelector(".line-number").textContent = String(index + 1);
       const remove = item.querySelector(".remove-line");
       remove.disabled = items.length === 1;
-      remove.setAttribute("aria-label", "Position " + (index + 1) + " entfernen");
+      remove.setAttribute("aria-label", `Position ${index + 1} entfernen`);
     });
     addLine.disabled = items.length >= 100;
   }
@@ -158,9 +215,9 @@ if (invoiceForm) {
       description: line.description ?? "",
       quantity: line.quantity ?? "1",
       unit: line.unit ?? "HUR",
-      price: line.unit_net_cents ? (Math.floor(line.unit_net_cents / 100) + "," + String(line.unit_net_cents % 100).padStart(2, "0")) : ""
+      price: line.unit_net_cents ? (`${Math.floor(line.unit_net_cents / 100)},${String(line.unit_net_cents % 100).padStart(2, "0")}`) : ""
     };
-    Object.entries(values).forEach(([name, value]) => { item.querySelector('[data-line="' + name + '"]').value = value; });
+    Object.entries(values).forEach(([name, value]) => { item.querySelector(`[data-line="${name}"]`).value = value; });
     item.querySelector(".remove-line").addEventListener("click", () => {
       if (uncertainIssue) return;
       item.remove();
@@ -202,9 +259,9 @@ if (invoiceForm) {
   }
 
   function readForm(allowBlank = false) {
-    const get = name => invoiceForm.querySelector('[data-field="' + name + '"]').value.trim();
+    const get = name => invoiceForm.querySelector(`[data-field="${name}"]`).value.trim();
     const entries = Array.from(lines.querySelectorAll(".line-item")).map(item => {
-      const field = name => item.querySelector('[data-line="' + name + '"]');
+      const field = name => item.querySelector(`[data-line="${name}"]`);
       const quantity = field("quantity");
       const normalized = quantity.value.trim().replace(",", ".");
       if (!allowBlank && (!/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,4})?$/.test(normalized) || !/[1-9]/.test(normalized))) {
@@ -239,17 +296,20 @@ if (invoiceForm) {
   function fillForm(data) {
     const keys = (value, allowed) => value && typeof value === "object" && !Array.isArray(value) &&
       Object.keys(value).every(key => allowed.includes(key));
+    const template = data?.template === undefined ? {} : data.template;
+    const templateId = template?.id === undefined ? "classic" : template.id;
+    const days = data?.payment_terms_days;
     if (!keys(data, ["schema_version", "external_reference", "customer", "currency", "service_period", "lines", "payment_terms_days", "template"]) ||
         data.schema_version !== "1" || data.currency !== "EUR" ||
         !keys(data.customer, ["name", "street", "postal_code", "city", "country", "capacity"]) ||
-        !keys(data.service_period, ["start", "end"]) || !keys(data.template, ["id"]) ||
-        !["classic", "modern", "minimal"].includes(data.template.id) ||
+        !keys(data.service_period, ["start", "end"]) || !keys(template, ["id"]) ||
+        !["classic", "modern", "minimal"].includes(templateId) ||
         data.customer.country !== "DE" || !["business", "private"].includes(data.customer.capacity) ||
         !Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 100 ||
         !data.lines.every(line => keys(line, ["description", "quantity", "unit", "unit_net_cents", "tax_category"]) &&
           ["HUR", "C62"].includes(line.unit) && line.tax_category === taxCategory &&
           Number.isSafeInteger(line.unit_net_cents) && line.unit_net_cents >= 0 && line.unit_net_cents <= 999999999) ||
-        !Number.isInteger(data.payment_terms_days) || data.payment_terms_days < 0 || data.payment_terms_days > 365) {
+        (days != null && (!Number.isInteger(days) || days < 0 || days > 365))) {
       throw new Error("Diese JSON-Daten lassen sich nicht vollständig im Formular darstellen.");
     }
     invoiceForm.querySelectorAll("[data-field]").forEach(input => {
@@ -257,18 +317,28 @@ if (invoiceForm) {
       const value = parts.length === 2 ? data[parts[0]]?.[parts[1]] : data[parts[0]];
       input.value = value ?? "";
     });
-    invoiceForm.querySelectorAll('input[name="template"]').forEach(input => { input.checked = input.value === data.template.id; });
+    invoiceForm.querySelectorAll('input[name="template"]').forEach(input => { input.checked = input.value === templateId; });
     lines.replaceChildren();
     data.lines.forEach(appendLine);
   }
 
-  function switchMode(next) {
+  async function switchMode(next) {
     if (next === mode || uncertainIssue) return;
     try {
       if (next === "json") {
         jsonInput.value = JSON.stringify(readForm(true), null, 2);
       } else {
-        fillForm(JSON.parse(jsonInput.value));
+        const data = JSON.parse(jsonInput.value);
+        if (Array.isArray(data?.lines) && data.lines.some(line => line?.tax_category !== taxCategory)) {
+          const current = revision;
+          try {
+            await refreshSettings();
+          } catch {
+            throw new Error("Die Einstellungen konnten nicht geladen werden. Bitte prüfen Sie die Anmeldung.");
+          }
+          if (revision !== current || uncertainIssue) return;
+        }
+        fillForm(data);
       }
     } catch (problem) {
       showMessage(editorError, problem instanceof SyntaxError ? "Bitte prüfen Sie die JSON-Syntax." : problem.message);
@@ -286,6 +356,7 @@ if (invoiceForm) {
   }
 
   appendLine();
+  recoverIssue();
   addLine.addEventListener("click", () => {
     if (lines.children.length >= 100 || uncertainIssue) return;
     appendLine();
@@ -295,10 +366,12 @@ if (invoiceForm) {
   invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
     button.addEventListener("click", () => switchMode(button.dataset.mode));
   });
-  ["input", "change"].forEach(type => invoiceForm.addEventListener(type, event => {
+  function onEdit(event) {
     if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
     invalidate();
-  }));
+  }
+  invoiceForm.addEventListener("input", onEdit);
+  invoiceForm.addEventListener("change", onEdit);
 
   invoiceForm.addEventListener("submit", async event => {
     event.preventDefault();
@@ -330,13 +403,26 @@ if (invoiceForm) {
       const blob = await response.blob();
       if (revision !== currentRevision) return;
       previewUrl = URL.createObjectURL(blob);
-      approved = { payload, fingerprint, key: crypto.randomUUID() };
+      approved = { payload, fingerprint, key: operationKey || crypto.randomUUID() };
       frame.src = previewUrl;
       openPdf.href = previewUrl;
       previewPanel.hidden = false;
-      previewPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      previewPanel.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
     } catch (problem) {
-      if (revision === currentRevision) showMessage(editorError, problem.message || "Die Vorschau konnte nicht erstellt werden.");
+      if (revision !== currentRevision) return;
+      let message = problem.message || "Die Vorschau konnte nicht erstellt werden.";
+      if (problem.code === "invalid_lines" && mode === "form") {
+        try {
+          if (await refreshSettings()) {
+            const category = taxCategory === "standard" ? "Regelbesteuerung" : "Kleinunternehmerregelung";
+            message = `Die Steuerkategorie wurde geändert (${category}). Bitte prüfen Sie Ihre Eingaben und erstellen Sie eine neue Vorschau.`;
+          }
+        } catch {
+          message = "Die Einstellungen konnten nicht geladen werden. Bitte prüfen Sie die Anmeldung.";
+        }
+      }
+      if (revision === currentRevision) showMessage(editorError, message);
     } finally {
       previewBusy = false;
       previewButton.disabled = false;
@@ -358,16 +444,26 @@ if (invoiceForm) {
     invoiceForm.inert = true;
     showMessage(issueError, "");
     try {
+      try {
+        sessionStorage.setItem(storageKey, approved.key);
+        operationKey = approved.key;
+      } catch {
+        showMessage(issueError, "Bitte erlauben Sie den Sitzungsspeicher. Der Auftrag wurde nicht gesendet.");
+        return;
+      }
       const response = await postJson("/ui/issue", approved.payload, {
         "X-Preview-Fingerprint": approved.fingerprint, "Idempotency-Key": approved.key, "X-Confirm": "issue"
       });
       await openResult(response);
+      sessionStorage.removeItem(storageKey);
     } catch (problem) {
       uncertainIssue = isUncertain(problem);
-      if (problem.code === "preview_changed" || (problem.status === 409 && problem.code === "invoice_conflict")) {
+      if (problem.code === "issuance_failed" || problem.code === "invoice_conflict") {
         issueDialog.close();
         clearPreview();
-        showMessage(editorError, problem.message + " Bitte erstellen Sie eine neue Vorschau.");
+        await recoverIssue();
+        uncertainIssue = invoiceForm.inert;
+        showMessage(editorError, `${problem.message} Bitte erstellen Sie eine neue Vorschau.`);
       } else {
         const retry = uncertainIssue ? " Bitte wiederholen Sie die Bestätigung. Derselbe Auftragsschlüssel wird verwendet." : "";
         showMessage(issueError, (problem.message || "Die Rechnung konnte nicht ausgestellt werden.") + retry);

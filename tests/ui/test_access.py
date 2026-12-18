@@ -4,8 +4,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from starlette.requests import Request
 
 from invoices.api import create_app
+from invoices.errors import Problem
 from invoices.ui.access import ui_access
 
 
@@ -31,10 +33,16 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     [
         ("UI_ENABLED", "yes"),
         ("UI_ORIGIN", "http://office.example.org"),
+        ("UI_ORIGIN", "httpſ://office.example.org"),
         ("UI_ORIGIN", "https://office.example.org/"),
         ("UI_ORIGIN", "https://user@office.example.org"),
         ("UI_ORIGIN", "https://office.example.org?x=3"),
         ("UI_ORIGIN", "https://office.example.org:70000"),
+        ("UI_ORIGIN", "https://office.example.org:0"),
+        ("UI_ORIGIN", "https://office.example.org#"),
+        ("UI_ORIGIN", "https://office..example.org"),
+        ("UI_ORIGIN", "https://-office.example.org"),
+        ("UI_ORIGIN", "https://office.example.org\\@evil.example"),
         ("UI_PROXY_SECRET", "short"),
         ("UI_PROVIDER", ""),
         ("UI_ACCESS", "malformed"),
@@ -56,3 +64,68 @@ def test_unbekannter_aussteller_wird_nicht_angelegt(engine: Engine, settings):
         assert not any(
             path.startswith("/ui") for path in client.get("/openapi.json").json()["paths"]
         )
+
+
+@pytest.mark.parametrize(
+    ("configured", "canonical", "host"),
+    [
+        ("https://Office.Example.ORG", "https://office.example.org", "office.example.org"),
+        ("https://Office.Example.ORG:443", "https://office.example.org", "office.example.org"),
+        (
+            "https://Office.Example.ORG:8443",
+            "https://office.example.org:8443",
+            "office.example.org:8443",
+        ),
+        (
+            "https://Office.Example.ORG:08443",
+            "https://office.example.org:8443",
+            "office.example.org:8443",
+        ),
+    ],
+)
+def test_ursprung_wird_kanonisiert_und_host_bleibt_gebunden(
+    settings, monkeypatch, configured, canonical, host
+):
+    monkeypatch.setenv("UI_ORIGIN", configured)
+    grants = json.loads(settings["UI_ACCESS"])
+    grants[0]["role"] = "editor"
+    monkeypatch.setenv("UI_ACCESS", json.dumps(grants))
+    access = ui_access()
+    assert access is not None and access.origin == canonical
+
+    def request(host_header: str, origin: str | None = None, csrf: str | None = None) -> Request:
+        headers = [
+            (b"host", host_header.encode()),
+            (b"remote-sub", b"x"),
+            (b"x-ui-proxy-secret", settings["UI_PROXY_SECRET"].encode()),
+        ]
+        if origin is not None and csrf is not None:
+            headers.extend(
+                [
+                    (b"origin", origin.encode()),
+                    (b"x-csrf-token", csrf.encode()),
+                    (b"content-type", b"application/json"),
+                ]
+            )
+        return Request(
+            {
+                "type": "http",
+                "method": "POST" if origin is not None else "GET",
+                "headers": headers,
+            }
+        )
+
+    grant = access.authorize(request(host))
+    assert grant.sub == "x"
+    assert access.authorize(request(host.upper())).sub == "x"
+    token = access.token(grant)
+    assert access.authorize(request(host, canonical, token)) == grant
+    for bad_origin in ("https://attacker.example.org", canonical + ":1234", "null"):
+        with pytest.raises(Problem):
+            access.authorize(request(host, bad_origin, token))
+    for bad_host in (host + ":1234", "attacker.example.org", host + ".attacker.example.org"):
+        with pytest.raises(Problem):
+            access.authorize(request(bad_host, canonical, token))
+    with pytest.raises(Problem) as error:
+        access.authorize(request("attacker.example.org"))
+    assert error.value.status == 403

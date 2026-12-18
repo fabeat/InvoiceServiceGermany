@@ -283,6 +283,57 @@ def test_stornogrund_wird_ebenfalls_auf_zeichen_geprueft(vorschau: Preview) -> N
         render_invoice(snapshot)
 
 
+@pytest.mark.parametrize(
+    "zeichen",
+    ["שָׁלוֹם", "مرحبا", "١٢٣", "\u200e", "\u200f", "\u061c", "\u202e", "\u2067", "\u206a"],
+)
+@pytest.mark.parametrize("feld", ["aussteller", "kunde", "leistung", "referenz", "stornogrund"])
+def test_bidirektionaler_text_wird_vor_dem_rendern_abgewiesen(
+    vorschau: Preview, zeichen: str, feld: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    preview = vorschau
+    if feld == "aussteller":
+        profile = preview.issuer.profile.model_copy(update={"name": zeichen})
+        preview = preview.model_copy(
+            update={"issuer": preview.issuer.model_copy(update={"profile": profile})}
+        )
+    elif feld == "kunde":
+        customer = preview.request.customer.model_copy(update={"name": zeichen})
+        preview = preview.model_copy(
+            update={"request": preview.request.model_copy(update={"customer": customer})}
+        )
+    elif feld == "leistung":
+        line = preview.request.lines[0].model_copy(update={"description": zeichen})
+        preview = preview.model_copy(
+            update={"request": preview.request.model_copy(update={"lines": [line]})}
+        )
+    elif feld == "referenz":
+        preview = preview.model_copy(
+            update={"request": preview.request.model_copy(update={"external_reference": zeichen})}
+        )
+    original = OriginalReference(
+        number="RE-2026-001",
+        issue_date=date(2026, 12, 16),
+        reason="Falscher Auftrag",
+    )
+    if feld == "stornogrund":
+        original = original.model_copy(update={"reason": zeichen})
+    snapshot = IssuanceSnapshot(**vorschau.model_dump(), number="ST-2026-002", original=original)
+    snapshot = snapshot.model_copy(update={"issuer": preview.issuer, "request": preview.request})
+
+    def unerwartetes_rendern(*args: object, **kwargs: object) -> bytes:
+        pytest.fail("Typst darf nicht aufgerufen werden")
+
+    monkeypatch.setattr(typst, "compile", unerwartetes_rendern)
+    renderings = [(assert_supported, snapshot), (render_invoice, snapshot)]
+    if feld != "stornogrund":
+        renderings.extend([(assert_supported, preview), (render_preview, preview)])
+    for render, value in renderings:
+        with pytest.raises(UnsupportedGlyph) as error:
+            render(value)
+        assert zeichen not in str(error.value)
+
+
 def test_technischer_fehler_verraet_keine_belegdaten(
     vorschau: Preview, monkeypatch: pytest.MonkeyPatch
 ) -> None:

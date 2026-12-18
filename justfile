@@ -14,6 +14,9 @@ serve:
 export:
     uv run --locked python tools/export.py
 
+contract-check: export
+    git diff --exit-code -- schemas
+
 # Validate the synthetic hybrid invoice with the local veraPDF CLI.
 proof:
     uv run --locked python tools/proof.py reference.pdf
@@ -22,12 +25,34 @@ proof:
 proxy-check:
     bash tools/check-proxy.sh
 
-semgrep:
-    semgrep scan --config p/python --config p/javascript --metrics=off --disable-version-check --strict --error src tools
-
-check: semgrep
-    node --check src/invoices/ui/app.js
+lint:
     uv run --locked ruff check .
     uv run --locked ruff format --check .
+
+types:
     uv run --locked pyright
-    uv run --locked pytest --cov=src/invoices --cov-fail-under=90
+
+js-check:
+    node --check src/invoices/ui/app.js
+    node --check tools/browser.mjs
+    npx --yes @biomejs/biome@2.3.15 lint --error-on-warnings src/invoices/ui/app.js src/invoices/ui/style.css tools/browser.mjs
+
+semgrep-python:
+    uvx --python 3.12 --from semgrep==1.189.0 semgrep scan --config p/python --metrics=off --disable-version-check --strict --error src tools
+
+semgrep-javascript:
+    uvx --python 3.12 --from semgrep==1.189.0 semgrep scan --config p/javascript --metrics=off --disable-version-check --strict --error src tools
+
+semgrep: semgrep-python semgrep-javascript
+
+test:
+    uv run --locked pytest
+
+coverage:
+    mkdir -p build
+    uv run --locked pytest --cov=src/invoices --cov-fail-under=90 --cov-report=term-missing --cov-report=xml:build/coverage.xml --cov-report=html:build/coverage
+
+wheel-check:
+    bash tools/ci-wheel.sh
+
+check: semgrep js-check lint types coverage contract-check
