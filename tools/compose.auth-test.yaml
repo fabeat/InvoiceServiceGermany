@@ -7,57 +7,40 @@ services:
       TINYAUTH_DATABASE_DRIVER: memory
       TINYAUTH_LABELPROVIDER: none
       TINYAUTH_LOG_STREAMS_HTTP_ENABLED: "false"
+      TINYAUTH_AUTH_SECURECOOKIE: "true"
       TINYAUTH_APPS_INVOICES_CONFIG_DOMAIN: invoices.isg.localhost
       TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_CLIENTID: synthetic-client
-      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_CLIENTSECRET: synthetic-secret
-      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_AUTHURL: https://id.invalid/authorize
-      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_TOKENURL: https://id.invalid/token
-      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_USERINFOURL: https://id.invalid/userinfo
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_CLIENTSECRET: ${OIDC_CLIENT_SECRET:?}
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_AUTHURL: http://oidc:8000/authorize
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_TOKENURL: http://oidc:8000/token
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_USERINFOURL: http://oidc:8000/userinfo
       TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_REDIRECTURL: https://login.isg.localhost/api/oauth/callback/synthetic
       TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_SCOPES: openid,profile,email
+      TINYAUTH_OAUTH_PROVIDERS_SYNTHETIC_INSECURE: "true"
+    healthcheck:
+      test: ["CMD", "tinyauth", "healthcheck"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      oidc:
+        condition: service_healthy
     networks: [auth]
 
-  authstub:
-    image: caddy:2-alpine
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        cat > /tmp/Caddyfile <<'EOF'
-        {
-          admin off
-          auto_https off
-        }
-
-        :3000 {
-          @forged header Remote-Sub *
-          @proxy_secret header X-UI-Proxy-Secret *
-          @api_key header X-API-Key *
-          @accepted {
-            path /api/auth/caddy
-            header X-Test-Login accepted
-          }
-          @foreign {
-            path /api/auth/caddy
-            header X-Test-Login foreign
-          }
-
-          route {
-            respond @forged 403
-            respond @proxy_secret 403
-            respond @api_key 403
-            handle @accepted {
-              header Remote-Sub synthetic-editor
-              respond 200
-            }
-            handle @foreign {
-              header Remote-Sub synthetic-foreign
-              respond 200
-            }
-            respond 403
-          }
-        }
-        EOF
-        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+  oidc:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM python:3.14-slim-trixie
+        COPY tools/oidc_test.py /app/oidc_test.py
+    environment:
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?}
+    command: ["python", "/app/oidc_test.py"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
     networks: [auth]
 
 networks:

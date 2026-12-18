@@ -128,8 +128,8 @@ def verify(env: dict[str, str], folder: Path) -> None:
     print("API-only issuance and validation passed", flush=True)
     env["UI_ACCESS"] = json.dumps(
         [
-            dict(provider=PROVIDER, sub="synthetic-editor", issuer_id=owner, role="editor"),
-            dict(provider=PROVIDER, sub="synthetic-foreign", issuer_id=other, role="viewer"),
+            dict(provider=PROVIDER, sub="synthetic-editor-sub", issuer_id=owner, role="editor"),
+            dict(provider=PROVIDER, sub="synthetic-foreign-sub", issuer_id=other, role="viewer"),
         ]
     )
     compose(env, "up", "-d", "--wait", "--wait-timeout", "120")
@@ -139,38 +139,57 @@ def verify(env: dict[str, str], folder: Path) -> None:
     wait_for_service(api, "/v1/issuer", (401,))
     assert request(api, "/v1" + suffix, headers=auth)[1] == pdf
     forged = {
-        "Remote-Sub": "synthetic-editor",
+        "Remote-Sub": "synthetic-editor-sub",
         "X-UI-Proxy-Secret": "forged",
         "X-API-Key": "forged",
     }
     request(api, "/ui/", (404,), forged)
     ca = folder / "root.crt"
-    compose(env, "cp", "proxy:/data/caddy/pki/authorities/local/root.crt", str(ca))
+    for _ in range(60):
+        try:
+            compose(env, "cp", "proxy:/data/caddy/pki/authorities/local/root.crt", str(ca))
+            if ca.stat().st_size:
+                break
+        except subprocess.CalledProcessError, FileNotFoundError:
+            pass
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("Caddy test CA did not become available")
     ui = LocalTLS(int(env["UI_PORT"]), ca)
     wait_for_service(ui, "/ui/", (302, 303, 307, 401, 403))
     response, _ = request(ui, "/ui/", (302, 303, 307, 401, 403), forged)
     if response.status < 400:
         assert response.headers["Location"].startswith("https://login.isg.localhost/")
-    print("Real Tinyauth rejected a forged identity", flush=True)
-    env["TINYAUTH_UPSTREAM"] = "authstub:3000"
-    compose(env, "up", "-d", "--wait", "proxy")
-    wait_for_service(ui, "/ui/", (403,))
     request(ui, "/v1/issuer", (404,))
-    request(ui, "/ui/", (403,), forged)
-    login = forged | {"X-Test-Login": "accepted"}
-    _, html = request(ui, "/ui/new", headers=login)
+    print("Real Tinyauth rejected a forged identity", flush=True)
+
+    def login(account: str, expected_sub: str) -> dict[str, str]:
+        result = json.loads(
+            compose(
+                env, "exec", "-T", "oidc", "python", "/app/oidc_test.py", account, env["UI_PORT"]
+            )
+        )
+        assert result["sub"] == expected_sub and result["cookie"]
+        return {"Cookie": result["cookie"]}
+
+    editor = login("editor", "synthetic-editor-sub")
+    foreign = login("foreign", "synthetic-foreign-sub")
+    request(ui, "/ui/new", (403,), foreign)
+    _, html = request(ui, "/ui/new", headers=editor | forged)
     assert key.encode() not in html and env["UI_PROXY_SECRET"].encode() not in html
     csrf = re.search(rb'name="csrf-token" content="([^"]+)"', html)
     assert csrf is not None
-    headers = login | {"Origin": f"https://{HOST}:{env['UI_PORT']}"}
+    headers = editor | {"Origin": f"https://{HOST}:{env['UI_PORT']}"}
     request(ui, "/ui/preview", (403,), headers, PAYLOAD)
     headers["X-CSRF-Token"] = csrf[1].decode()
     request(ui, "/ui/preview", (403,), headers | {"Origin": "https://foreign.invalid"}, PAYLOAD)
+    request(ui, "/ui/preview", (403,), headers | foreign, PAYLOAD)
     ui_preview, _ = request(ui, "/ui/preview", headers=headers, payload=PAYLOAD)
     assert ui_preview.headers["X-Preview-Fingerprint"] == fingerprint
-    assert request(ui, "/ui" + suffix, headers=login)[1] == pdf
-    request(ui, "/ui" + suffix, (404,), login | {"X-Test-Login": "foreign"})
-    print("Persistent originals, simulated login, CSRF and account isolation passed")
+    assert request(ui, "/ui" + suffix, headers=editor)[1] == pdf
+    request(ui, "/ui" + suffix, (404,), foreign)
+    request(ui, "/ui" + suffix, (404,), foreign | {"Remote-Sub": "synthetic-editor-sub"})
+    print("Persistent originals, OAuth login, CSRF and account isolation passed")
 
 
 def main() -> None:
@@ -186,6 +205,7 @@ def main() -> None:
         UI_HOST=HOST,
         AUTH_NETWORK=PROJECT + "-auth",
         UI_PROVIDER=PROVIDER,
+        OIDC_CLIENT_SECRET=secrets.token_hex(32),
         UI_PROXY_SECRET=secrets.token_hex(32),
     )
     with TemporaryDirectory() as folder:

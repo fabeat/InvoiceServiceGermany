@@ -1,8 +1,25 @@
 #!/usr/bin/env bash
 # Install only the CLI in an empty absolute path for the offline proof.
 set -euo pipefail
-target=${1:?Pass an absolute installation directory}
-[[ "$target" =~ ^/[a-zA-Z0-9_./-]+$ && ! -e "$target" ]]
+if [[ $# -ne 1 ]]; then
+  echo 'Pass one absolute installation directory.' >&2
+  exit 2
+fi
+target=$1
+if [[ ! "$target" =~ ^/[a-zA-Z0-9_./-]+$ ]]; then
+  echo 'Installation directory must be an absolute path with safe characters.' >&2
+  exit 2
+fi
+case "$target" in
+  *//*|*/./*|*/../*|*/.|*/..|*/)
+    echo 'Installation directory must not contain empty or relative path components.' >&2
+    exit 2
+    ;;
+esac
+if [[ -e "$target" || -L "$target" ]]; then
+  echo 'Installation directory must not already exist.' >&2
+  exit 2
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 sed "s|INSTALL_DIR|$target|g" "$(dirname "$0")/verapdf-install.xml" > "$scratch/auto.xml"

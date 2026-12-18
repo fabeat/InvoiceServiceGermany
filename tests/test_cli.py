@@ -2,22 +2,34 @@ import base64
 import hashlib
 import io
 import json
+import logging
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import facturx
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    EncodedStreamObject,
+    NameObject,
+    TextStringObject,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invoices import document_check
 from invoices.api import create_app
 from invoices.cli import main
 from invoices.database import ApiKey, engine_for, key_digest
-from invoices.document_check import check_document
+from invoices.document_check import _check_pdf, _check_xml, check_document
 from invoices.issuers import IssuerView
 
 
@@ -87,10 +99,12 @@ CII_NAMESPACE = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
 XML = (Path(__file__).resolve().parents[1] / "examples" / "reference.xml").read_bytes()
 
 
-def synthetic_pdf(*, pages: int = 1) -> bytes:
+def synthetic_pdf(*, pages: int = 1, attachments: tuple[tuple[str, bytes], ...] = ()) -> bytes:
     writer = PdfWriter()
     for _ in range(pages):
         writer.add_blank_page(width=595, height=842)
+    for name, content in attachments:
+        writer.add_attachment(name, content)
     output = io.BytesIO()
     writer.write(output)
     return output.getvalue()
@@ -101,7 +115,8 @@ def document_digest(body: bytes) -> str:
     return f"sha-256=:{checksum}:"
 
 
-PDF = synthetic_pdf()
+PREVIEW_PDF = synthetic_pdf()
+PDF = synthetic_pdf(attachments=(("factur-x.xml", XML),))
 ISSUER = {
     "version": 1,
     "profile": {
@@ -284,16 +299,16 @@ def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path:
     source.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     output = tmp_path / "entwurf.pdf"
     cli.transport.reply(
-        PDF,
+        PREVIEW_PDF,
         "application/pdf",
-        headers={"content-digest": document_digest(PDF), "x-preview-fingerprint": DIGEST},
+        headers={"content-digest": document_digest(PREVIEW_PDF), "x-preview-fingerprint": DIGEST},
     )
     code, out, err = cli.run("preview", str(source), "--output", str(output))
     assert (code, err) == (0, "")
     result = json.loads(out)
     assert result["fingerprint"] == DIGEST
-    assert result["sha256"] == hashlib.sha256(PDF).hexdigest()
-    assert output.read_bytes() == PDF
+    assert result["sha256"] == hashlib.sha256(PREVIEW_PDF).hexdigest()
+    assert output.read_bytes() == PREVIEW_PDF
     method, path, body, headers = cli.transport.last_request()
     assert (method, path) == ("POST", "/v1/invoices/preview")
     assert body is not None and json.loads(body) == payload
@@ -368,9 +383,9 @@ def test_vorhandene_dateien_bleiben_unveraendert(workflow_cli: CliRunner, tmp_pa
     target = tmp_path / "original.pdf"
     target.write_bytes(b"existing")
     cli.transport.reply(
-        PDF,
+        PREVIEW_PDF,
         "application/pdf",
-        headers={"content-digest": document_digest(PDF), "x-preview-fingerprint": DIGEST},
+        headers={"content-digest": document_digest(PREVIEW_PDF), "x-preview-fingerprint": DIGEST},
     )
     assert cli.run("preview", "-", "--output", str(target), stdin="{}")[0] == 2
     assert target.read_bytes() == b"existing"
@@ -630,6 +645,208 @@ def test_dokumentpruefung_verraet_keine_inhalte(body: bytes, extension: str) -> 
     with pytest.raises(ValueError) as error:
         check_document(body, extension, document_digest(body))
     assert str(error.value) == "Invalid document"
+
+
+def test_echte_lokale_referenz_und_vorschau_werden_geprueft() -> None:
+    hybrid = facturx.generate_from_binary(PREVIEW_PDF, XML, afrelationship="alternative")
+    _check_xml(XML)
+    _check_pdf(hybrid, preview=False)
+    _check_pdf(PREVIEW_PDF, preview=True)
+    for body, extension, preview in (
+        (XML, "xml", False),
+        (hybrid, "pdf", False),
+        (PREVIEW_PDF, "pdf", True),
+    ):
+        check_document(body, extension, document_digest(body), preview=preview)
+
+
+@pytest.mark.parametrize(
+    "body,preview",
+    [
+        (PREVIEW_PDF, False),
+        (PDF, True),
+        (synthetic_pdf(attachments=(("wrong.xml", XML),)), False),
+        (synthetic_pdf(attachments=(("factur-x.xml", b"<invoice/>"),)), False),
+        (
+            synthetic_pdf(attachments=(("factur-x.xml", XML), ("other.xml", XML))),
+            False,
+        ),
+        (
+            synthetic_pdf(attachments=(("factur-x.xml", XML), ("factur-x.xml", XML))),
+            False,
+        ),
+    ],
+)
+def test_pdf_braucht_genau_die_passende_anlage(
+    workflow_cli: CliRunner, tmp_path: Path, body: bytes, preview: bool
+) -> None:
+    workflow_cli.transport.reply(
+        body,
+        "application/pdf",
+        headers={"content-digest": document_digest(body), "x-preview-fingerprint": DIGEST},
+    )
+    target = tmp_path / "beleg.pdf"
+    args = ("preview", "-") if preview else ("download", INVOICE_ID, "--format", "pdf")
+    code, out, err = workflow_cli.run(*args, "--output", str(target), stdin="{}")
+    assert (code, out) == (2, "")
+    assert err and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f'<rsm:CrossIndustryInvoice xmlns:rsm="{CII_NAMESPACE}"/>'.encode(),
+        XML.replace(b"<ram:Name>Musterfirma GmbH</ram:Name>", b""),
+        XML.replace(b"<ram:ID>TEST-2026-001</ram:ID>", b"<ram:ID> </ram:ID>"),
+        XML.replace(b"<ram:Name>Softwareentwicklung</ram:Name>", b"<ram:Name/>"),
+        XML.replace(
+            b"<ram:ChargeAmount>100.00</ram:ChargeAmount>",
+            b"<ram:ChargeAmount>SYNTHETIC_PRIVATE_MARKER</ram:ChargeAmount>",
+        ),
+        XML.replace(b"<ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>", b""),
+    ],
+)
+def test_unvollstaendiges_oder_schemawidriges_xml_wird_nicht_gespeichert(
+    workflow_cli: CliRunner, tmp_path: Path, body: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    workflow_cli.transport.reply(
+        body, "application/xml", headers={"content-digest": document_digest(body)}
+    )
+    target = tmp_path / "beleg.xml"
+    code, out, err = workflow_cli.run(
+        "download", INVOICE_ID, "--format", "xml", "--output", str(target)
+    )
+    assert (code, out) == (2, "")
+    assert err and "SYNTHETIC_PRIVATE_MARKER" not in err + caplog.text
+    assert not list(tmp_path.iterdir())
+
+
+def pdf_with_invalid_decode_parameters() -> bytes:
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=595, height=842)
+    stream = EncodedStreamObject()
+    stream._data = b"4142>"
+    stream[NameObject("/Filter")] = NameObject("/ASCIIHexDecode")
+    stream[NameObject("/DecodeParms")] = TextStringObject("SYNTHETIC_PRIVATE_MARKER")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    output = io.BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def test_parserwarnung_leakt_nichts_und_veraendert_logging_nicht(
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    logger = logging.getLogger("pypdf")
+    original = (logger.level, list(logger.handlers), logger.propagate)
+    body = pdf_with_invalid_decode_parameters()
+    with pytest.raises(ValueError, match="Invalid document") as error:
+        check_document(body, "pdf", document_digest(body), preview=True)
+    assert (logger.level, list(logger.handlers), logger.propagate) == original
+    captured = capfd.readouterr()
+    assert (
+        "SYNTHETIC_PRIVATE_MARKER"
+        not in str(error.value) + caplog.text + captured.out + captured.err
+    )
+
+
+def test_parserwarnung_legt_keine_vorschau_datei_an(
+    workflow_cli: CliRunner, tmp_path: Path
+) -> None:
+    body = pdf_with_invalid_decode_parameters()
+    workflow_cli.transport.reply(
+        body,
+        "application/pdf",
+        headers={"content-digest": document_digest(body), "x-preview-fingerprint": DIGEST},
+    )
+    target = tmp_path / "entwurf.pdf"
+    code, out, err = workflow_cli.run("preview", "-", "--output", str(target), stdin="{}")
+    assert (code, out) == (2, "")
+    assert err and "SYNTHETIC_PRIVATE_MARKER" not in err and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("kind", ["header", "pages", "annotation", "af_type", "af_mismatch"])
+def test_pdf_strukturfehler_werden_abgewiesen(kind: str) -> None:
+    writer = PdfWriter()
+    if kind != "pages":
+        page = writer.add_blank_page(width=595, height=842)
+        stream = DecodedStreamObject()
+        stream.set_data(b"q Q")
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        if kind == "annotation":
+            annotation = DictionaryObject({NameObject("/Subtype"): NameObject("/FileAttachment")})
+            page[NameObject("/Annots")] = ArrayObject([writer._add_object(annotation)])
+        if kind == "af_type":
+            writer.root_object[NameObject("/AF")] = TextStringObject("invalid")
+        if kind == "af_mismatch":
+            writer.add_attachment("factur-x.xml", XML)
+            writer.root_object[NameObject("/AF")] = ArrayObject(
+                [writer._add_object(DictionaryObject())]
+            )
+    output = io.BytesIO()
+    writer.write(output)
+    body = b"invalid" if kind == "header" else output.getvalue()
+    with pytest.raises(ValueError):
+        _check_pdf(body, preview=True)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<!DOCTYPE invoice [<!ENTITY x 'private'>]><invoice>&x;</invoice>",
+        b"<invoice/>",
+        XML.replace(b"<ram:Name>Musterfirma GmbH</ram:Name>", b""),
+        XML.replace(b"<ram:Name>Softwareentwicklung</ram:Name>", b"<ram:Name/>"),
+    ],
+)
+def test_xml_ausserhalb_des_vertrags_wird_abgewiesen(body: bytes) -> None:
+    with pytest.raises(ValueError):
+        _check_xml(body)
+
+
+def test_parser_warnungen_werden_ohne_formatierung_verworfen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Use a detached logger to exercise the parser process without altering pytest's logging.
+    logger = logging.Logger("isolated-pdf-parser")
+    get_logger = logging.getLogger
+    monkeypatch.setattr(
+        logging, "getLogger", lambda name=None: logger if name == "pypdf" else get_logger(name)
+    )
+
+    def warn(_: bytes, *, preview: bool) -> None:
+        logger.warning("Parser diagnostic: %s", "SYNTHETIC_PRIVATE_MARKER")
+
+    monkeypatch.setattr(document_check, "_check_pdf", warn)
+    with pytest.raises(ValueError):
+        document_check._parse_document(b"synthetic", "pdf", preview=True)
+    with pytest.raises(ValueError):
+        document_check._parse_document(XML, "xml", preview=True)
+    document_check._parse_document(XML, "xml", preview=False)
+
+
+@pytest.mark.parametrize("outcome", ["exit", "stdout", "stderr", "timeout"])
+def test_parserprozess_fehler_bleiben_vertraulich(
+    monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    def run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        assert kwargs["env"] == {}
+        assert kwargs["timeout"] == 30
+        assert KEY not in str(args)
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired("parser", 30, stderr=b"SYNTHETIC_PRIVATE_MARKER")
+        return subprocess.CompletedProcess(
+            args[0],
+            int(outcome == "exit"),
+            stdout=b"SYNTHETIC_PRIVATE_MARKER" if outcome == "stdout" else b"",
+            stderr=b"SYNTHETIC_PRIVATE_MARKER" if outcome == "stderr" else b"",
+        )
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(ValueError, match="Invalid document") as error:
+        check_document(XML, "xml", document_digest(XML))
+    assert "SYNTHETIC_PRIVATE_MARKER" not in str(error.value)
 
 
 @pytest.mark.parametrize("stdin", ["{", "[]", "null", '"private input"'])

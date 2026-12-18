@@ -54,8 +54,9 @@ Die Laufzeit lässt sich ohne Entwicklungsabhängigkeiten installieren.
 
 ```bash
 uv sync --locked --no-dev --no-editable
-bash tools/install-verapdf.sh "$PWD/.venv/vera"
-export PATH="$PWD/.venv/bin:$PWD/.venv/vera:$PATH"
+export VERAPDF_HOME="$(pwd -P)/.venv/vera"
+bash tools/install-verapdf.sh "$VERAPDF_HOME"
+export PATH="$PWD/.venv/bin:$VERAPDF_HOME:$PATH"
 export DATABASE_URL="sqlite:///$PWD/data/invoices.db"
 export ARCHIVE_ROOT="$PWD/data/archive"
 export UI_ENABLED=false
@@ -66,7 +67,13 @@ uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080 \
   --no-access-log --no-proxy-headers
 ```
 
-Den Installer einmalig in ein leeres Ziel ohne Leerzeichen ausführen.
+Den Installer einmalig mit einem noch nicht vorhandenen absoluten Zielpfad
+ausführen. Zulässig sind ASCII-Buchstaben, Ziffern, Unterstrich,
+Bindestrich, Punkt und Schrägstrich. Leere Pfadbestandteile sowie `.` und `..`
+als eigene Bestandteile sind unzulässig. Bestehende Ziele einschließlich
+defekter symbolischer Links werden abgelehnt. Liegt das Projekt unter einem
+unzulässigen Pfad, die Zuweisung von `VERAPDF_HOME` im Beispiel durch ein
+geeignetes absolutes Ziel außerhalb des Projekts ersetzen.
 Die Umgebung für alle künftigen Prozesse einschließlich der Betreiber-CLI
 beibehalten. Bei einem Neustart Aussteller und Schlüssel weiterverwenden.
 Neue Schlüssel entstehen mit `invoices create-key` wie oben ohne das

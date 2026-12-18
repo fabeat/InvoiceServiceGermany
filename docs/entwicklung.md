@@ -28,7 +28,8 @@ Veröffentlichungsschritt.
 ## Installationen prüfen
 
 `just wheel-check` installiert das gebaute Wheel in eine frische uv-Umgebung,
-startet Uvicorn außerhalb des Projektverzeichnisses auf Loopback und prüft
+prüft das Referenz-XML mit dem installierten CLI-Prüfmodul, startet Uvicorn
+außerhalb des Projektverzeichnisses auf Loopback und prüft
 Aussteller und Schlüssel nach dem Neustart mit SQLite. Die reguläre Testsuite
 prüft das Upgrade von Revision 0004 und einen erneuten Start mit allen drei
 Datenbanken. Dafür muss der Testprozess lokale Sockets öffnen können.
@@ -37,13 +38,18 @@ Datenbanken. Dafür muss der Testprozess lokale Sockets öffnen können.
 Zugang zu den Build-Quellen und Containerregistries. Der Test erstellt ein
 eigenes Compose-Projekt mit zufälligen Loopback-Ports, stellt einen Beleg mit
 veraPDF aus und verwendet dessen Volume beim Wechsel auf den UI-Betrieb.
-Er prüft die Ablehnung gefälschter Header mit Tinyauth v5. Für die positive
-Anmeldung ersetzt er die Forward-Auth-Antwort durch einen lokalen Testdienst.
-Er vergleicht Vorschaufingerabdruck und Original-PDF über API und UI und prüft
-CSRF, Origin und den Zugriff eines zweiten Unternehmens. Er entfernt seine
-Container, Volumes und lokalen Projekt-Images beim Beenden. Den
-[Test-Override](../tools/compose.auth-test.yaml) ausschließlich bei dieser
-Prüfung einsetzen. Er akzeptiert synthetische Identitäten ohne Anmeldung.
+Tinyauth v5 weist gefälschte Identitäten ab. Für den Anmeldeweg stellt ein
+lokaler Testanbieter zwei synthetische Konten bereit. Tinyauth tauscht den
+Autorisierungscode gegen ein Zugriffstoken aus, lädt das Benutzerprofil
+und übergibt die stabile Kennung als
+[`Remote-Sub`](https://tinyauth.app/docs/reference/headers/) an Caddy. Der Test
+vergleicht Vorschaufingerabdruck und gespeicherte PDF über API und UI und
+prüft CSRF, Origin, Rollen sowie die Trennung der beiden Unternehmen.
+Der Test entfernt seine Container, Volumes und lokalen Projekt-Images
+beim Beenden. Den [Test-Override](../tools/compose.auth-test.yaml) ausschließlich
+für diese Prüfung verwenden. Die Kommunikation mit dem synthetischen
+Anbieter läuft im isolierten Docker-Netz. Die Anmeldung beim eigenen
+Identitätsanbieter im Zielsystem gesondert prüfen.
 
 ## CLI und Skill prüfen
 
@@ -205,7 +211,8 @@ mehrzeiligen Positionsbeschreibungen. Alle Beispiele sind synthetisch.
 Die CLI von [veraPDF](https://docs.verapdf.org/install/) muss im Suchpfad
 stehen. Alternativ installiert das folgende Beispiel die auf eine Prüfsumme
 festgelegte Version 1.30.4 in ein neues Verzeichnis. Benötigt werden Java,
-Bash, curl, unzip und shasum. Die CI verwendet Java 21.
+Bash, curl, unzip und shasum. Die CI verwendet Java 21. Bei Sonderzeichen
+oder Leerzeichen im Projektpfad den [Installationspfad anpassen](installation.md#nativ-mit-uv).
 
 ```bash
 bash tools/install-verapdf.sh "$PWD/.venv/vera"

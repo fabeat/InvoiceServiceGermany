@@ -31,6 +31,8 @@ Voraussetzungen sind uv, Python 3.14 und ein POSIX-Dateisystem. Für die
 Ausstellung außerdem Java und [veraPDF](docs/entwicklung.md) im Suchpfad. uv kann Python bereitstellen. Alle
 Kommandos im Projektverzeichnis ausführen. Die folgenden Beispiele nutzen
 synthetische Daten und eine lokale SQLite-Datei unter `data/`.
+Bei Leerzeichen oder Sonderzeichen im Projektpfad für veraPDF ein
+[anderes Installationsziel wählen](docs/installation.md#nativ-mit-uv).
 
 ```bash
 uv sync --locked

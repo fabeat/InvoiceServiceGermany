@@ -66,9 +66,14 @@ nach 30 Sekunden erneut den Status abfragen. Erst bei `issued` beide Dateien
 abrufen und die PDF-Prüfsumme mit `sha256` im Status vergleichen.
 
 Vor dem Speichern prüft die CLI den vom Server gelieferten `Content-Digest`
-mit SHA-256 sowie die PDF- oder CII-XML-Struktur. Dafür ist ein aktualisierter
-Server erforderlich. Der Digest prüft die übertragenen Bytes. Der zusätzliche
-Abgleich mit dem Status prüft die Prüfsumme des gespeicherten PDF.
+mit SHA-256. Dafür ist ein aktualisierter Server erforderlich. Zusätzlich
+prüft die CLI die PDF-Struktur. Ein Original muss genau eine eingebettete
+`factur-x.xml` enthalten. Für die Vorschau genügt ein PDF ohne Anlage.
+Die CLI prüft sowohl eingebettetes als auch separat abgerufenes XML gegen
+das lokale Factur-X-Schema für EN 16931. Die vollständige fachliche und
+PDF/A-Prüfung erfolgt bei der Ausstellung im Dienst. Der zusätzliche
+Abgleich mit dem Status vergleicht den Download mit der bei der Ausstellung
+gespeicherten PDF-Prüfsumme.
 
 ```bash
 invoices status "$INVOICE_ID"

@@ -10,6 +10,7 @@
 !src/invoices/ui/*.js
 !src/invoices/ui/*.css
 !src/invoices/ui/templates/*.html
+!tools/oidc_test.py
 !tools/install-verapdf.sh
 !tools/verapdf-install.xml
 !examples/Caddyfile

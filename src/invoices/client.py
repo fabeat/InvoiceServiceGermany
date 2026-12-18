@@ -119,7 +119,12 @@ def _result(args: argparse.Namespace, response: http.client.HTTPResponse, key: s
         if response.status != 200 or mime != f"application/{extension}":
             raise ClientError("Der Dienst hat kein gültiges Dokument geliefert.")
         try:
-            check_document(body, extension, response.getheader("Content-Digest", ""))
+            check_document(
+                body,
+                extension,
+                response.getheader("Content-Digest", ""),
+                preview=args.action == "preview",
+            )
         except ValueError:
             raise ClientError("Die Dokumentstruktur oder die Prüfsumme ist ungültig.") from None
         result = {"sha256": sha256(body).hexdigest(), "output": str(args.output)}

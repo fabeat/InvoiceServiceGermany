@@ -16,6 +16,8 @@ from zipfile import ZipFile
 
 required = {
     "invoices/client.py",
+    "invoices/checksum.py",
+    "invoices/document_check.py",
     "invoices/ui/app.js",
     "invoices/ui/smtp.js",
     "invoices/ui/delivery.js",
@@ -62,6 +64,16 @@ uv pip install --python "$scratch/venv/bin/python" --no-deps "${wheels[0]}"
 (
     cd "$scratch"
     "$scratch/venv/bin/python" -I -c 'from invoices.api import create_app; assert callable(create_app)'
+    "$scratch/venv/bin/python" -I - "$project_root/examples/reference.xml" <<'PYTHON'
+import sys
+from pathlib import Path
+
+from invoices.checksum import content_digest
+from invoices.document_check import check_document
+
+xml = Path(sys.argv[1]).read_bytes()
+check_document(xml, "xml", content_digest(xml))
+PYTHON
     "$scratch/venv/bin/invoices" --help
     "$scratch/venv/bin/invoices" issue --help
     cp "$project_root/tools/check_native.py" "$scratch/check_native.py"

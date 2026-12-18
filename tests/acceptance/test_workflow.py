@@ -273,20 +273,22 @@ def test_wiederaufnahme_am_folgetag(
     assert fresh.status_code == 200, fresh.text
     new_fingerprint = fresh.headers["x-preview-fingerprint"]
     assert new_fingerprint != fingerprint
-    confirmed = client.post(
-        "/v1/invoices",
-        json=invoice,
-        headers=_headers(keys["first"], "folgetag", new_fingerprint),
-    )
+    # Only a proven missing order may start a new operation after approval.
+    new_headers = _headers(keys["first"], "folgetag" if stored else "folgetag-neu", new_fingerprint)
+    confirmed = client.post("/v1/invoices", json=invoice, headers=new_headers)
     if prior is not None:
-        # A new approval must not turn a retry into a second invoice.
+        # Reusing the stored key with a different approval must conflict.
         _problem(confirmed, 409, "invoice_conflict")
         assert _original(client, keys["first"], prior) == original
     else:
         assert confirmed.status_code == 200, confirmed.text
         assert confirmed.json()["issue_date"] == "2026-12-19"
         assert confirmed.json()["number"].endswith("-000001")
-        _original(client, keys["first"], confirmed.json())
+        new_original = _original(client, keys["first"], confirmed.json())
+        repeated = client.post("/v1/invoices", json=invoice, headers=new_headers)
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json() == confirmed.json()
+        assert _original(client, keys["first"], repeated.json()) == new_original
     assert len(client.get("/v1/invoices", headers=auth).json()["items"]) == 1
 
 
