@@ -1,10 +1,12 @@
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlencode
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -24,6 +26,13 @@ from invoices.contracts import (
 )
 from invoices.errors import Problem
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile
+from invoices.mail_contracts import DeliveryView, SendRequest, SMTPChange, SMTPView
+from invoices.mailing import (
+    deliveries,
+    enqueue,
+)
+from invoices.mailing import get_settings as get_mail_settings
+from invoices.mailing import update_settings as update_mail_settings
 from invoices.persistence import get_issuer
 from invoices.routes import berlin_today, dispatch, download, preview_response
 from invoices.ui.access import Access, Grant, denied, single
@@ -34,6 +43,22 @@ STATES = {
     "archive_pending": "Archivierung läuft",
     "issued": "Ausgestellt",
     "failed": "Fehlgeschlagen",
+}
+DELIVERY_STATES = {
+    "queued": "In Warteschlange",
+    "sending": "Versand läuft",
+    "retry": "Erneuter Versuch geplant",
+    "sent": "Vom SMTP-Server angenommen",
+    "unknown": "Annahme unklar",
+    "failed": "Fehlgeschlagen",
+}
+DELIVERY_ERRORS = {
+    "acceptance_unclear": "Die Annahme durch den SMTP-Server ist unklar.",
+    "smtp_temporary": "Vorübergehender SMTP-Fehler.",
+    "smtp_permanent": "Dauerhafter SMTP-Fehler.",
+    "original_unavailable": "Das geprüfte Original ist nicht verfügbar.",
+    "settings_changed": "Die SMTP-Einstellungen wurden geändert.",
+    "smtp_unavailable": "Der SMTP-Dienst ist nicht verfügbar.",
 }
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -90,7 +115,12 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         loader=FileSystemLoader(DIRECTORY / "templates"), autoescape=True, undefined=StrictUndefined
     )
     templates.filters.update(
-        money=money, datum=lambda d: d.strftime("%d.%m.%Y"), state=STATES.__getitem__
+        money=money,
+        datum=lambda d: d.strftime("%d.%m.%Y"),
+        state=STATES.__getitem__,
+        mail_time=lambda t: datetime.fromtimestamp(t, ZoneInfo("Europe/Berlin")).strftime(
+            "%d.%m.%Y %H:%M"
+        ),
     )
 
     def current(request: Request) -> User:
@@ -114,6 +144,10 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             can_cancel=editor,
             can_manage_issuer=user.grant.manage_issuer,
             can_manage_archive=editor and user.grant.manage_archive,
+            can_manage_smtp=editor and user.grant.manage_smtp,
+            can_send_invoice=editor and user.grant.send_invoice,
+            delivery_states=DELIVERY_STATES,
+            delivery_errors=DELIVERY_ERRORS,
             **context,
         )
         return HTMLResponse(
@@ -209,6 +243,35 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     def archive_script() -> Response:
         return asset("archive.js", "text/javascript")
 
+    def smtp_manager(user: Annotated[User, auth]) -> User:
+        if user.grant.role != "editor" or not user.grant.manage_smtp:
+            raise denied()
+        return user
+
+    def sender(user: Annotated[User, auth]) -> User:
+        if user.grant.role != "editor" or not user.grant.send_invoice:
+            raise denied()
+        return user
+
+    @router.get("/smtp")
+    def smtp_page(user: Annotated[User, Depends(smtp_manager)]) -> HTMLResponse:
+        return page("smtp.html", user, settings=get_mail_settings(db, user.grant.issuer_id))
+
+    @router.post("/smtp")
+    def smtp_settings(
+        changes: SMTPChange, user: Annotated[User, Depends(smtp_manager)], response: Response
+    ) -> SMTPView:
+        response.headers["Cache-Control"] = "no-store"
+        return update_mail_settings(db, user.grant.issuer_id, changes)
+
+    @router.get("/smtp.js", dependencies=[Depends(smtp_manager)])
+    def smtp_script() -> Response:
+        return asset("smtp.js", "text/javascript")
+
+    @router.get("/delivery.js", dependencies=[Depends(sender)])
+    def delivery_script() -> Response:
+        return asset("delivery.js", "text/javascript")
+
     @router.get("/")
     def listing(
         user: Annotated[User, auth],
@@ -259,8 +322,33 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             snapshot = ledger.snapshot(ledger.find(session, user.grant.issuer_id, invoice_id))
             pending = ledger.pending_cancellation(session, user.grant.issuer_id, invoice_id)
         return page(
-            "detail.html", user, invoice=info, snapshot=snapshot, pending_cancellation_id=pending
+            "detail.html",
+            user,
+            invoice=info,
+            snapshot=snapshot,
+            pending_cancellation_id=pending,
+            deliveries=(
+                deliveries(db, user.grant.issuer_id, invoice_id)
+                if info.status == "issued" and user.grant.send_invoice
+                else []
+            ),
         )
+
+    @router.post("/invoices/{invoice_id}/deliveries")
+    def send_invoice(
+        request: Request,
+        response: Response,
+        invoice_id: UUID,
+        payload: SendRequest,
+        user: Annotated[User, Depends(sender)],
+    ) -> DeliveryView:
+        key = confirmed(request, "send")
+        if ledger.detail(db, user.grant.issuer_id, invoice_id).status != "issued":
+            raise Problem(
+                409, "invoice_not_issued", "Nur ausgestellte Belege können versendet werden."
+            )
+        response.headers["Cache-Control"] = "no-store"
+        return enqueue(db, user.grant.issuer_id, invoice_id, user.grant.actor, key, payload)
 
     @router.get("/invoices/{invoice_id}/{extension}")
     def original(
@@ -323,6 +411,10 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         payload: Cancellation,
         user: Annotated[User, auth],
     ) -> InvoiceView:
+        if "email_to" in payload.model_fields_set:
+            raise Problem(
+                422, "email_not_allowed", "Bitte verwenden Sie die separate Versandaktion."
+            )
         return dispatch(
             db,
             archive,

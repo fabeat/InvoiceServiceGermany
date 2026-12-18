@@ -12,9 +12,13 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
+from cryptography.fernet import Fernet
 from sqlalchemy.orm import Session
 
+from invoices import smtp
+from invoices.api import create_app
 from invoices.contracts import Issuer
 from invoices.database import engine_for, migrate
 from invoices.persistence import create_issuer
@@ -34,6 +38,11 @@ def interrupted(_signum: int, _frame: object) -> None:
     raise SystemExit(1)
 
 
+def browser_app():
+    smtp.send = Mock(return_value="sent")
+    return create_app()
+
+
 def main() -> None:
     signal.signal(signal.SIGTERM, interrupted)
     with tempfile.TemporaryDirectory() as work, socket.socket() as listener:
@@ -43,12 +52,14 @@ def main() -> None:
         port = listener.getsockname()[1]
         origin = f"https://127.0.0.1:{port}"
         env = os.environ.copy()
-        env.pop("ARCHIVE_S3_CONFIG", None)
+        for key in ("ARCHIVE_S3_CONFIG", "SMTP_GLOBAL_CONFIG", "SMTP_GLOBAL_PASSWORD"):
+            env.pop(key, None)
         env.update(
             DATABASE_URL=f"sqlite:///{folder / 'invoices.sqlite'}",
             ARCHIVE_ROOT=str(folder / "archive"),
             UI_ORIGIN=origin,
             UI_PROVIDER="https://identity.example.test",
+            SMTP_ENCRYPTION_KEY=Fernet.generate_key().decode(),
             UI_ENABLED="true",
             UI_PROXY_SECRET=secrets.token_hex(32),
         )
@@ -70,6 +81,8 @@ def main() -> None:
                     "role": "editor",
                     "manage_issuer": True,
                     "manage_archive": True,
+                    "manage_smtp": True,
+                    "send_invoice": True,
                 }
             ]
         )
@@ -103,7 +116,7 @@ def main() -> None:
                 sys.executable,
                 "-m",
                 "uvicorn",
-                "invoices.api:create_app",
+                "tools.browser_server:browser_app",
                 "--factory",
                 "--no-access-log",
                 "--fd",

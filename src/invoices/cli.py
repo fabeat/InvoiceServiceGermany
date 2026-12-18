@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Never
 from uuid import UUID
@@ -8,6 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from invoices import mailing
 from invoices.archive import ArchiveError
 from invoices.archive_settings import ArchiveChange, get_settings, update_settings
 from invoices.contracts import Issuer
@@ -21,6 +23,7 @@ from invoices.database import (
     migrate,
 )
 from invoices.errors import Problem
+from invoices.mail_contracts import SMTPChange
 from invoices.persistence import create_issuer, get_issuer
 
 
@@ -41,6 +44,8 @@ def main() -> None:
         if action == "set-archive":
             command.add_argument("mode", choices=("local", "disabled", "s3"))
             command.add_argument("--version", type=int, required=True)
+    for action in ("get-smtp", "set-smtp"):
+        subs.add_parser(action).add_argument("issuer_id", type=UUID)
     key = subs.add_parser("create-key")
     key.add_argument("issuer_id", type=UUID)
     key.add_argument("--scope", choices=SCOPES, action="append", required=True)
@@ -50,6 +55,14 @@ def main() -> None:
     try:
         if args.action in {"migrate", "check-db"}:
             migrate(engine, check=args.action == "check-db")
+            return
+        if args.action in {"get-smtp", "set-smtp"}:
+            if args.action == "get-smtp":
+                mail_settings = mailing.get_settings(engine, args.issuer_id)
+            else:
+                changes_mail = SMTPChange.model_validate_json(sys.stdin.read())
+                mail_settings = mailing.update_settings(engine, args.issuer_id, changes_mail)
+            print(mail_settings.model_dump_json())
             return
         if args.action in {"get-archive", "set-archive"}:
             if args.action == "get-archive":

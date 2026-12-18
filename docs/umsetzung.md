@@ -11,15 +11,15 @@ Archivregeln. Belege werden immer im Kontext des Ausstellers erstellt. Eine
 aufrufende Plattform kann sowohl selbst Aussteller sein als auch im Auftrag
 eines anderen Ausstellers handeln. Dafür benötigt sie jeweils die passende Berechtigung.
 
-**Implementierter Stand P4.1** — Inländische Leistungen in EUR, Nettopreise,
+**Implementierter Stand P4.4** — Inländische Leistungen in EUR, Nettopreise,
 Regelbesteuerung und Kleinunternehmerfall, Vorschau, Rechnung, vollständiges
-Storno, korrigierte Neuausstellung, Abruf und lokale Archivierung. Drei
+Storno, korrigierte Neuausstellung, Abruf, lokale oder S3-Archivierung und
+[SMTP-Versand je Unternehmen](versand.md). Vier
 Typst-Vorlagen mit Akzentfarben und Logo sowie die optionale Oberfläche stehen
 zur Verfügung. Der geltende Schnittstellenstand steht in [vertraege.md](vertraege.md).
 
 **Geplanter Zuschnitt für P4** — Die Ausstellung, Archivierung und Betriebswege
-werden gemäß [P4-Plan](p4.md) weiterentwickelt. Optionaler SMTP-Versand kommt
-hinzu. Ohne aktivierten Versand übernimmt der Client die Zustellung.
+werden gemäß [P4-Plan](p4.md) weiterentwickelt. Ohne aktivierten Versand übernimmt der Client die Zustellung.
 Die P4-Entscheidungen gelten erst nach Umsetzung und Abnahme.
 
 **Danach** — Eingangsrechnungen, Teilkorrekturen, Vorschuss und Schlussrechnung,

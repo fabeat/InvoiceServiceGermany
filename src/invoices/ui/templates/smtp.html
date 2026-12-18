@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% block title %}E-Mail-Versand{% endblock %}
+{% block assets %}<script src="/ui/smtp.js" type="module"></script>{% endblock %}
+{% block content %}
+  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> Einstellungen</p>
+      <h1>E-Mail-Versand</h1>
+      <p class="lead">Verwalten Sie den SMTP-Zugang für dieses Konto. Der Versand bleibt ohne Auswahl deaktiviert.</p>
+    </div>
+    <span class="badge">Version <span id="smtp-version">{{ settings.version }}</span></span>
+  </div>
+  <section class="panel form-panel" aria-labelledby="smtp-title">
+    <div class="panel-heading"><h2 id="smtp-title">Versandverbindung</h2></div>
+    <form id="smtp-form" method="post" action="/ui/smtp" data-version="{{ settings.version }}" data-global="{{ 'true' if settings.global_available else 'false' }}" data-password-set="{{ 'true' if settings.password_set else 'false' }}">
+      <div class="form-grid">
+        <div class="field span-all">
+          <label for="smtp-mode">Versandart</label>
+          <select id="smtp-mode" name="mode">
+            <option value="disabled" {% if settings.mode == 'disabled' %}selected{% endif %}>Deaktiviert</option>
+            <option value="company" {% if settings.mode == 'company' %}selected{% endif %}>Eigener SMTP-Zugang</option>
+            {% if settings.global_available or settings.mode == 'global' %}
+            <option value="global" {% if settings.mode == 'global' %}selected{% endif %} {% if not settings.global_available %}disabled{% endif %}>Globaler SMTP-Zugang{% if not settings.global_available %} (nicht verfügbar){% endif %}</option>
+            {% endif %}
+          </select>
+          <span class="field-help">Der globale Zugang wird nur verwendet, wenn Sie ihn ausdrücklich auswählen und speichern.</span>
+        </div>
+      </div>
+      <fieldset id="smtp-server" class="form-grid" {% if settings.mode != 'company' %}hidden disabled{% endif %}>
+        <legend>Eigene SMTP-Daten</legend>
+        <div class="field">
+          <label for="smtp-host">SMTP-Server</label>
+          <input id="smtp-host" name="host" value="{{ settings.server.host if settings.server else '' }}" placeholder="smtp.beispiel.de" maxlength="253" required>
+        </div>
+        <div class="field">
+          <label for="smtp-port">Verbindung</label>
+          <select id="smtp-port" name="port">
+            <option value="587" {% if not settings.server or settings.server.port == 587 %}selected{% endif %}>587 · STARTTLS</option>
+            <option value="465" {% if settings.server and settings.server.port == 465 %}selected{% endif %}>465 · TLS</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="smtp-username">Benutzername</label>
+          <input id="smtp-username" name="username" value="{{ settings.server.username if settings.server else '' }}" autocomplete="off" maxlength="254" required>
+        </div>
+        <div class="field">
+          <label for="smtp-password">Passwort</label>
+          <input id="smtp-password" name="password" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="smtp-password-hint">
+          <span class="field-help" id="smtp-password-hint">{% if settings.password_set %}Ein Passwort ist gespeichert. Leer lassen, um es beizubehalten.{% else %}Geben Sie das Passwort für den eigenen Zugang ein.{% endif %}</span>
+        </div>
+        <div class="field">
+          <label for="smtp-sender">Absenderadresse</label>
+          <input id="smtp-sender" name="sender" type="email" value="{{ settings.server.sender if settings.server else '' }}" maxlength="254" required>
+        </div>
+        <div class="field">
+          <label for="smtp-sender-name">Absendername</label>
+          <input id="smtp-sender-name" name="sender_name" value="{{ settings.server.sender_name if settings.server else '' }}" maxlength="120" required>
+        </div>
+      </fieldset>
+      <div class="form-grid">
+        <div class="field span-all">
+          <div class="notice notice-error" role="alert" hidden></div>
+          <div class="notice notice-info" role="status" hidden></div>
+          <p><a id="smtp-reload" class="text-link" href="/ui/smtp" hidden>Aktuellen Stand neu laden</a></p>
+          <button class="button button-primary" type="submit" disabled>Einstellungen speichern</button>
+        </div>
+      </div>
+    </form>
+    <noscript><p class="notice notice-error">Zum Speichern muss JavaScript aktiviert sein.</p></noscript>
+  </section>
+{% endblock %}

@@ -38,7 +38,10 @@ export function fieldLabel(path) {
     schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund",
     name: "Name", street: "Straße", postal_code: "Postleitzahl", city: "Ort",
     tax_number: "Steuernummer", tax_category: "Steuerkategorie", iban: "IBAN",
-    logo: "Logo"
+    logo: "Logo", recipient: "E-Mail-Adresse des Empfängers", mode: "Versandart",
+    password: "SMTP-Passwort", "server.host": "SMTP-Server", "server.port": "Verbindung",
+    "server.security": "Verbindung", "server.username": "Benutzername",
+    "server.sender": "Absenderadresse", "server.sender_name": "Absendername"
   };
   return Object.hasOwn(labels, name) ? labels[name] : "";
 }

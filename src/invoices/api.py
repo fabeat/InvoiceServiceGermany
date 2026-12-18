@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from starlette.types import ASGIApp, Message, Receive, Send
 from starlette.types import Scope as ASGIScope
 
-from invoices import jobs, ledger
+from invoices import jobs, ledger, mail_worker, mailing
 from invoices.archive import ArchiveError
 from invoices.archive_settings import (
     ArchiveChange,
@@ -37,6 +37,7 @@ from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
 from invoices.errors import Problem
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
+from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
 from invoices.routes import Digest, billing_routes, preview_response
 from invoices.ui import ui_routes
@@ -104,10 +105,10 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     archive = local_archive(archive_root)
 
-    async def retry_jobs(stop: asyncio.Event) -> None:
+    async def retry_jobs(stop: asyncio.Event, run: Callable[[], None]) -> None:
         while not stop.is_set():
             try:
-                await asyncio.to_thread(jobs.recover, db, archive)
+                await asyncio.to_thread(run)
             except SQLAlchemyError:
                 logging.getLogger(__name__).error("Invoice recovery database unavailable")
             try:
@@ -118,12 +119,15 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         stop = asyncio.Event()
-        task = asyncio.create_task(retry_jobs(stop))
+        tasks = [
+            asyncio.create_task(retry_jobs(stop, fn))
+            for fn in (lambda: jobs.recover(db, archive), lambda: mail_worker.recover(db, archive))
+        ]
         try:
             yield
         finally:
             stop.set()
-            await task
+            await asyncio.gather(*tasks)
             if engine is None:
                 db.dispose()
 
@@ -250,6 +254,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
                 if required not in key.scopes.split():
                     raise Problem(403, "forbidden", "Die Berechtigung fehlt.")
                 request.state.actor = key.digest
+                request.state.scopes = key.scopes.split()
                 return get_issuer(session, key.issuer_id)
 
         return current
@@ -259,6 +264,22 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         return error_response(
             Problem(409, "issuer_changed", "Die Ausstellerdaten wurden inzwischen geändert.")
         )
+
+    smtp_admin = Depends(authorize("smtp:manage"))
+
+    @app.get("/v1/issuer/smtp")
+    def smtp_settings(
+        current: Annotated[IssuerSnapshot, smtp_admin], response: Response
+    ) -> SMTPView:
+        response.headers["Cache-Control"] = "no-store"
+        return mailing.get_settings(db, current.issuer_id)
+
+    @app.put("/v1/issuer/smtp")
+    def set_smtp(
+        changes: SMTPChange, current: Annotated[IssuerSnapshot, smtp_admin], response: Response
+    ) -> SMTPView:
+        response.headers["Cache-Control"] = "no-store"
+        return mailing.update_settings(db, current.issuer_id, changes)
 
     admin = Depends(authorize("archive:manage"))
 

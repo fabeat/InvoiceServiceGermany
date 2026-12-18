@@ -24,6 +24,16 @@ Vertragsabgleich, Installation des Wheels, Proxy sowie PDF- und Browserprüfung.
 Die Datenbankjobs verwenden leere Testdatenbanken. Es gibt keinen
 Veröffentlichungsschritt.
 
+## Upgrade auf P4.4
+
+Vor dem Upgrade Datenbank sichern und alle Instanzen anhalten. Mit
+`uv run invoices migrate` die Tabellen für Verbindungen, Versandaufträge
+und Verlauf anlegen und mit `uv run invoices check-db` prüfen. Migration
+`0005` lässt Bestandskonten ohne Versand. Ein Downgrade mit gespeicherten
+Einstellungen oder Versandaufträgen wird zum Schutz der Daten abgebrochen.
+Für eigene SMTP-Zugänge den [Schlüssel separat sichern](versand.md).
+Tests verwenden synthetische Zugangsdaten und simulieren den SMTP-Transport.
+
 ## Browserprüfung
 
 Die UI hat keinen Build-Schritt. Für den Test mit Chromium nach der Einrichtung

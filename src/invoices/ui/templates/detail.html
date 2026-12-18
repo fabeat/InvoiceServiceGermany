@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% block title %}{{ invoice.number }}{% endblock %}
+{% block assets %}{% if can_send_invoice and invoice.status == "issued" %}<script src="/ui/delivery.js" type="module"></script>{% endif %}{% endblock %}
 {% block content %}
   <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
@@ -97,6 +98,64 @@
       </tbody>
     </table></div>
   </section>
+  {% endif %}
+  {% if invoice.status == 'issued' and can_send_invoice %}
+  <section class="panel positions-panel" aria-labelledby="delivery-title">
+    <div class="panel-heading">
+      <div><h2 id="delivery-title">E-Mail-Versand</h2><p>Versandstatus und Versuche für diesen Beleg</p></div>
+      {% if can_send_invoice %}<button class="button button-secondary" type="button" data-open-dialog="delivery-dialog" disabled>Versand vorbereiten</button>{% endif %}
+    </div>
+    <div class="detail-body">
+      {% if deliveries %}
+      {% for delivery in deliveries %}
+      <div class="delivery-entry">
+        <dl class="facts">
+          <div><dt>Empfänger</dt><dd>{{ delivery.recipient }}</dd></div>
+          <div><dt>Beauftragt am</dt><dd>{{ delivery.created_at|mail_time }}</dd></div>
+          <div><dt>Status</dt><dd>{{ delivery_states.get(delivery.status, 'Unbekannter Status') }}</dd></div>
+          <div><dt>Versuche</dt><dd>{{ delivery.attempts }}</dd></div>
+          {% if delivery.error %}<div><dt>Fehler</dt><dd>{{ delivery_errors.get(delivery.error, 'Der Versand konnte nicht abgeschlossen werden.') }}</dd></div>{% endif %}
+          {% if delivery.next_attempt_at %}<div><dt>Nächster Versuch</dt><dd>{{ delivery.next_attempt_at|mail_time }}</dd></div>{% endif %}
+        </dl>
+        {% if delivery.history %}
+        <details>
+          <summary>Versandverlauf</summary>
+          <ul>
+            {% for attempt in delivery.history %}
+            <li>{{ attempt.at|mail_time }} · {{ delivery_states.get(attempt.status, 'Unbekannter Status') }}{% if attempt.error %} · {{ delivery_errors.get(attempt.error, 'Der Versand konnte nicht abgeschlossen werden.') }}{% endif %}</li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+        {% if delivery.status == 'unknown' %}
+        <p class="notice notice-info">Die Annahme ist unklar. Es erfolgt kein automatischer erneuter Versand. Prüfen Sie die Annahme beim Empfänger, bevor Sie erneut senden.</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+      <p class="field-help">Die Annahme durch den SMTP-Server bestätigt keine Zustellung beim Empfänger.</p>
+      {% else %}
+      <p>Für diesen Beleg wurde noch kein Versand beauftragt.</p>
+      {% endif %}
+      <a class="text-link" href="/ui/invoices/{{ invoice.id }}">Versandstatus aktualisieren {{ icon('refresh', 15) }}</a>
+    </div>
+  </section>
+  {% if can_send_invoice %}
+  <dialog id="delivery-dialog" class="dialog" aria-labelledby="delivery-dialog-title">
+    <form id="delivery-form" method="post" action="/ui/invoices/{{ invoice.id }}/deliveries">
+      <div class="dialog-heading"><h2 id="delivery-dialog-title">Beleg per E-Mail versenden</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">{{ icon('close', 19) }}</button></div>
+      <p>Das ausgestellte Original von {{ invoice.number }} wird als PDF an einen Empfänger gesendet.</p>
+      <label for="delivery-recipient">E-Mail-Adresse des Empfängers</label>
+      <input id="delivery-recipient" name="recipient" type="email" maxlength="254" required autocomplete="off">
+      <p>Prüfen Sie die Adresse vor der Bestätigung. Bei unklarer Annahme prüfen Sie den bisherigen Versandstatus.</p>
+      <div class="notice notice-error" id="delivery-error" role="alert" hidden></div>
+      <p id="delivery-reload" hidden><a class="text-link" href="/ui/invoices/{{ invoice.id }}">Beleg neu laden und Versandstatus prüfen</a></p>
+      <div class="dialog-actions">
+        <button type="button" class="button button-secondary" data-close-dialog>Abbrechen</button>
+        <button type="submit" class="button button-primary">Versand bestätigen</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
   {% endif %}
   {% if invoice.status == 'issued' %}
   <div class="action-bar">

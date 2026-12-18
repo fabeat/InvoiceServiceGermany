@@ -18,6 +18,7 @@ from invoices.contracts import (
 from invoices.documents import UnsupportedGlyph, template_hash
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable, validated_pdf
 from invoices.domain import calculation
+from invoices.outbox import queue
 from invoices.persistence import Event, Invoice
 from invoices.persistence.archiving import lock_issuer
 from invoices.persistence.models import IssuerRecord
@@ -239,6 +240,7 @@ def issue(
     actor: str,
     *,
     archive: LocalArchive | None = None,
+    email_to: str | None = None,
     original_id: UUID | None = None,
     original: OriginalReference | None = None,
     replaces_id: UUID | None = None,
@@ -303,6 +305,8 @@ def issue(
             session.flush()
             record(session, row, "validated", actor)
             record(session, row, row.status, actor)
+            if email_to is not None:
+                queue(session, row, email_to, actor, operation_digest("automatic:" + key))
             return row.id
     previous_id = existing_id(engine, issuer_id, key, request_hash)
     if previous_id is not None:

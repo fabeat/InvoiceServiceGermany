@@ -5,11 +5,13 @@ Externe Dienste und Agents nutzen die [versionierte API](docs/vertraege.md).
 Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
 eigenständige Rechnungsstellung im Alltag.
 
-**Stand P4.3 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
+**Stand P4.4 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
 stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
 Originale wahlweise lokal oder in S3. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
 Oberfläche hinter Tinyauth und vier Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
 Nummer, geprüfte PDF mit XML und gegebenenfalls Archivauftrag werden gemeinsam gespeichert.
+Den [E-Mail-Versand](docs/versand.md) schaltet jedes Unternehmen mit eigenem
+SMTP-Zugang oder einer optionalen globalen Verbindung frei.
 Der Prüfungsexport folgt im weiteren Verlauf von P4. Eigene Vorlagen folgen erst nach P4.
 Umfang und Abnahme beschreibt der [P4-Plan](docs/p4.md).
 Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.

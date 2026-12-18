@@ -324,3 +324,9 @@ body [hidden] { display: none; }
 @media (max-width: 760px) {
   .topbar-inner:has(.archive-nav) { flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
 }
+
+.delivery-entry + .delivery-entry { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.delivery-entry details { margin: 10px 0; }
+.delivery-entry summary { cursor: pointer; color: var(--teal); font-weight: 650; }
+#smtp-server { border: 0; margin: 0; min-width: 0; }
+#smtp-server legend { font-weight: 680; padding: 0 0 0 26px; }

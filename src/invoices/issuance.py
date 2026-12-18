@@ -62,7 +62,7 @@ def submit(
         replaces_id = None
         if isinstance(payload, IssueRequest):
             request = InvoiceRequest.model_validate(
-                payload.model_dump(exclude={"replaces_invoice_id"})
+                payload.model_dump(exclude={"replaces_invoice_id", "email_to"})
             )
             prepared = prepare_preview(request, issuer, today)
             if expected and expected != fingerprint(prepared):
@@ -79,6 +79,7 @@ def submit(
             request_hash,
             actor,
             archive=archive,
+            email_to=payload.email_to,
             original_id=original_id,
             original=original,
             replaces_id=replaces_id,

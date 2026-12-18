@@ -16,6 +16,7 @@ dependencies = [
   "factur-x==7.10",
   "saxonche>=12.9",
   "botocore>=1.40,<2",
+  "cryptography>=46,<52",
 ]
 
 [project.scripts]

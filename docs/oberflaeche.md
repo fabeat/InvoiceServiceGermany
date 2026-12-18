@@ -54,6 +54,12 @@ Konfiguration oder bei mehrfacher Zuordnung derselben Kennung bricht der Start
 ab. Eine fehlende Aussteller-ID in der Datenbank führt beim Zugriff zu 403.
 Änderungen an der Zuordnung brauchen einen Neustart aller Instanzen.
 
+Für den [E-Mail-Versand](versand.md) dem jeweiligen `editor` in `UI_ACCESS`
+gezielt `"manage_smtp":true` zum Verwalten des Firmenzugangs oder
+`"send_invoice":true` zum Versenden und Lesen des Versandprotokolls geben.
+Beide Rechte sind kombinierbar und standardmäßig aus. Ein `viewer` darf
+keines davon erhalten.
+
 Caddy benötigt `UI_PROXY_SECRET` sowie diese Werte für das
 [Beispiel-Caddyfile](../examples/Caddyfile) auf demselben Host.
 

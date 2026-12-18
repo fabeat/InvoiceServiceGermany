@@ -14,7 +14,13 @@ from invoices.persistence import Base, Invoice
 
 @pytest.fixture(autouse=True)
 def isolate_archive(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("ARCHIVE_S3_CONFIG", raising=False)
+    for key in (
+        "ARCHIVE_S3_CONFIG",
+        "SMTP_GLOBAL_CONFIG",
+        "SMTP_GLOBAL_PASSWORD",
+        "SMTP_ENCRYPTION_KEY",
+    ):
+        monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture(scope="session")

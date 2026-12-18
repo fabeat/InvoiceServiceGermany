@@ -98,6 +98,26 @@ async function checkStaleIssue(page, code, label) {
   assert.equal(await page.evaluate(() => sessionStorage.length), 0);
 }
 
+async function checkSmtp(page) {
+  await page.locator('a[href="/ui/smtp"]').click();
+  await checkWidth(page, 320, 740);
+  assert.equal(await page.locator("#smtp-mode").inputValue(), "disabled");
+  await page.locator("#smtp-mode").selectOption("company");
+  await page.locator("#smtp-host").fill("smtp.example.invalid");
+  await page.locator("#smtp-username").fill("browser");
+  await page.locator("#smtp-password").fill("synthetic-browser-only");
+  await page.locator("#smtp-sender").fill("rechnung@example.invalid");
+  await page.locator("#smtp-sender-name").fill("Beispiel GmbH");
+  await page.locator('#smtp-form button[type="submit"]').click();
+  await page.getByText("Einstellungen gespeichert.").waitFor();
+  assert.equal(await page.locator("#smtp-password").inputValue(), "");
+  await page.reload();
+  assert.equal(await page.locator("#smtp-mode").inputValue(), "company");
+  assert.equal(await page.locator("#smtp-host").inputValue(), "smtp.example.invalid");
+  assert.ok(!(await page.content()).includes("synthetic-browser-only"));
+  await checkWidth(page, 320, 740);
+}
+
 async function checkIssuer(page, origin) {
   await page.goto(`${origin}/ui/`);
   await page.locator('a[href="/ui/issuer"]').click();
@@ -336,6 +356,16 @@ async function checkFlow(page, origin, observations) {
   await page.locator(`a[href="/ui/invoices/${observations.savedId}"]`).first().click();
 
   await page.waitForLoadState("load");
+  await page.locator('[data-open-dialog="delivery-dialog"]').click();
+  await page.locator("#delivery-recipient").fill("recipient@example.invalid");
+  const sending = page.waitForResponse(r => r.url().endsWith("/deliveries"));
+  await page.locator('#delivery-form button[type="submit"]').click();
+  assert.ok((await sending).ok());
+  await page.locator(".delivery-entry").waitFor();
+  assert.equal(await page.locator(".delivery-entry").count(), 1);
+  assert.match(await page.locator(".delivery-entry").innerText(), /recipient@example.invalid/);
+  await checkWidth(page, 320, 740);
+  await checkWidth(page, 1366, 900);
   await page.locator('[data-open-dialog="cancel-dialog"]').click();
   await page.locator("#cancel-reason").fill("Auftrag aufgehoben");
   await page.locator('#cancel-form button[type="submit"]').click();
@@ -477,6 +507,7 @@ async function main() {
       await page.reload();
       assert.equal(await archive.inputValue(), mode);
     }
+    await checkSmtp(page);
     await checkIssuer(page, server.origin);
     await checkFlow(page, server.origin, observations);
     await page.goto(`${server.origin}/ui/archive`);

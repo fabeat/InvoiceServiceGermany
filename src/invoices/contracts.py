@@ -35,7 +35,17 @@ type LineDetails = Annotated[
     AfterValidator(str.strip),
 ]
 type TaxCategory = Literal["standard", "small_business"]
+type Mailbox = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=False,
+        max_length=254,
+        pattern=r"^[A-Za-z0-9_+%-]+(\.[A-Za-z0-9_+%-]+)*@([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$",
+    ),
+]
 type Scope = Literal[
+    "smtp:manage",
+    "invoice:send",
     "issuer:read",
     "issuer:write",
     "archive:manage",
@@ -169,11 +179,13 @@ class IssuanceSnapshot(Preview):
 
 
 class IssueRequest(InvoiceRequest):
+    email_to: Mailbox | None = Field(default=None, exclude_if=lambda value: value is None)
     replaces_invoice_id: UUID | None = Field(default=None, strict=False)
 
 
 class Cancellation(Record):
     reason: Label
+    email_to: Mailbox | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class InvoiceView(Record):

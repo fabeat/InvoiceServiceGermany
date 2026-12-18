@@ -1,7 +1,7 @@
 # Schnittstellen der ersten Version
 
 Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten
-Stand P4.3. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
+Stand P4.4. Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
 die geltenden Verträge erst mit Umsetzung und Abnahme.
 
 ## Beispielauftrag für Vorschau und Ausstellung
@@ -94,6 +94,13 @@ lokaler Betreiber-CLI. Kein mandantenübergreifender API-Hauptschlüssel.
 | `GET /invoices/{id}` | `invoice:read` | Status, Summen, Ausstellungsdaten, Bezüge, Prüf- und Archivstatus |
 | `GET /invoices/{id}/pdf`, `GET /invoices/{id}/xml` | `invoice:read` | Bestätigtes Original bzw. exakt eingebettetes XML |
 | `POST /invoices/{id}/cancellations` | `invoice:cancel` | Separater Stornobeleg mit Grund und Originalbezug, eigener Idempotenzschlüssel |
+| `GET /issuer/smtp`, `PUT /issuer/smtp` | `smtp:manage` | Versionierte SMTP-Einstellungen des eigenen Unternehmens |
+| `POST /invoices/{id}/deliveries` | `invoice:send` | Versand des Originals mit `Idempotency-Key` und `recipient`, HTTP 202 |
+| `GET /invoices/{id}/deliveries` | `invoice:send` | Letzte 50 Versandaufträge mit Verlauf |
+
+Das optionale Feld `email_to` bei Ausstellung oder Storno erfordert zusätzlich
+`invoice:send`. Es ist Teil des idempotenten Auftrags und gehört weder zur
+Vorschau noch in die PDF. [Versand einrichten und Status auswerten](versand.md).
 
 Für eine Korrektur nach Vollstorno referenziert ein neuer Auftrag über
 `replaces_invoice_id` den ursprünglichen Beleg. Eigene Vorlagen sind nach P4
