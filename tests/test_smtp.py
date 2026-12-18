@@ -6,6 +6,7 @@ import ssl
 from collections import deque
 from email import policy
 from email.parser import BytesParser
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -40,6 +41,7 @@ class FakeSocket:
         self.timeout = None
         self.closed = False
         self.data = False
+        self.tls = False
 
     def settimeout(self, timeout):
         self.timeout = timeout
@@ -64,15 +66,20 @@ class FakeSocket:
                 self.replies.append(self.reply_code.get("acceptance", b"250 accepted\r\n"))
             return
         command = data.split(b" ", 1)[0].strip().lower().decode()
+        if self.failure == f"disconnect_{command}":
+            self.replies.append(b"")
+            return
         if self.failure == command:
             raise TimeoutError
-        if command in self.reply_code:
-            self.replies.append(self.reply_code[command])
+        reply_key = "ehlo_tls" if command == "ehlo" and self.tls else command
+        if reply_key in self.reply_code:
+            self.replies.extend(self.reply_code[reply_key].splitlines(keepends=True))
         elif command == "ehlo":
             self.replies.extend(
                 [b"250-smtp.example.org\r\n", b"250-STARTTLS\r\n", b"250 AUTH PLAIN\r\n"]
             )
         elif command == "starttls":
+            self.tls = True
             self.replies.append(b"220 ready\r\n")
         elif command == "auth":
             self.replies.append(b"235 authenticated\r\n")
@@ -134,7 +141,7 @@ def wire(monkeypatch):
     return state
 
 
-def deliver(server, *, cancellation=False):
+def deliver(server, *, cancellation=False, before_body=lambda: True):
     return send(
         server,
         "synthetic-password",
@@ -143,7 +150,13 @@ def deliver(server, *, cancellation=False):
         cancellation,
         b"%PDF-test",
         DELIVERY,
+        before_body=before_body,
     )
+
+
+@pytest.fixture
+def approval():
+    return Mock(return_value=True)
 
 
 @pytest.mark.parametrize("implicit", [False, True])
@@ -279,15 +292,94 @@ def test_fehlendes_starttls_erlaubt_keine_anmeldung(server, wire):
     assert not any(command.startswith(b"AUTH ") for command in wire["sockets"][0].commands)
 
 
+@pytest.mark.parametrize("methods", [b"XOAUTH2", b"XOAUTH2 OAUTHBEARER", b""])
+def test_unterstuetzte_anmeldemethoden_fehlen_ist_dauerhaft(server, wire, methods):
+    wire["replies"]["ehlo_tls"] = b"250-smtp.example.org\r\n250 AUTH " + methods + b"\r\n"
+    assert deliver(server) == "permanent"
+    sock = wire["sockets"][0]
+    assert sock.closed
+    assert b"STARTTLS\r\n" in sock.commands
+    assert not any(command.startswith(b"AUTH ") for command in sock.commands)
+
+
+@pytest.mark.parametrize("reply", [b"454 try later\r\n", b"421 unavailable\r\n"])
+def test_voruebergehender_anmeldefehler_bleibt_wiederholbar(server, wire, reply):
+    wire["replies"]["auth"] = reply
+    assert deliver(server) == "temporary"
+    assert wire["sockets"][0].closed
+
+
+def test_freigabe_erfolgt_nach_data_und_vor_dem_body(server, wire):
+    def approve():
+        sock = wire["sockets"][0]
+        assert sock.commands[-1] == b"DATA\r\n"
+        assert sock.data
+        return True
+
+    assert deliver(server, before_body=approve) == "sent"
+    assert any(command.endswith(b"\r\n.\r\n") for command in wire["sockets"][0].commands)
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_fehlende_oder_fehlgeschlagene_freigabe_sendet_keinen_body(server, wire, failure):
+    def deny():
+        if failure:
+            raise RuntimeError("Synthetic authorization failure")
+        return False
+
+    assert deliver(server, before_body=deny) == "unknown"
+    sock = wire["sockets"][0]
+    assert sock.closed and sock.commands[-1] == b"DATA\r\n"
+
+
+@pytest.mark.parametrize("failure", ["connect", "auth", "data"])
+def test_abbruch_vor_data_fragt_keine_freigabe_ab(server, wire, approval, failure):
+    wire["failure"] = failure
+    assert deliver(server, before_body=approval) == "temporary"
+    approval.assert_not_called()
+    assert wire["sockets"][0].closed
+
+
+@pytest.mark.parametrize("command", ["starttls", "auth", "data"])
+def test_echter_verbindungsabbruch_vor_body_ist_voruebergehend(server, wire, approval, command):
+    wire["failure"] = f"disconnect_{command}"
+    assert deliver(server, before_body=approval) == "temporary"
+    approval.assert_not_called()
+    assert wire["sockets"][0].closed
+
+
+def test_abgelehntes_data_fragt_keine_freigabe_ab(server, wire, approval):
+    wire["replies"]["data"] = b"451 later\r\n"
+    assert deliver(server, before_body=approval) == "temporary"
+    approval.assert_not_called()
+    assert wire["sockets"][0].closed
+
+
 def test_kopfzeilen_injektion_oeffnet_keine_verbindung(server, wire):
     assert (
         send(
-            server, "secret", "a@example.org\r\nBcc: b@example.org", "RE-1", False, b"pdf", DELIVERY
+            server,
+            "secret",
+            "a@example.org\r\nBcc: b@example.org",
+            "RE-1",
+            False,
+            b"pdf",
+            DELIVERY,
+            before_body=lambda: True,
         )
         == "permanent"
     )
     assert (
-        send(server, "secret", "a@example.org", "RE-1\r\nBcc: x", False, b"pdf", DELIVERY)
+        send(
+            server,
+            "secret",
+            "a@example.org",
+            "RE-1\r\nBcc: x",
+            False,
+            b"pdf",
+            DELIVERY,
+            before_body=lambda: True,
+        )
         == "permanent"
     )
     assert wire["dns"] == []
@@ -295,7 +387,10 @@ def test_kopfzeilen_injektion_oeffnet_keine_verbindung(server, wire):
 
 @pytest.mark.parametrize("recipient", ["", "@example.org", "a@", "a@@example.org"])
 def test_ungueltige_adresse_oeffnet_keine_verbindung(server, wire, recipient):
-    assert send(server, "secret", recipient, "RE-1", False, b"pdf", DELIVERY) == "permanent"
+    assert (
+        send(server, "secret", recipient, "RE-1", False, b"pdf", DELIVERY, before_body=lambda: True)
+        == "permanent"
+    )
     assert wire["dns"] == []
 
 

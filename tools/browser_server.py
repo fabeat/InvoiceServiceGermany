@@ -52,14 +52,24 @@ def main() -> None:
         port = listener.getsockname()[1]
         origin = f"https://127.0.0.1:{port}"
         env = os.environ.copy()
-        for key in ("ARCHIVE_S3_CONFIG", "SMTP_GLOBAL_CONFIG", "SMTP_GLOBAL_PASSWORD"):
-            env.pop(key, None)
+        env.pop("ARCHIVE_S3_CONFIG", None)
         env.update(
             DATABASE_URL=f"sqlite:///{folder / 'invoices.sqlite'}",
             ARCHIVE_ROOT=str(folder / "archive"),
             UI_ORIGIN=origin,
             UI_PROVIDER="https://identity.example.test",
             SMTP_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+            SMTP_GLOBAL_CONFIG=json.dumps(
+                {
+                    "host": "global.example.invalid",
+                    "port": 465,
+                    "security": "tls",
+                    "username": "test",
+                    "sender": "sender@example.invalid",
+                    "sender_name": "Global",
+                }
+            ),
+            SMTP_GLOBAL_PASSWORD=secrets.token_urlsafe(24),
             UI_ENABLED="true",
             UI_PROXY_SECRET=secrets.token_hex(32),
         )

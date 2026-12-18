@@ -267,6 +267,91 @@ def test_smtp_standard_speichern_und_geheimnis_schutzen(mail_ui, monkeypatch):
     mail_ui.transport.assert_not_called()
 
 
+def test_versandfelder_erhalten_ueberlange_eingaben_zur_korrektur(mail_ui, examples):
+    client = mail_ui.client
+    page = client.get("/ui/smtp", headers=mail_ui.proxy("smtp"))
+    assert 'data-mode="disabled"' in page.text
+    for field, limit in (
+        ("smtp-host", 253),
+        ("smtp-username", 254),
+        ("smtp-password", 1024),
+        ("smtp-sender", 254),
+        ("smtp-sender-name", 120),
+    ):
+        tag = re.search(rf'<input\b[^>]*\bid="{field}"[^>]*>', page.text)
+        assert tag is not None
+        assert f'data-max-codepoints="{limit}"' in tag[0]
+        assert "maxlength=" not in tag[0]
+    assert re.search(r'id="smtp-removal"[^>]*\bhidden', page.text)
+    assert re.search(r'id="smtp-confirm-removal"[^>]*\bdisabled', page.text)
+
+    invoice_id = mail_ui.issue(json.loads((examples / "invoice.json").read_text()))
+    detail = client.get(f"/ui/invoices/{invoice_id}", headers=mail_ui.proxy("sender"))
+    recipient = re.search(r'<input\b[^>]*\bid="delivery-recipient"[^>]*>', detail.text)
+    assert recipient is not None
+    assert 'data-max-codepoints="254"' in recipient[0]
+    assert "maxlength=" not in recipient[0]
+
+
+def test_api_weist_ueberlange_versanddaten_ohne_aenderung_ab(mail_ui, examples):
+    client = mail_ui.client
+    headers = mail_ui.headers("smtp")
+    long_host = ("a" * 63 + ".") * 3 + "b" * 62
+    long_address = "a" * 243 + "@example.org"
+    for field, value in (
+        ("host", long_host),
+        ("username", "a" * 255),
+        ("sender", long_address),
+        ("sender_name", "😀" * 121),
+    ):
+        response = client.post(
+            "/ui/smtp",
+            json={
+                "mode": "company",
+                "version": 1,
+                "server": {**SERVER, field: value},
+                "password": PASSWORD,
+            },
+            headers=headers,
+        )
+        assert response.status_code == 422, (field, response.text)
+        assert response.json()["code"] == "invalid_input"
+        assert response.json()["field"] == f"body.server.{field}"
+    response = client.post(
+        "/ui/smtp",
+        json={"mode": "company", "version": 1, "server": SERVER, "password": "a" * 1025},
+        headers=headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_input"
+    assert response.json()["field"] == "body.password"
+    assert "a" * 1025 not in response.text
+    saved = client.post(
+        "/ui/smtp",
+        json={
+            "mode": "company",
+            "version": 1,
+            "server": {**SERVER, "sender_name": "😀" * 120},
+            "password": PASSWORD,
+        },
+        headers=headers,
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["server"]["sender_name"] == "😀" * 120
+    page = client.get("/ui/smtp", headers=mail_ui.proxy("smtp"))
+    assert 'data-mode="company"' in page.text
+    invoice_id = mail_ui.issue(json.loads((examples / "invoice.json").read_text()))
+    response = client.post(
+        f"/ui/invoices/{invoice_id}/deliveries",
+        json={"recipient": long_address},
+        headers={**mail_ui.headers("sender"), "X-Confirm": "send", "Idempotency-Key": str(uuid4())},
+    )
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_input"
+    assert response.json()["field"] == "body.recipient"
+    mail_ui.transport.assert_not_called()
+
+
 def test_versand_benoetigt_recht_bestaetigung_und_ausgestellten_beleg(mail_ui, examples):
     invoice = json.loads((examples / "invoice.json").read_text())
     invoice_id = mail_ui.issue(invoice)

@@ -1,4 +1,4 @@
-import { postJson, RequestError, showMessage } from "./http.js";
+import { bindCodepointLimits, postJson, RequestError, showMessage } from "./http.js";
 
 const form = document.getElementById("delivery-form");
 const dialog = document.getElementById("delivery-dialog");
@@ -6,6 +6,7 @@ const open = document.querySelector('[data-open-dialog="delivery-dialog"]');
 const submit = form.querySelector('[type="submit"]');
 const error = document.getElementById("delivery-error");
 const reload = document.getElementById("delivery-reload");
+const checkLengths = bindCodepointLimits(form);
 let pending = false;
 let uncertain = false;
 
@@ -16,7 +17,9 @@ dialog.addEventListener("cancel", event => {
 
 form.addEventListener("submit", async event => {
   event.preventDefault();
-  if (pending || uncertain || !form.reportValidity()) return;
+  if (pending || uncertain) return;
+  checkLengths();
+  if (!form.reportValidity()) return;
   const recipient = form.elements.recipient.value.trim();
   const key = crypto.randomUUID();
   pending = true;

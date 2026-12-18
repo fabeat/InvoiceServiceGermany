@@ -330,3 +330,6 @@ body [hidden] { display: none; }
 .delivery-entry summary { cursor: pointer; color: var(--teal); font-weight: 650; }
 #smtp-server { border: 0; margin: 0; min-width: 0; }
 #smtp-server legend { font-weight: 680; padding: 0 0 0 26px; }
+.removal-confirmation { display: flex; align-items: center; gap: 9px; font-weight: 650; }
+.removal-confirmation input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--teal); }
+.field-length-error { color: var(--danger); }

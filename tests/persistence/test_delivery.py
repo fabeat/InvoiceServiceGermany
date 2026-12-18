@@ -10,7 +10,7 @@ from sqlalchemy import Connection, Engine, event, select, update
 from sqlalchemy.orm import Session
 
 from invoices.persistence.billing import Invoice
-from invoices.persistence.delivery import claim, due, finish
+from invoices.persistence.delivery import claim, due, finish, renew
 from invoices.persistence.mail import Delivery, DeliveryEvent
 from invoices.persistence.models import IssuerRecord
 
@@ -116,6 +116,109 @@ def test_parallel_uebernimmt_nur_ein_worker(
     assert len(tokens) == 1
     assert _state(engine, delivery_id) == ("sending", 1, 400, None, tokens[0])
     assert _events(engine, delivery_id) == [(100, "sending", None)]
+
+
+def test_lease_wird_ohne_status_oder_verlaufswechsel_verlaengert(
+    engine: Engine, deliveries: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    first, _, delivery_id, _ = deliveries
+    token = claim(engine, first, delivery_id, 100)
+    assert token is not None
+    assert renew(engine, first, delivery_id, token, 100)
+    assert _state(engine, delivery_id) == ("sending", 1, 400, None, token)
+    assert renew(engine, first, delivery_id, token, 399)
+    assert _state(engine, delivery_id) == ("sending", 1, 699, None, token)
+    assert due(engine, 400) == []
+    assert claim(engine, first, delivery_id, 400) is None
+    assert _events(engine, delivery_id) == [(100, "sending", None)]
+
+
+def test_verlaengerung_prueft_aussteller_auftrag_token_status_und_frist(
+    engine: Engine, deliveries: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    first, second, delivery_id, other_id = deliveries
+    assert not renew(engine, first, delivery_id, uuid4(), 100)
+    token = claim(engine, first, delivery_id, 100)
+    assert token is not None
+    assert not renew(engine, second, delivery_id, token, 101)
+    assert not renew(engine, first, other_id, token, 101)
+    assert not renew(engine, first, delivery_id, uuid4(), 101)
+    assert not renew(engine, first, delivery_id, token, 400)
+    assert not renew(engine, first, delivery_id, token, 401)
+    assert _state(engine, delivery_id) == ("sending", 1, 400, None, token)
+    assert _state(engine, other_id) == ("queued", 0, 100, None, None)
+    assert _events(engine, delivery_id) == [(100, "sending", None)]
+    assert _events(engine, other_id) == []
+    assert finish(engine, first, delivery_id, token, "sent", None, 402)
+    assert not renew(engine, first, delivery_id, token, 403)
+    assert _state(engine, delivery_id) == ("sent", 1, 0, None, None)
+    assert _events(engine, delivery_id) == [(100, "sending", None), (402, "sent", None)]
+
+
+def test_verlorene_lease_kann_nach_uebernahme_nicht_verlaengert_werden(
+    engine: Engine, deliveries: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    first, _, delivery_id, _ = deliveries
+    token = claim(engine, first, delivery_id, 100)
+    assert token is not None
+    # A second worker marks the expired send as uncertain before the first resumes.
+    assert claim(engine, first, delivery_id, 400) is None
+    assert not renew(engine, first, delivery_id, token, 399)
+    assert _state(engine, delivery_id) == ("unknown", 1, 0, "acceptance_unclear", None)
+    assert _events(engine, delivery_id) == [
+        (100, "sending", None),
+        (400, "unknown", "acceptance_unclear"),
+    ]
+
+
+def test_altes_token_verlaengert_keinen_neuen_versuch(
+    engine: Engine, deliveries: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    first, _, delivery_id, _ = deliveries
+    old_token = claim(engine, first, delivery_id, 100)
+    assert old_token is not None
+    assert finish(engine, first, delivery_id, old_token, "temporary", "smtp_temporary", 100)
+    new_token = claim(engine, first, delivery_id, 160)
+    assert new_token is not None
+    assert not renew(engine, first, delivery_id, old_token, 161)
+    assert _state(engine, delivery_id) == ("sending", 2, 460, None, new_token)
+    assert _events(engine, delivery_id) == [
+        (100, "sending", None),
+        (100, "retry", "smtp_temporary"),
+        (160, "sending", None),
+    ]
+
+
+def test_verlaengerung_und_zweiter_worker_sind_atomar(
+    engine: Engine, deliveries: tuple[UUID, UUID, UUID, UUID]
+) -> None:
+    first, _, delivery_id, _ = deliveries
+    token = claim(engine, first, delivery_id, 100)
+    assert token is not None
+    barrier = Barrier(2, timeout=15)
+
+    def verlaengern() -> bool:
+        barrier.wait()
+        return renew(engine, first, delivery_id, token, 399)
+
+    def uebernehmen() -> UUID | None:
+        barrier.wait()
+        return claim(engine, first, delivery_id, 400)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        renewal = executor.submit(verlaengern)
+        takeover = executor.submit(uebernehmen)
+        renewed = renewal.result()
+        assert takeover.result() is None
+    if renewed:
+        assert _state(engine, delivery_id) == ("sending", 1, 699, None, token)
+        assert _events(engine, delivery_id) == [(100, "sending", None)]
+    else:
+        assert _state(engine, delivery_id) == ("unknown", 1, 0, "acceptance_unclear", None)
+        assert _events(engine, delivery_id) == [
+            (100, "sending", None),
+            (400, "unknown", "acceptance_unclear"),
+        ]
 
 
 def test_abbruch_wird_unbekannt_und_nie_erneut_versendet(

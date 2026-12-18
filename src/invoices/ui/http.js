@@ -6,6 +6,34 @@ export function showMessage(element, message) {
   element.hidden = !message;
 }
 
+export function bindCodepointLimits(form) {
+  const checks = [...form.querySelectorAll("[data-max-codepoints]")].map(field => {
+    const limit = Number(field.dataset.maxCodepoints);
+    const message = document.createElement("span");
+    message.id = `${field.id}-length-error`;
+    message.className = "field-help field-length-error";
+    message.hidden = true;
+    field.insertAdjacentElement("afterend", message);
+    field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"), message.id]
+      .filter(Boolean).join(" "));
+    const check = () => {
+      const problem = [...field.value].length > limit
+        ? `Bitte geben Sie höchstens ${limit} Zeichen ein.` : "";
+      field.setCustomValidity(problem);
+      if (problem) field.setAttribute("aria-invalid", "true");
+      else field.removeAttribute("aria-invalid");
+      showMessage(message, problem);
+    };
+    field.addEventListener("input", check);
+    check();
+    return check;
+  });
+  form.noValidate = true;
+  return () => {
+    for (const check of checks) check();
+  };
+}
+
 export class RequestError extends Error {
   constructor(message, status, code, field, requestId) {
     super(message);

@@ -14,7 +14,7 @@
   </div>
   <section class="panel form-panel" aria-labelledby="smtp-title">
     <div class="panel-heading"><h2 id="smtp-title">Versandverbindung</h2></div>
-    <form id="smtp-form" method="post" action="/ui/smtp" data-version="{{ settings.version }}" data-global="{{ 'true' if settings.global_available else 'false' }}" data-password-set="{{ 'true' if settings.password_set else 'false' }}">
+    <form id="smtp-form" method="post" action="/ui/smtp" data-mode="{{ settings.mode }}" data-version="{{ settings.version }}" data-global="{{ 'true' if settings.global_available else 'false' }}" data-password-set="{{ 'true' if settings.password_set else 'false' }}">
       <div class="form-grid">
         <div class="field span-all">
           <label for="smtp-mode">Versandart</label>
@@ -32,7 +32,7 @@
         <legend>Eigene SMTP-Daten</legend>
         <div class="field">
           <label for="smtp-host">SMTP-Server</label>
-          <input id="smtp-host" name="host" value="{{ settings.server.host if settings.server else '' }}" placeholder="smtp.beispiel.de" maxlength="253" required>
+          <input id="smtp-host" name="host" value="{{ settings.server.host if settings.server else '' }}" placeholder="smtp.beispiel.de" data-max-codepoints="253" required>
         </div>
         <div class="field">
           <label for="smtp-port">Verbindung</label>
@@ -43,23 +43,27 @@
         </div>
         <div class="field">
           <label for="smtp-username">Benutzername</label>
-          <input id="smtp-username" name="username" value="{{ settings.server.username if settings.server else '' }}" autocomplete="off" maxlength="254" required>
+          <input id="smtp-username" name="username" value="{{ settings.server.username if settings.server else '' }}" autocomplete="off" data-max-codepoints="254" required>
         </div>
         <div class="field">
           <label for="smtp-password">Passwort</label>
-          <input id="smtp-password" name="password" type="password" autocomplete="new-password" maxlength="1024" aria-describedby="smtp-password-hint">
+          <input id="smtp-password" name="password" type="password" autocomplete="new-password" data-max-codepoints="1024" aria-describedby="smtp-password-hint">
           <span class="field-help" id="smtp-password-hint">{% if settings.password_set %}Ein Passwort ist gespeichert. Leer lassen, um es beizubehalten.{% else %}Geben Sie das Passwort für den eigenen Zugang ein.{% endif %}</span>
         </div>
         <div class="field">
           <label for="smtp-sender">Absenderadresse</label>
-          <input id="smtp-sender" name="sender" type="email" value="{{ settings.server.sender if settings.server else '' }}" maxlength="254" required>
+          <input id="smtp-sender" name="sender" type="email" value="{{ settings.server.sender if settings.server else '' }}" data-max-codepoints="254" required>
         </div>
         <div class="field">
           <label for="smtp-sender-name">Absendername</label>
-          <input id="smtp-sender-name" name="sender_name" value="{{ settings.server.sender_name if settings.server else '' }}" maxlength="120" required>
+          <input id="smtp-sender-name" name="sender_name" value="{{ settings.server.sender_name if settings.server else '' }}" data-max-codepoints="120" required>
         </div>
       </fieldset>
       <div class="form-grid">
+        <div id="smtp-removal" class="notice notice-error span-all" hidden>
+          <p>Beim Wechsel wird der gespeicherte Firmenzugang einschließlich Passwort gelöscht.</p>
+          <label class="removal-confirmation"><input id="smtp-confirm-removal" type="checkbox" disabled> Ich bestätige die Löschung des Firmenzugangs.</label>
+        </div>
         <div class="field span-all">
           <div class="notice notice-error" role="alert" hidden></div>
           <div class="notice notice-info" role="status" hidden></div>

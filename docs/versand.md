@@ -64,7 +64,9 @@ Der Dienst akzeptiert öffentliche DNS-Namen mit ausschließlich öffentlichen
 Zieladressen, Port 465 mit direktem TLS oder Port 587 mit verpflichtendem
 STARTTLS und prüft das Serverzertifikat. [RFC 8314 Abschnitt 3.3](https://www.rfc-editor.org/rfc/rfc8314.html#section-3.3)
 beschreibt beide Verfahren. Private Relays und OAuth-Anmeldung sind nicht
-unterstützt. Benutzername und Passwort benötigen druckbare ASCII-Zeichen,
+unterstützt. Bietet der Server ausschließlich ungeeignete Anmeldeverfahren
+wie XOAUTH2 an, endet der Auftrag ohne weitere Versuche.
+Benutzername und Passwort benötigen druckbare ASCII-Zeichen,
 der Benutzername darf keine Leerzeichen enthalten. Pro Auftrag ist genau eine
 einfache ASCII-Adresse ohne Anzeigenamen erlaubt.
 
@@ -79,6 +81,8 @@ Konfiguration an. Die Erreichbarkeit wird erst beim Versand geprüft.
 - `{"version":2,"mode":"disabled"}` deaktiviert den Versand für dieses Konto.
 
 Beide Änderungen entfernen die gespeicherten Firmenzugangsdaten des Kontos.
+In der Oberfläche muss die Löschung vor dem Speichern ausdrücklich bestätigt
+werden. Bei API und CLI genügt der versionierte Änderungsauftrag.
 Es gibt keinen automatischen Wechsel auf einen anderen Zugang. Vor der
 Übergabe prüft der Dienst die aktuelle Verbindung gegen den Auftrag. Eine
 geänderte Absenderidentität, ein anderer Zugang oder deaktivierter Versand
@@ -107,6 +111,11 @@ Der Hintergrunddienst verarbeitet nur ausgestellte Originale. Bei aktivem
 Archiv wartet er auf die Archivbestätigung. Er liest dieselbe geprüfte PDF
 mit eingebettetem XML wie beim Download. Die Nachricht enthält genau diese
 PDF. Bei Storno wird der eigene Stornobeleg angehängt.
+
+Unmittelbar vor der Übertragung des Nachrichteninhalts prüft der Dienst,
+ob der laufende Versuch den Auftrag noch bearbeiten darf, und verlängert
+die Arbeitssperre um fünf Minuten. Ist sie beim Verbindungsaufbau abgelaufen,
+schließt er die Verbindung ohne Versand des Nachrichteninhalts.
 
 | Status | Bedeutung und nächster Schritt |
 | --- | --- |

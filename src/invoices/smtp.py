@@ -5,6 +5,7 @@ import re
 import smtplib
 import socket
 import ssl
+from collections.abc import Callable
 from email.errors import HeaderParseError
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -137,6 +138,8 @@ def send(
     cancellation: bool,
     pdf: bytes,
     delivery_id: UUID,
+    *,
+    before_body: Callable[[], bool],
 ) -> DeliveryResult:
     """Return unknown if acceptance may have occurred without a definitive response."""
     client: _PinnedSMTP | None = None
@@ -151,6 +154,11 @@ def send(
             return _result(code)
         if server.security == "starttls":
             client.starttls(context=context)
+        client.ehlo_or_helo_if_needed()
+        # SMTP.login raises a generic OSError when no advertised method is usable.
+        methods = client.esmtp_features.get("auth", "").split()
+        if not any(method in methods for method in ("CRAM-MD5", "PLAIN", "LOGIN")):
+            return "permanent"
         client.login(server.username, password)
         code, _ = client.mail(server.sender)
         if code != 250:
@@ -165,6 +173,13 @@ def send(
         payload = re.sub(rb"(?m)^\.", b"..", message)
         if not payload.endswith(b"\r\n"):
             payload += b"\r\n"
+        try:
+            allowed = before_body()
+        except Exception:
+            # A failed authorization check must never release the message.
+            return "unknown"
+        if not allowed:
+            return "unknown"
         sending = True
         client.send(payload + b".\r\n")
         code, _ = client.getreply()

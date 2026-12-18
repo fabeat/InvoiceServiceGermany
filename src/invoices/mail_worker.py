@@ -42,16 +42,22 @@ def _attempt(
             return "temporary", "smtp_unavailable"
         if route.fingerprint != target:
             return "permanent", "settings_changed"
-        active = session.scalar(
-            select(Delivery.id).where(
+        lease_deadline = session.scalar(
+            select(Delivery.available_at).where(
                 Delivery.id == delivery_id,
                 Delivery.issuer_id == issuer_id,
                 Delivery.lease == token,
                 Delivery.available_at > int(time()),
             )
         )
-        if active is None:
+        if lease_deadline is None:
             return "unknown", "acceptance_unclear"
+
+    def before_body() -> bool:
+        if not delivery.renew(db, issuer_id, delivery_id, token, int(time())):
+            return False
+        return int(time()) < lease_deadline
+
     try:
         outcome = smtp.send(
             route.server,
@@ -61,6 +67,7 @@ def _attempt(
             info.original_id is not None,
             pdf,
             delivery_id,
+            before_body=before_body,
         )
     except Exception:
         # An unexpected transport error may occur after the server accepted the message.

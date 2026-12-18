@@ -93,6 +93,24 @@ def claim(db: Engine, issuer_id: UUID, delivery_id: UUID, now: int) -> UUID | No
         return token
 
 
+def renew(db: Engine, issuer_id: UUID, delivery_id: UUID, token: UUID, now: int) -> bool:
+    """Extend a live lease only while it still belongs to this sender."""
+    with db.begin() as connection:
+        # Matched-row counts also cover a renewal within the same second.
+        return _changed(
+            connection,
+            update(Delivery)
+            .where(
+                Delivery.issuer_id == issuer_id,
+                Delivery.id == delivery_id,
+                Delivery.status == "sending",
+                Delivery.lease == token,
+                Delivery.available_at > now,
+            )
+            .values(available_at=now + _LEASE_SECONDS),
+        )
+
+
 def finish(
     db: Engine,
     issuer_id: UUID,

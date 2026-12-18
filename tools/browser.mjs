@@ -98,6 +98,29 @@ async function checkStaleIssue(page, code, label) {
   assert.equal(await page.evaluate(() => sessionStorage.length), 0);
 }
 
+const longDomain = ["a".repeat(62), "b".repeat(62), "c".repeat(62), "d".repeat(60), "com"].join(".");
+
+async function checkOversizedInput(page, selector, text) {
+  const field = page.locator(selector);
+  const original = await field.inputValue();
+  await field.fill("");
+  await field.focus();
+  await page.keyboard.insertText(text);
+  assert.equal(await field.inputValue(), text);
+  assert.ok(await field.evaluate(input => input.validity.customError));
+  const submitted = [];
+  const track = request => {
+    if (request.method() === "POST") submitted.push(request.url());
+  };
+  page.on("request", track);
+  await field.evaluate(input => input.form.requestSubmit());
+  assert.equal(await field.inputValue(), text);
+  await field.fill(original);
+  page.off("request", track);
+  assert.deepEqual(submitted, []);
+  assert.ok(await field.evaluate(input => !input.validity.customError));
+}
+
 async function checkSmtp(page) {
   await page.locator('a[href="/ui/smtp"]').click();
   await checkWidth(page, 320, 740);
@@ -108,9 +131,45 @@ async function checkSmtp(page) {
   await page.locator("#smtp-password").fill("synthetic-browser-only");
   await page.locator("#smtp-sender").fill("rechnung@example.invalid");
   await page.locator("#smtp-sender-name").fill("Beispiel GmbH");
-  await page.locator('#smtp-form button[type="submit"]').click();
+  const mode = page.locator("#smtp-mode");
+  const removal = page.locator("#smtp-confirm-removal");
+  const save = page.locator('#smtp-form button[type="submit"]');
+  let posts = 0;
+  function countPosts(request) {
+    if (request.method() === "POST" && request.url().endsWith("/ui/smtp")) posts++;
+  }
+  page.on("request", countPosts);
+  await checkOversizedInput(page, "#smtp-host", `x${longDomain}`);
+  await checkOversizedInput(page, "#smtp-sender", `a@${longDomain}`);
+  await checkOversizedInput(page, "#smtp-password", "p".repeat(1025));
+  await checkOversizedInput(page, "#smtp-username", "u".repeat(255));
+  await checkOversizedInput(page, "#smtp-sender-name", "😀".repeat(121));
+  const name = page.locator("#smtp-sender-name");
+  await name.fill("😀".repeat(120));
+  assert.ok(await name.evaluate(input => input.checkValidity()));
+  await name.fill("Beispiel GmbH");
+  assert.equal(posts, 0);
+  await save.click();
   await page.getByText("Einstellungen gespeichert.").waitFor();
   assert.equal(await page.locator("#smtp-password").inputValue(), "");
+  for (const target of ["global", "disabled"]) {
+    await mode.selectOption(target);
+    assert.ok(await removal.isVisible());
+    assert.ok(await removal.evaluate(input => input.validity.valueMissing));
+    await removal.evaluate(input => input.form.requestSubmit());
+    assert.equal(posts, 1);
+    await removal.check();
+    await checkWidth(page, 320, 740);
+  }
+  await mode.selectOption("company");
+  assert.ok(await removal.isHidden());
+  const password = page.locator("#smtp-password");
+  await password.fill("p".repeat(1025));
+  await mode.selectOption("disabled");
+  await mode.selectOption("company");
+  assert.equal(await password.inputValue(), "");
+  assert.ok(await password.evaluate(input => input.checkValidity()));
+  page.off("request", countPosts);
   await page.reload();
   assert.equal(await page.locator("#smtp-mode").inputValue(), "company");
   assert.equal(await page.locator("#smtp-host").inputValue(), "smtp.example.invalid");
@@ -357,6 +416,7 @@ async function checkFlow(page, origin, observations) {
 
   await page.waitForLoadState("load");
   await page.locator('[data-open-dialog="delivery-dialog"]').click();
+  await checkOversizedInput(page, "#delivery-recipient", `a@${longDomain}`);
   await page.locator("#delivery-recipient").fill("recipient@example.invalid");
   const sending = page.waitForResponse(r => r.url().endsWith("/deliveries"));
   await page.locator('#delivery-form button[type="submit"]').click();
@@ -510,6 +570,16 @@ async function main() {
     await checkSmtp(page);
     await checkIssuer(page, server.origin);
     await checkFlow(page, server.origin, observations);
+    await page.goto(`${server.origin}/ui/smtp`);
+    await page.locator("#smtp-mode").selectOption("disabled");
+    const removal = page.locator("#smtp-confirm-removal");
+    await removal.check();
+    await page.locator('#smtp-form button[type="submit"]').click();
+    await page.getByText("Einstellungen gespeichert.").waitFor();
+    assert.ok(await removal.isHidden());
+    await page.locator("#smtp-mode").selectOption("company");
+    assert.equal(await page.locator("#smtp-host").inputValue(), "");
+    assert.ok(await page.locator("#smtp-password").evaluate(input => input.required));
     await page.goto(`${server.origin}/ui/archive`);
     assert.ok(await archive.isDisabled());
     assert.ok(await page.locator("#archive-lock").isVisible());

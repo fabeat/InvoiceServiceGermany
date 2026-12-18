@@ -1,13 +1,14 @@
 """Abnahme des kontogebundenen E-Mail-Versands über die HTTP-Schnittstelle."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from time import time
 from typing import Any
 from unittest.mock import Mock
+from uuid import UUID
 
 import pytest
 from cryptography.fernet import Fernet
@@ -564,3 +565,72 @@ def test_versand_prueft_auftrag_vor_uebergabe(
         assert api.sender.call_args.args[1] == "test-rotated"
     elif change != "transport":
         api.sender.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("delay", "run_competitor", "renewal_delay", "expected"),
+    [
+        (299, True, 0, "sent"),
+        (300, False, 0, "unknown"),
+        (301, True, 0, "unknown"),
+        (299, False, 1, "unknown"),
+        (299, False, 2, "unknown"),
+        (299, False, 302, "unknown"),
+    ],
+)
+def test_versandfreigabe_nach_langsamem_verbindungsaufbau(
+    mail_api: MailAPI,
+    mail_invoice: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    delay: int,
+    run_competitor: bool,
+    renewal_delay: int,
+    expected: str,
+) -> None:
+    api = mail_api
+    change = {"mode": "company", "version": 1, "server": _server("alpha"), "password": "test"}
+    assert _configure(api, "manage", change).status_code == 200
+    issued = _issue(api, "first", "langsam", mail_invoice | {"email_to": "ziel@example.org"})
+    assert issued.status_code == 200
+    invoice_id = issued.json()["id"]
+    archive = LocalArchive(api.root)
+    start = int(time()) + 1
+    now = start
+    monkeypatch.setattr(mail_worker, "time", lambda: now)
+    bodies: list[bytes] = []
+
+    if renewal_delay:
+        renew = mail_worker.delivery.renew
+
+        def delayed_renew(
+            db: Engine, issuer_id: UUID, delivery_id: UUID, token: UUID, at: int
+        ) -> bool:
+            nonlocal now
+            renewed = renew(db, issuer_id, delivery_id, token, at)
+            assert renewed
+            now += renewal_delay
+            return renewed
+
+        monkeypatch.setattr(mail_worker.delivery, "renew", delayed_renew)
+
+    def slow_smtp(*args: Any, before_body: Callable[[], bool]) -> str:
+        nonlocal now
+        now = start + delay
+        if run_competitor:
+            mail_worker.recover(api.engine, archive)
+        if not before_body():
+            return "unknown"
+        now = start + 302
+        mail_worker.recover(api.engine, archive)
+        bodies.append(args[5])
+        return "sent"
+
+    api.sender.side_effect = slow_smtp
+    mail_worker.recover(api.engine, archive)
+    now = start + 1000
+    mail_worker.recover(api.engine, archive)
+    api.sender.assert_called_once()
+    [entry] = _history(api, "send", invoice_id)
+    assert [event["status"] for event in entry["history"]] == ["queued", "sending", expected]
+    assert entry["status"] == expected
+    assert bodies == ([_pdf(api, "first", invoice_id)] if expected == "sent" else [])
