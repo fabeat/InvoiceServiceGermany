@@ -28,6 +28,9 @@ virtueller Umgebung ist das Programm direkt als `invoices` verfügbar.
 | `preview INPUT --output PFAD` | `invoice:preview` | Vorschau-PDF, SHA-256 und Fingerabdruck |
 | `issue INPUT --fingerprint HASH --idempotency-key KEY --confirm` | `invoice:issue` | Ausstellungsauftrag mit ID und Status |
 | `list-invoices [--limit N] [--cursor N]` | `invoice:read` | Belegliste mit `next_cursor` |
+| `export summary --period ZEITRAUM` | `invoice:read` | Beleganzahl und Summen |
+| `export accounting --period ZEITRAUM --output PFAD [--include-xml]` | `invoice:read` | [Buchhaltungs-ZIP](buchhaltung.md#abruf) und SHA-256 |
+| `export history [--limit N] [--cursor N]` | `invoice:read` | Exportverlauf mit `next_cursor` |
 | `status ID` | `invoice:read` | Status, Summen, Bezüge und SHA-256 |
 | `download ID --format pdf --output PFAD` | `invoice:read` | Original und SHA-256, wahlweise `--format xml` |
 | `cancel ID INPUT --idempotency-key KEY --confirm` | `invoice:cancel` | Vollstorno als neuer Beleg |

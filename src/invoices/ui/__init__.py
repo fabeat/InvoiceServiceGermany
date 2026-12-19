@@ -1,7 +1,7 @@
 import re
 import sys
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from functools import cache
 from hashlib import sha256
 from pathlib import Path
@@ -17,6 +17,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from invoices import ledger
+from invoices.accounting import ExportBlocked, export_archive, summarize
 from invoices.archive import LocalArchive
 from invoices.archive_settings import ArchiveChange, ArchiveView, get_settings, update_settings
 from invoices.contracts import (
@@ -27,6 +28,7 @@ from invoices.contracts import (
     IssuerSnapshot,
 )
 from invoices.errors import Problem
+from invoices.export_contracts import PERIOD_PATTERN, ExportIssue
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile
 from invoices.mail_contracts import DeliveryView, SendRequest, SMTPChange, SMTPView
 from invoices.mailing import (
@@ -36,6 +38,7 @@ from invoices.mailing import (
 from invoices.mailing import get_settings as get_mail_settings
 from invoices.mailing import update_settings as update_mail_settings
 from invoices.persistence import get_issuer
+from invoices.persistence.exports import history as export_history
 from invoices.routes import berlin_today, dispatch, download, preview_response
 from invoices.ui.access import Access, Grant, denied, single
 from invoices.uploads import bind
@@ -64,6 +67,20 @@ DELIVERY_ERRORS = {
     "settings_changed": "Die SMTP-Einstellungen wurden geändert.",
     "smtp_unavailable": "Der SMTP-Dienst ist nicht verfügbar.",
 }
+MONTHS = (
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+)
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
     "img-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
@@ -84,6 +101,27 @@ def money(cents: int) -> str:
     euros, rest = divmod(abs(cents), 100)
     sign = "−" if cents < 0 else ""
     return sign + f"{euros:,}".replace(",", ".") + f",{rest:02d} €"
+
+
+def accounting_selection(period: str, today: date) -> dict[str, object]:
+    year, kind, month, quarter = today.year, "month", today.month, (today.month - 1) // 3 + 1
+    if re.fullmatch(PERIOD_PATTERN, period):
+        parts = period.split("-")
+        year = int(parts[0])
+        if len(parts) == 1:
+            kind = "year"
+        elif parts[1].startswith("Q"):
+            kind, quarter = "quarter", int(parts[1][1:])
+        else:
+            month = int(parts[1])
+    return {"year": year, "kind": kind, "month": month, "quarter": quarter}
+
+
+def accounting_url(period: str, cursor: int | None = None) -> str:
+    params: dict[str, str | int] = {"period": period}
+    if cursor is not None:
+        params["cursor"] = cursor
+    return "/ui/accounting?" + urlencode(params)
 
 
 @dataclass(frozen=True)
@@ -135,6 +173,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         mail_time=lambda t: datetime.fromtimestamp(t, ZoneInfo("Europe/Berlin")).strftime(
             "%d.%m.%Y %H:%M"
         ),
+        export_time=lambda d: d.astimezone(ZoneInfo("Europe/Berlin")).strftime("%d.%m.%Y %H:%M"),
     )
 
     def current(request: Request) -> User:
@@ -212,6 +251,10 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     @router.get("/issuer.css")
     def issuer_style() -> Response:
         return asset("issuer.css", "text/css")
+
+    @router.get("/accounting.js")
+    def accounting_script() -> Response:
+        return asset("accounting.js", "text/javascript")
 
     def manager(user: Annotated[User, auth]) -> IssuerSnapshot:
         if not user.grant.manage_issuer:
@@ -316,6 +359,91 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         if result.next_cursor:
             next_url = "/ui/?" + urlencode({"q": q, "status": status, "cursor": result.next_cursor})
         return page("list.html", user, page=result, q=q, status=status, next_url=next_url)
+
+    def accounting_view(
+        user: User,
+        period: str,
+        cursor: int | None = None,
+        issues: list[ExportIssue] | None = None,
+        error: str | None = None,
+        status_code: int = 200,
+    ) -> HTMLResponse:
+        summary = None
+        if error is None and issues is None:
+            try:
+                summary = summarize(db, user.grant.issuer_id, period)
+            except ExportBlocked as exc:
+                issues = exc.issues
+                status_code = 409
+            except Problem as exc:
+                if exc.status != 422:
+                    raise
+                error = exc.message
+                status_code = exc.status
+        history = export_history(db, user.grant.issuer_id, cursor=cursor, limit=25)
+        today = berlin_today()
+        response = page(
+            "accounting.html",
+            user,
+            selection=accounting_selection(period, today),
+            months=MONTHS,
+            current_year=today.year,
+            period=period,
+            summary=summary,
+            issues=issues or [],
+            error=error,
+            history=history,
+            retry_url=accounting_url(period),
+            first_url=accounting_url(period) if cursor is not None else None,
+            next_url=(
+                accounting_url(period, history.next_cursor)
+                if history.next_cursor is not None
+                else None
+            ),
+        )
+        response.status_code = status_code
+        return response
+
+    @router.get("/accounting")
+    def accounting_page(
+        user: Annotated[User, auth],
+        period: Annotated[str | None, Query(max_length=7)] = None,
+        year: Annotated[int | None, Query(ge=1000, le=9999)] = None,
+        kind: Literal["year", "quarter", "month"] = "month",
+        month: Annotated[int | None, Query(ge=1, le=12)] = None,
+        quarter: Annotated[int | None, Query(ge=1, le=4)] = None,
+        cursor: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
+    ) -> HTMLResponse:
+        today = berlin_today()
+        if period is None:
+            selected_year = year or today.year
+            if kind == "year":
+                period = str(selected_year)
+            elif kind == "quarter":
+                period = f"{selected_year}-Q{quarter or (today.month - 1) // 3 + 1}"
+            else:
+                period = f"{selected_year}-{month or today.month:02d}"
+        return accounting_view(user, period, cursor)
+
+    @router.get("/accounting/download")
+    def accounting_download(
+        request: Request,
+        user: Annotated[User, auth],
+        period: Annotated[str, Query(max_length=7)],
+        include_xml: bool = False,
+    ) -> Response:
+        if request.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+            raise denied()
+        try:
+            return export_archive(
+                db, archive, user.grant.issuer_id, "ui:" + user.grant.actor, period, include_xml
+            )
+        except ExportBlocked as exc:
+            return accounting_view(user, period, issues=exc.issues, status_code=409)
+        except Problem as exc:
+            if exc.status not in (422, 503):
+                raise
+            return accounting_view(user, period, error=exc.message, status_code=exc.status)
 
     @router.get("/new")
     def new(user: Annotated[User, auth]) -> HTMLResponse:

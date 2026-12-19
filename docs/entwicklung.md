@@ -119,6 +119,17 @@ Neustart ausführen. Alte und neue Versionen niemals parallel betreiben.
 Die zusätzlichen Felder sind für bestehende Belege leer. Ein Downgrade
 mit hinterlegten Schlüsselprüfwerten oder Quittungen für verschlüsselte Objekte bricht ab.
 
+## Migration des Exportverlaufs
+
+Revision `0007` ergänzt den Index auf Aussteller, Ausstellungsdatum und
+Belegfolge sowie die Tabelle `accounting_exports`. Vor dem Wechsel alle
+Instanzen stoppen, die Datenbank sichern und nach der Migration mit
+`uv run invoices check-db` prüfen. Ein Downgrade mit vorhandenem Verlauf
+bricht ab. Für neue Ausgabeformate die Auswahl und Originalprüfung in
+`accounting.py` wiederverwenden. Der erste Writer `AccountingZip` implementiert
+das Protokoll `ExportFormat`. Neue Dateitypen benötigen einen eigenen
+Downloadvertrag und passende Prüfungen im Client.
+
 ## Browserprüfung
 
 Die UI hat keinen Build-Schritt. Java, veraPDF, OpenSSL und die

@@ -467,6 +467,262 @@
         "title": "Error",
         "type": "object"
       },
+      "ExportError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Stabile Kennung für die Fehlerbehandlung.",
+            "examples": [
+              "invalid_lines"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null.",
+            "examples": [
+              "body.lines.1.tax_category"
+            ],
+            "title": "Field"
+          },
+          "issues": {
+            "description": "Alle betroffenen Belege mit Grund.",
+            "items": {
+              "$ref": "#/components/schemas/ExportIssue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "description": "Verständliche Fehlerbeschreibung auf Deutsch.",
+            "examples": [
+              "Bitte prüfen Sie Steuerkategorie und Nettobeträge."
+            ],
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Vorgangs-ID zur Zuordnung einer Fehleranfrage.",
+            "examples": [
+              "00000000000040008000000000000001"
+            ],
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "field",
+          "request_id",
+          "issues"
+        ],
+        "title": "ExportError",
+        "type": "object"
+      },
+      "ExportHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Exportversuche des Unternehmens, neueste zuerst.",
+            "items": {
+              "$ref": "#/components/schemas/ExportHistoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Für ältere Einträge als cursor senden, sonst null.",
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ExportHistory",
+        "type": "object"
+      },
+      "ExportHistoryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "description": "Pseudonyme Kennung von UI-Nutzer oder API-Schlüssel.",
+            "title": "Actor",
+            "type": "string"
+          },
+          "count": {
+            "description": "Anzahl ausgewählter Belege.",
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "description": "Zeitpunkt der Auswahl mit Zeitzonenversatz.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "description": "Laufende Kennung des Exportversuchs.",
+            "title": "Id",
+            "type": "integer"
+          },
+          "include_xml": {
+            "description": "Separate XML-Dateien angefordert.",
+            "title": "Include Xml",
+            "type": "boolean"
+          },
+          "period": {
+            "description": "Gewählter Zeitraum.",
+            "examples": [
+              "2026-03"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "result": {
+            "description": "Erstellung gelungen oder abgebrochen, unabhängig vom Empfang.",
+            "enum": [
+              "created",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SHA-256 des erstellten ZIP, bei Abbruch null.",
+            "title": "Sha256"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "actor",
+          "period",
+          "include_xml",
+          "count",
+          "result",
+          "sha256"
+        ],
+        "title": "ExportHistoryItem",
+        "type": "object"
+      },
+      "ExportIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "description": "Betroffene Belegnummer.",
+            "examples": [
+              "RE-2026-000001"
+            ],
+            "title": "Number",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Grund für den Abbruch.",
+            "examples": [
+              "Die Archivierung läuft noch."
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "reason"
+        ],
+        "title": "ExportIssue",
+        "type": "object"
+      },
+      "ExportSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "cancellation_count": {
+            "description": "Anzahl Vollstornos.",
+            "minimum": 0.0,
+            "title": "Cancellation Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "description": "Zeitpunkt der Auswahl mit Berliner Zeitzonenversatz.",
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "gross_cents": {
+            "description": "Brutto in Cent nach Stornos.",
+            "title": "Gross Cents",
+            "type": "integer"
+          },
+          "interim": {
+            "description": "Der Zeitraum läuft noch.",
+            "title": "Interim",
+            "type": "boolean"
+          },
+          "invoice_count": {
+            "description": "Anzahl Rechnungen einschließlich Neuausstellungen.",
+            "minimum": 0.0,
+            "title": "Invoice Count",
+            "type": "integer"
+          },
+          "net_cents": {
+            "description": "Netto in Cent nach Stornos.",
+            "title": "Net Cents",
+            "type": "integer"
+          },
+          "period": {
+            "description": "Kalendermonat, Quartal oder Jahr.",
+            "examples": [
+              "2026-Q1"
+            ],
+            "pattern": "^[1-9][0-9]{3}(-(0[1-9]|1[0-2]|Q[1-4]))?$",
+            "title": "Period",
+            "type": "string"
+          },
+          "tax_cents": {
+            "description": "Steuer in Cent nach Stornos.",
+            "title": "Tax Cents",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period",
+          "created_at",
+          "interim",
+          "invoice_count",
+          "cancellation_count",
+          "net_cents",
+          "tax_cents",
+          "gross_cents"
+        ],
+        "title": "ExportSummary",
+        "type": "object"
+      },
       "InvoiceLine": {
         "additionalProperties": false,
         "properties": {
@@ -1532,6 +1788,365 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/exports/accounting": {
+      "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nMit `GET /v1/exports/accounting?period=2026-Q1&include_xml=true` ein ZIP inklusive XML abrufen. Unverschlüsseltes ZIP mit Original-PDFs, CSV und Prüfsummenmanifest. Laufende Perioden sind Zwischenstände. Bei fehlenden Originalen erfolgt kein Download. Der Verlauf dokumentiert die Erstellung unabhängig vom Empfang.",
+        "operationId": "download_accounting_v1_exports_accounting_get",
+        "parameters": [
+          {
+            "description": "Monat (2026-03), Quartal (2026-Q1) oder Jahr (2026) nach Ausstellungsdatum in Europe/Berlin. Keine zukünftigen Zeiträume.",
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "description": "Monat (2026-03), Quartal (2026-Q1) oder Jahr (2026) nach Ausstellungsdatum in Europe/Berlin. Keine zukünftigen Zeiträume.",
+              "examples": [
+                "2026-Q1"
+              ],
+              "pattern": "^[1-9][0-9]{3}(-(0[1-9]|1[0-2]|Q[1-4]))?$",
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Eingebettetes Original-XML zusätzlich als eigene Datei je Beleg aufnehmen.",
+            "in": "query",
+            "name": "include_xml",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Eingebettetes Original-XML zusätzlich als eigene Datei je Beleg aufnehmen.",
+              "title": "Include Xml",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Vollständig erstelltes, unverschlüsseltes ZIP.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Die Antwort darf nicht zwischengespeichert werden.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
+              "Content-Digest": {
+                "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Dateiname mit Zeitraum und gegebenenfalls Stichtag.",
+                "example": "attachment; filename=\"Buchhaltung_2026-Q1.zip\"",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportError"
+                }
+              }
+            },
+            "description": "Unvollständiger Bestand. Betroffene Belegnummern und Gründe stehen in issues."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Buchhaltungs-ZIP herunterladen",
+        "tags": [
+          "Buchhaltung"
+        ],
+        "x-required-scope": "invoice:read"
+      }
+    },
+    "/v1/exports/accounting/history": {
+      "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nNeueste Versuche zuerst. Für ältere Einträge next_cursor als cursor senden. Die ZIP-Dateien selbst werden verworfen.",
+        "operationId": "export_history_v1_exports_accounting_history_get",
+        "parameters": [
+          {
+            "description": "Fortsetzungswert aus next_cursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fortsetzungswert aus next_cursor.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Höchstzahl der Versuche je Seite.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "description": "Höchstzahl der Versuche je Seite.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportHistory"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Exportverlauf anzeigen",
+        "tags": [
+          "Buchhaltung"
+        ],
+        "x-required-scope": "invoice:read"
+      }
+    },
+    "/v1/exports/accounting/summary": {
+      "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nZeigt die Beleganzahl und vorzeichenrichtige Summen in Cent, ohne einen Export zu speichern. Die Originaldateien werden beim Download geprüft.",
+        "operationId": "accounting_summary_v1_exports_accounting_summary_get",
+        "parameters": [
+          {
+            "description": "Monat (2026-03), Quartal (2026-Q1) oder Jahr (2026) nach Ausstellungsdatum in Europe/Berlin. Keine zukünftigen Zeiträume.",
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "description": "Monat (2026-03), Quartal (2026-Q1) oder Jahr (2026) nach Ausstellungsdatum in Europe/Berlin. Keine zukünftigen Zeiträume.",
+              "examples": [
+                "2026-Q1"
+              ],
+              "pattern": "^[1-9][0-9]{3}(-(0[1-9]|1[0-2]|Q[1-4]))?$",
+              "title": "Period",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportSummary"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportError"
+                }
+              }
+            },
+            "description": "Unvollständiger Bestand. Betroffene Belegnummern und Gründe stehen in issues."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Zeitraum zusammenfassen",
+        "tags": [
+          "Buchhaltung"
+        ],
+        "x-required-scope": "invoice:read"
+      }
+    },
     "/v1/invoices": {
       "get": {
         "description": "Erforderliches Recht: `invoice:read`.\n\nZeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sich kombinieren. Für die nächste Seite next_cursor als cursor senden und die Filter beibehalten.",

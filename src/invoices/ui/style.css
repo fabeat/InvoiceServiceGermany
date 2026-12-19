@@ -373,3 +373,80 @@ body [hidden] { display: none; }
 }
 .settings-nav a:hover { background: var(--teal-soft); color: var(--teal-dark); }
 .settings-nav a[aria-current="page"] { background: var(--teal-soft); color: var(--teal-dark); }
+
+.accounting-panel + .accounting-panel { margin-top: 18px; }
+.accounting-picker {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 16px 20px;
+  padding: 22px 26px;
+}
+.accounting-picker > .field { flex: 0 1 125px; }
+.period-fields { border: 0; padding: 0; margin: 0; min-width: 0; flex: 1 1 290px; }
+.period-fields legend { font-weight: 650; font-size: 14px; padding: 0; margin-bottom: 5px; }
+.period-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.period-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 12px;
+  min-height: 43px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--white);
+  cursor: pointer;
+}
+.period-choice:has(input:checked) { border-color: var(--teal); background: var(--teal-soft); }
+.period-choice input, .accounting-check input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--teal);
+  flex: none;
+}
+.period-specific { margin-top: 12px; max-width: 240px; }
+@supports selector(:has(*)) {
+  .period-fields:not(:has(input[value="month"]:checked)) .month-field,
+  .period-fields:not(:has(input[value="quarter"]:checked)) .quarter-field { display: none; }
+}
+.accounting-message { margin: 0 26px 22px; }
+.accounting-picker-help { color: var(--muted); font-size: 13px; margin: 0 26px 18px; }
+#accounting-stale { margin: 10px 0 0; }
+.accounting-message p { margin: 6px 0; }
+.issue-list { margin: 10px 0; padding-left: 22px; }
+.issue-list li + li { margin-top: 6px; }
+.accounting-summary { margin: 0; }
+.accounting-summary > div { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; }
+.accounting-summary dt { color: var(--muted); }
+.accounting-summary dd { margin: 0; text-align: right; font-weight: 680; font-variant-numeric: tabular-nums; }
+.accounting-summary .summary-total { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 14px; }
+.accounting-summary .summary-total dt { color: var(--ink); font-weight: 680; }
+.accounting-warning { margin: 18px 0; }
+.accounting-download { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; }
+.accounting-check { display: inline-flex; align-items: center; gap: 9px; font-weight: 600; }
+.accounting-history { list-style: none; padding: 0; margin: 0; }
+.accounting-history > li { padding: 18px 26px; overflow-wrap: anywhere; }
+.accounting-history > li + li { border-top: 1px solid var(--line); }
+.history-heading { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
+.history-facts { margin: 9px 0 0; color: var(--muted); font-size: 14px; }
+.history-facts > div { display: flex; gap: 8px; }
+.history-facts dt::after { content: ":"; }
+.history-facts dd { margin: 0; min-width: 0; }
+.accounting-history details { margin-top: 8px; }
+.accounting-history summary { cursor: pointer; color: var(--teal); font-weight: 650; }
+.accounting-history code { display: block; margin-top: 5px; }
+.history-nav { justify-content: end; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .accounting-picker { padding: 17px; align-items: stretch; }
+  .accounting-picker > .field, .period-fields { flex: 1 1 100%; }
+  .accounting-picker > .button, .accounting-download > .button { width: 100%; }
+  .accounting-message { margin: 0 17px 17px; }
+  .accounting-picker-help { margin-left: 17px; margin-right: 17px; }
+  #accounting-stale { margin-left: 0; margin-right: 0; }
+  .accounting-history > li { padding: 16px 17px; }
+  .history-heading { flex-wrap: wrap; }
+  .history-facts > div { display: block; }
+}

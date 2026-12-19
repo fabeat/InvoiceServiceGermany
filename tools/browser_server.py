@@ -143,6 +143,13 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     assert run(*cancel)["id"] == credit["id"]
     assert credit["original_id"] == identifier and credit["gross_cents"] == -380800
     assert run("status", identifier)["cancellation_id"] == credit["id"]
+    period = invoice["issue_date"][:4]
+    summary = run("export", "summary", "--period", period)
+    assert summary["invoice_count"] == 1
+    target = folder / "accounting.zip"
+    result = run("export", "accounting", "--period", period, "--include-xml", "--output", target)
+    assert result["sha256"] == sha256(target.read_bytes()).hexdigest()
+    assert run("export", "history")["items"][0]["sha256"] == result["sha256"]
     print("CLI and skill workflow passed")
 
 

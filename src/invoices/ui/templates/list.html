@@ -8,7 +8,10 @@
       <h1>Rechnungen</h1>
       <p class="lead">Belege suchen, prüfen und herunterladen.</p>
     </div>
-    {% if can_issue %}<a class="button button-primary" href="/ui/new">{{ icon('plus', 19) }} Neue Rechnung</a>{% endif %}
+    <div class="action-group">
+      <a class="button button-secondary" href="/ui/accounting">Buchhaltung</a>
+      {% if can_issue %}<a class="button button-primary" href="/ui/new">{{ icon('plus', 19) }} Neue Rechnung</a>{% endif %}
+    </div>
   </div>
   <section class="panel list-panel" aria-labelledby="list-title">
     <div class="panel-heading">

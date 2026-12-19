@@ -22,6 +22,7 @@ from invoices.domain import calculation
 from invoices.outbox import queue
 from invoices.persistence import Event, Invoice
 from invoices.persistence.archiving import lock_issuer
+from invoices.persistence.billing import summary
 from invoices.persistence.models import IssuerRecord
 from invoices.persistence.numbering import candidate_number, claim_number
 
@@ -78,29 +79,6 @@ def record(session: Session, row: Invoice, action: str, actor: str, reference: s
     )
 
 
-def _summary(row: Invoice, cancellation_id: UUID | None) -> InvoiceView:
-    saved = IssuanceSnapshot.model_validate_json(row.snapshot)
-    totals = saved.totals
-    sign = -1 if row.original_id else 1
-    return InvoiceView(
-        id=row.id,
-        number=row.number,
-        status=row.status,
-        issue_date=row.issue_date,
-        reference=row.reference,
-        original_id=row.original_id,
-        cancellation_id=cancellation_id,
-        replaces_invoice_id=row.replaces_id,
-        net_cents=sign * totals.net_cents,
-        tax_cents=sign * totals.tax_cents,
-        gross_cents=sign * totals.gross_cents,
-        sha256=row.digest,
-        error=row.error,
-        rules=row.rules,
-        attachments=saved.request.attachments,
-    )
-
-
 def summaries(
     engine: Engine,
     issuer_id: UUID,
@@ -145,7 +123,10 @@ def summaries(
     with Session(engine) as session:
         rows = session.execute(query.order_by(Invoice.sequence.desc()).limit(limit + 1)).all()
         return InvoicePage(
-            items=[_summary(row, credit_id) for row, credit_id in rows[:limit]],
+            items=[
+                summary(row, credit_id, IssuanceSnapshot.model_validate_json(row.snapshot))
+                for row, credit_id in rows[:limit]
+            ],
             next_cursor=rows[limit - 1][0].sequence if len(rows) > limit else None,
         )
 

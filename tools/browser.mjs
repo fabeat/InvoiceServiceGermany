@@ -792,6 +792,37 @@ async function checkFlow(page, origin, observations) {
   await preview(page);
 }
 
+async function checkAccounting(page, origin) {
+  await page.goto(`${origin}/ui/`);
+  await page.getByRole("link", { name: "Buchhaltung", exact: true }).click();
+  await page.locator("#summary-title").waitFor();
+  await checkWidth(page, 320, 740);
+  const year = await page.locator("#accounting-year").inputValue();
+  await page.locator('input[name="kind"][value="quarter"]').check();
+  await page.locator("#accounting-quarter").selectOption("1");
+  assert.ok(await page.locator(".accounting-download button").isDisabled());
+  await page.getByRole("button", { name: "Zeitraum anzeigen" }).click();
+  await page.locator("#summary-title").filter({ hasText: `${year}-Q1` }).waitFor();
+  await page.locator('input[name="kind"][value="year"]').check();
+  await page.getByRole("button", { name: "Zeitraum anzeigen" }).click();
+  await page.locator(`input[name="period"][value="${year}"]`).waitFor({ state: "attached" });
+  await page.locator('input[name="include_xml"]').check();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /ZIP für .* herunterladen/ }).click(),
+  ]);
+  assert.equal(await file.failure(), null);
+  assert.match(file.suggestedFilename(), /^Buchhaltung_[0-9]{4}_Zwischenstand_[0-9-]+[.]zip$/);
+  const bytes = await readFile(await file.path());
+  assert.ok(bytes.includes(Buffer.from("XML/RE-")));
+  assert.ok(bytes.includes(Buffer.from("manifest.json")));
+  await page.reload();
+  await page.locator(".accounting-history details summary").first().click();
+  assert.match(await page.locator(".accounting-history code").first().innerText(), /^[a-f0-9]{64}$/);
+  await checkWidth(page, 320, 740);
+  await checkWidth(page, 1366, 900);
+}
+
 async function checkApiDocs(context, origin) {
   const page = await context.newPage();
   const errors = [];
@@ -813,7 +844,8 @@ async function checkApiDocs(context, origin) {
   try {
     await page.goto(`${origin}/docs`);
     await page.getByText("Rechnung verbindlich ausstellen", { exact: true }).filter({ visible: true }).first().waitFor();
-    assert.equal(await page.locator(".opblock").count(), 17);
+    assert.equal(await page.locator(".opblock").count(), 20);
+    await page.getByText("Buchhaltungs-ZIP herunterladen", { exact: true }).first().waitFor();
     await page.getByPlaceholder("Nach Schlagwort filtern").waitFor();
     await page.locator(".auth-wrapper").getByRole("button", { name: "Autorisieren" }).click();
     const dialog = page.locator(".dialog-ux");
@@ -961,6 +993,7 @@ async function main() {
     await checkFlow(page, server.origin, observations);
     observations.attachmentFlow = true;
     await checkAttachments(page, server.origin);
+    await checkAccounting(page, server.origin);
     await page.goto(`${server.origin}/ui/smtp`);
     await page.locator("#smtp-mode").selectOption("disabled");
     const removal = page.locator("#smtp-confirm-removal");

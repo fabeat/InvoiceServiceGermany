@@ -10,6 +10,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
+from zipfile import ZipFile
 
 import facturx
 import pytest
@@ -201,8 +202,11 @@ class ResponseStub:
     def getheader(self, name: str, default: str | None = None) -> str | None:
         return self.headers.get(name.lower(), default)
 
-    def read(self) -> bytes:
-        return self.body
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            return self.body
+        data, self.body = self.body[:size], self.body[size:]
+        return data
 
 
 @dataclass
@@ -1104,3 +1108,107 @@ def test_schluessel_im_gueltigen_ausstellerprofil_wird_nicht_ausgegeben(
     code, out, err = workflow_cli.run("issuer")
     assert (code, out) == (2, "")
     assert err
+
+
+def _accounting_zip(*, include_xml: bool = True, fault: str = "") -> bytes:
+    files = {"Rechnungsuebersicht.csv": b"csv", "Rechnungen/RE-2024-000001.pdf": b"pdf"}
+    if include_xml:
+        files["XML/RE-2024-000001.xml"] = b"xml"
+    metadata = {
+        "schema_version": "1",
+        "issuer_id": INVOICE_ID,
+        "include_xml": include_xml,
+        "summary": {
+            "period": "2024",
+            "created_at": "2025-01-03T11:00:00+01:00",
+            "interim": False,
+            "invoice_count": 1 if fault != "count" else 2,
+            "cancellation_count": 0,
+            "net_cents": 100,
+            "tax_cents": 19,
+            "gross_cents": 119,
+        },
+        "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
+    }
+    out = io.BytesIO()
+    with ZipFile(out, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(metadata))
+        if fault == "extra":
+            archive.writestr("other", b"unexpected")
+        for name, data in files.items():
+            archive.writestr(name, b"changed" if fault == "member" else data)
+    return out.getvalue()
+
+
+def test_export_cli_checks_download_and_preserves_existing_file(workflow_cli, tmp_path):
+    cli = workflow_cli
+    output = tmp_path / "period.zip"
+    payload = _accounting_zip()
+    args = ("export", "accounting", "--period", "2024", "--include-xml", "--output", str(output))
+    for expected in [0, 2]:
+        cli.transport.reply(
+            payload, "application/zip", headers={"content-digest": document_digest(payload)}
+        )
+        code, result, _ = cli.run(*args)
+        assert code == expected
+        if not code:
+            assert json.loads(result)["sha256"] == hashlib.sha256(payload).hexdigest()
+        assert output.read_bytes() == payload
+        assert (
+            cli.transport.last_request()[1] == "/v1/exports/accounting?period=2024&include_xml=true"
+        )
+    assert not output.stat().st_mode & 0o077
+    cli.transport.reply_json({"items": [], "next_cursor": None})
+    assert cli.run("export", "history", "--limit", "1", "--cursor", "99")[0] == 0
+    assert cli.transport.last_request()[1] == "/v1/exports/accounting/history?limit=1&cursor=99"
+    with ZipFile(io.BytesIO(payload)) as archive:
+        cli.transport.reply_json(json.loads(archive.read("manifest.json"))["summary"])
+    assert cli.run("export", "summary", "--period", "2024")[0] == 0
+    assert cli.transport.last_request()[1] == "/v1/exports/accounting/summary?period=2024"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "mime",
+        "truncated",
+        "digest",
+        "member",
+        "count",
+        "extra",
+        "option",
+        "timeout",
+        "blocked",
+        "key",
+    ],
+)
+def test_failed_accounting_download_never_creates_target(workflow_cli, tmp_path, fault):
+    cli = workflow_cli
+    output = tmp_path / (KEY if fault == "key" else "period.zip")
+    data = _accounting_zip(include_xml=fault != "option", fault=fault)
+    if fault == "truncated":
+        data = data[:-15]
+    cli.transport.reply(
+        data,
+        "application/json" if fault == "mime" else "application/zip",
+        headers={"content-digest": document_digest(data) if fault != "digest" else ""},
+    )
+    if fault == "timeout":
+        cli.transport.failure = TimeoutError()
+    if fault == "blocked":
+        cli.transport.reply_json(
+            {
+                "code": "export_blocked",
+                "message": "Unvollständig",
+                "request_id": "r",
+                "field": None,
+                "issues": [{"number": "RE-2024-000001", "reason": "Fehlt"}],
+            },
+            409,
+        )
+    code, _, err = cli.run(
+        "export", "accounting", "--period", "2024", "--include-xml", "--output", str(output)
+    )
+    assert code == 2 and not list(tmp_path.iterdir())
+    if fault == "blocked":
+        assert json.loads(err)["issues"][0]["number"] == "RE-2024-000001"

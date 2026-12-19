@@ -1,28 +1,29 @@
 # Offene Aufgaben
 
-## 1. Buchhaltungsexport je Unternehmen
+## 1. P5 – Buchhaltungsexport je Unternehmen
 
-- [ ] **Monat, Quartal und Jahr** als Zeitraum anbieten. Der Export soll den
-  jeweiligen Zeitraum vollständig abdecken und sich bei Bedarf wiederholen lassen.
-- [ ] Mit der Buchhaltung klären, welches Datum die Zuordnung bestimmt.
-  Vorschlag für die erste Version ist das Ausstellungsdatum in `Europe/Berlin`.
-  Den Beginn einschließen und den ersten Tag des Folgezeitraums ausschließen.
-  Ein abweichendes Wirtschaftsjahr gesondert klären.
-- [ ] Rechnungen, Vollstornos und Neuausstellungen mit ihren Bezügen
-  berücksichtigen. Ein Storno im Folgequartal darf die bereits exportierte
-  Rechnung nicht stillschweigend aus dem früheren Zeitraum entfernen.
-- [ ] Format mit der Buchhaltung abstimmen. Vorschlag ist ein ZIP mit
-  unveränderten Original-PDFs, extrahiertem XML und einer CSV-Übersicht mit
-  Belegnummer, Datum, Empfänger, Referenzen, Netto, Steuer und Brutto.
-  Vorzeichen und Steuerschlüssel festlegen. Bei Bedarf DATEV-Anforderungen klären.
-- [ ] Automatisierung und Zustellung separat entscheiden. Ein Export auf
-  Abruf und ein automatisch wiederkehrender Versand haben unterschiedliche
-  Berechtigungen und Fehlerrisiken.
-- [ ] Zugriff auf ein Unternehmen begrenzen. Auch verschlüsselte Originale nur
-  nach erfolgreicher Prüfung ausgeben. Bei ausstehender Archivierung oder
-  fehlenden Belegen einen unvollständigen Export eindeutig melden.
-- [ ] Tests für leere Zeiträume, Monats- und Jahreswechsel, Schaltjahre,
-  periodenübergreifende Korrekturen und Summenabgleich ergänzen.
+[Abgestimmter Umfang und Abnahme](buchhaltung.md)
+
+- [x] P5.1 Vertrag, Kalendergrenzen, Ausstellerfilter und Belegbezüge.
+- [x] P5.2 Austauschbares Ausgabeformat mit ZIP, CSV, Manifest und optionalem XML.
+- [x] P5.3 Originalprüfung, vollständige Fehlerliste und Exportverlauf.
+- [x] P5.4 REST, generierte Referenz, CLI und LLM-Skill.
+- [x] P5.5 Deutsche Oberfläche mit Zusammenfassung, Download und Verlauf.
+- [x] P5.6 Integration, Abdeckung, Stichproben und unabhängige Durchsicht.
+
+### P5 – bestätigte Reviewpunkte vor der Freigabe
+
+- [ ] Bei gleichzeitig laufenden Exporten nach Auswahlzeit und eindeutiger
+  Kennung sortieren und den Cursor an diese Reihenfolge binden.
+- [ ] Bei einer offenen Archivierung auch über die Oberfläche alle weiteren
+  Originale prüfen und die vollständige Liste der Probleme anzeigen.
+- [ ] Steuer und Positionsbeträge auf Widersprüche im gespeicherten
+  Belegstand prüfen. Bei Abweichungen die Ausgabe blockieren.
+- [ ] Beim Vollstorno auch die stornierten Beträge und Positionen mit dem
+  ursprünglichen Beleg vergleichen, selbst über Zeiträume hinweg.
+
+Später separat entscheiden über DATEV XML Online, DATEV-Buchungsstapel,
+ZIP-Verschlüsselung und automatische Erstellung oder Zustellung.
 
 ## 2. Betriebs- und Prüfungsnachweise
 

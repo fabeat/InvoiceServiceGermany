@@ -36,7 +36,7 @@ Aufrufe stehen in der [Anlagenanleitung](anlagen.md).
 
 ## Gestaltung
 
-Die [Profiländerung](api.md#operation-12) ersetzt `default_template` vollständig.
+Die [Profiländerung](api.md#operation-15) ersetzt `default_template` vollständig.
 Dafür sind `issuer:write` und die aktuelle Profilversion in
 `X-Issuer-Version` nötig. Fehlt das Feld im Patch, bleibt es erhalten.
 `{"default_template": null}` setzt Klassisch mit Vorlagenfarben zurück.
@@ -61,11 +61,11 @@ Schlüssel gehört genau einem Aussteller und erhält explizite Rechte.
 Schlüssel und Aussteller werden lokal über die Betreiber-CLI verwaltet.
 Die [Referenz](api.md#übersicht) nennt Rechte, Antworten und Header je Route.
 
-1. Mit [POST /v1/invoices/preview](api.md#operation-3) eine flüchtige PDF
+1. Mit [POST /v1/invoices/preview](api.md#operation-6) eine flüchtige PDF
    mit Entwurfsvermerk erzeugen. `X-Preview-Fingerprint` bindet die Eingabe,
    aufgelöste Konfiguration, Ausstellungsdatum und berechneten Werte einschließlich
    Anlagen. Die Nummer ist ausgenommen. Es wird kein Entwurf gespeichert.
-2. Mit [POST /v1/invoices](api.md#operation-2) und `Idempotency-Key` ausstellen.
+2. Mit [POST /v1/invoices](api.md#operation-5) und `Idempotency-Key` ausstellen.
    Optional den bestätigten Fingerabdruck als `X-Preview-Fingerprint` senden.
    Eine fachliche Änderung verlangt eine neue Vorschau. Ein Update der
    Vorlagendateien allein ändert die Freigabe nicht. Direkte API-Aufträge
@@ -93,7 +93,7 @@ Ausstellung wird hierfür nicht automatisch wiederholt. `reserved` und
 `failed` bleiben für [P3-Altbestände](entwicklung.md#umstieg-von-p3) lesbar.
 
 Ein Vollstorno ist ein neuer Beleg mit eigener Nummer, Grund und Originalbezug.
-Die [Stornoroute](api.md#operation-6) verlangt einen eigenen Idempotenzschlüssel.
+Die [Stornoroute](api.md#operation-9) verlangt einen eigenen Idempotenzschlüssel.
 Eine korrigierte Neuausstellung referenziert die stornierte Rechnung über
 `replaces_invoice_id`. Das Original bleibt unverändert. `email_to` bei
 Ausstellung oder Storno erfordert zusätzlich `invoice:send` und gehört zum

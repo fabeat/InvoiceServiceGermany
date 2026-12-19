@@ -38,33 +38,37 @@ Zum Ausprobieren ein separates Testunternehmen verwenden.
 ## Übersicht
 
 - **Archivierung**
-  - [GET /v1/issuer/archive](#operation-13) · Archivwahl abrufen
-  - [PUT /v1/issuer/archive](#operation-14) · Archiv für das Unternehmen auswählen
+  - [GET /v1/issuer/archive](#operation-16) · Archivwahl abrufen
+  - [PUT /v1/issuer/archive](#operation-17) · Archiv für das Unternehmen auswählen
 - **Aussteller**
-  - [GET /v1/issuer](#operation-11) · Ausstellerprofil lesen
-  - [PATCH /v1/issuer](#operation-12) · Ausstellerprofil ändern
-  - [PUT /v1/issuer/logo](#operation-15) · Firmenlogo ersetzen
+  - [GET /v1/issuer](#operation-14) · Ausstellerprofil lesen
+  - [PATCH /v1/issuer](#operation-15) · Ausstellerprofil ändern
+  - [PUT /v1/issuer/logo](#operation-18) · Firmenlogo ersetzen
+- **Buchhaltung**
+  - [GET /v1/exports/accounting](#operation-1) · Buchhaltungs-ZIP herunterladen
+  - [GET /v1/exports/accounting/history](#operation-2) · Exportverlauf anzeigen
+  - [GET /v1/exports/accounting/summary](#operation-3) · Zeitraum zusammenfassen
 - **Dokumente**
-  - [GET /v1/invoices/{invoice_id}/attachments/{attachment_id}](#operation-5) · Einzelne Anlage herunterladen
-  - [GET /v1/invoices/{invoice_id}/pdf](#operation-9) · Originalrechnung als PDF abrufen
-  - [GET /v1/invoices/{invoice_id}/xml](#operation-10) · Eingebettetes Rechnungs-XML abrufen
+  - [GET /v1/invoices/{invoice_id}/attachments/{attachment_id}](#operation-8) · Einzelne Anlage herunterladen
+  - [GET /v1/invoices/{invoice_id}/pdf](#operation-12) · Originalrechnung als PDF abrufen
+  - [GET /v1/invoices/{invoice_id}/xml](#operation-13) · Eingebettetes Rechnungs-XML abrufen
 - **Rechnungen**
-  - [GET /v1/invoices](#operation-1) · Rechnungen und Stornos auflisten
-  - [POST /v1/invoices](#operation-2) · Rechnung verbindlich ausstellen
-  - [POST /v1/invoices/preview](#operation-3) · PDF-Vorschau erstellen
-  - [GET /v1/invoices/{invoice_id}](#operation-4) · Belegstatus und Summen abrufen
-  - [POST /v1/invoices/{invoice_id}/cancellations](#operation-6) · Rechnung vollständig stornieren
+  - [GET /v1/invoices](#operation-4) · Rechnungen und Stornos auflisten
+  - [POST /v1/invoices](#operation-5) · Rechnung verbindlich ausstellen
+  - [POST /v1/invoices/preview](#operation-6) · PDF-Vorschau erstellen
+  - [GET /v1/invoices/{invoice_id}](#operation-7) · Belegstatus und Summen abrufen
+  - [POST /v1/invoices/{invoice_id}/cancellations](#operation-9) · Rechnung vollständig stornieren
 - **Versand**
-  - [GET /v1/invoices/{invoice_id}/deliveries](#operation-7) · Versandverlauf abrufen
-  - [POST /v1/invoices/{invoice_id}/deliveries](#operation-8) · E-Mail-Versand beauftragen
-  - [GET /v1/issuer/smtp](#operation-16) · SMTP-Einstellungen lesen
-  - [PUT /v1/issuer/smtp](#operation-17) · SMTP-Einstellungen ändern
+  - [GET /v1/invoices/{invoice_id}/deliveries](#operation-10) · Versandverlauf abrufen
+  - [POST /v1/invoices/{invoice_id}/deliveries](#operation-11) · E-Mail-Versand beauftragen
+  - [GET /v1/issuer/smtp](#operation-19) · SMTP-Einstellungen lesen
+  - [PUT /v1/issuer/smtp](#operation-20) · SMTP-Einstellungen ändern
 - **Modelle**
-  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`Error`](#modell-Error) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`Template`](#modell-Template)
+  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`Template`](#modell-Template)
 
 ## Archivierung
 
-<a id="operation-13"></a>
+<a id="operation-16"></a>
 
 ### GET `/v1/issuer/archive`
 
@@ -86,7 +90,7 @@ Liefert den Archivmodus, seine eigene Versionsnummer und die Sperre des Unterneh
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1.0` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-14"></a>
+<a id="operation-17"></a>
 
 ### PUT `/v1/issuer/archive`
 
@@ -129,7 +133,7 @@ Beispiel für `application/json`
 
 ## Aussteller
 
-<a id="operation-11"></a>
+<a id="operation-14"></a>
 
 ### GET `/v1/issuer`
 
@@ -151,7 +155,7 @@ Liefert das Profil des zum Schlüssel gehörenden Unternehmens, die Versionsnumm
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-12"></a>
+<a id="operation-15"></a>
 
 ### PATCH `/v1/issuer`
 
@@ -201,7 +205,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-15"></a>
+<a id="operation-18"></a>
 
 ### PUT `/v1/issuer/logo`
 
@@ -239,9 +243,99 @@ Pflicht.
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
+## Buchhaltung
+
+<a id="operation-1"></a>
+
+### GET `/v1/exports/accounting`
+
+**Buchhaltungs-ZIP herunterladen**
+
+**Berechtigung** `invoice:read`
+
+Mit `GET /v1/exports/accounting?period=2026-Q1&include_xml=true` ein ZIP inklusive XML abrufen. Unverschlüsseltes ZIP mit Original-PDFs, CSV und Prüfsummenmanifest. Laufende Perioden sind Zwischenstände. Bei fehlenden Originalen erfolgt kein Download. Der Verlauf dokumentiert die Erstellung unabhängig vom Empfang.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `include_xml` | Abfrage | `boolean` | Nein | Eingebettetes Original-XML zusätzlich als eigene Datei je Beleg aufnehmen. | Standard `false` |
+| `period` | Abfrage | `string` | Ja | Monat (2026-03), Quartal (2026-Q1) oder Jahr (2026) nach Ausstellungsdatum in Europe/Berlin. Keine zukünftigen Zeiträume. | Muster `^[1-9][0-9]{3}(-(0[1-9]\|1[0-2]\|Q[1-4]))?$` · Beispiel `"2026-Q1"` |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Vollständig erstelltes, unverschlüsseltes ZIP. | `application/zip` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Dateiname mit Zeitraum und gegebenenfalls Stichtag.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Unvollständiger Bestand. Betroffene Belegnummern und Gründe stehen in issues. | `application/json` | [`ExportError`](#modell-ExportError) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-2"></a>
+
+### GET `/v1/exports/accounting/history`
+
+**Exportverlauf anzeigen**
+
+**Berechtigung** `invoice:read`
+
+Neueste Versuche zuerst. Für ältere Einträge next_cursor als cursor senden. Die ZIP-Dateien selbst werden verworfen.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `cursor` | Abfrage | `integer` oder `null` | Nein | Fortsetzungswert aus next_cursor. | Minimum `1` · Maximum `9223372036854775807` |
+| `limit` | Abfrage | `integer` | Nein | Höchstzahl der Versuche je Seite. | Minimum `1` · Maximum `100` · Standard `25` |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`ExportHistory`](#modell-ExportHistory) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-3"></a>
+
+### GET `/v1/exports/accounting/summary`
+
+**Zeitraum zusammenfassen**
+
+**Berechtigung** `invoice:read`
+
+Zeigt die Beleganzahl und vorzeichenrichtige Summen in Cent, ohne einen Export zu speichern. Die Originaldateien werden beim Download geprüft.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `period` | Abfrage | `string` | Ja | Monat (2026-03), Quartal (2026-Q1) oder Jahr (2026) nach Ausstellungsdatum in Europe/Berlin. Keine zukünftigen Zeiträume. | Muster `^[1-9][0-9]{3}(-(0[1-9]\|1[0-2]\|Q[1-4]))?$` · Beispiel `"2026-Q1"` |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`ExportSummary`](#modell-ExportSummary) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Unvollständiger Bestand. Betroffene Belegnummern und Gründe stehen in issues. | `application/json` | [`ExportError`](#modell-ExportError) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
 ## Dokumente
 
-<a id="operation-5"></a>
+<a id="operation-8"></a>
 
 ### GET `/v1/invoices/{invoice_id}/attachments/{attachment_id}`
 
@@ -274,7 +368,7 @@ Liest die im XML des Originals eingebettete Anlage anhand ihrer ID. HEIC und HEI
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-9"></a>
+<a id="operation-12"></a>
 
 ### GET `/v1/invoices/{invoice_id}/pdf`
 
@@ -304,7 +398,7 @@ Liefert das gespeicherte ZUGFeRD-Original mit eingebettetem XML. Das gilt auch f
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-10"></a>
+<a id="operation-13"></a>
 
 ### GET `/v1/invoices/{invoice_id}/xml`
 
@@ -336,7 +430,7 @@ Liefert die unveränderten Bytes der im PDF eingebetteten factur-x.xml einschlie
 
 ## Rechnungen
 
-<a id="operation-1"></a>
+<a id="operation-4"></a>
 
 ### GET `/v1/invoices`
 
@@ -370,7 +464,7 @@ Zeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sic
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-2"></a>
+<a id="operation-5"></a>
 
 ### POST `/v1/invoices`
 
@@ -543,7 +637,7 @@ Beispiel für `application/json`
 | `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-3"></a>
+<a id="operation-6"></a>
 
 ### POST `/v1/invoices/preview`
 
@@ -694,7 +788,7 @@ Beispiel für `application/json`
 | `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-4"></a>
+<a id="operation-7"></a>
 
 ### GET `/v1/invoices/{invoice_id}`
 
@@ -723,7 +817,7 @@ Liefert Nummer, Status, Beträge, Bezüge zu anderen Belegen und Anlagen. Für d
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-6"></a>
+<a id="operation-9"></a>
 
 ### POST `/v1/invoices/{invoice_id}/cancellations`
 
@@ -775,7 +869,7 @@ Beispiel für `application/json`
 
 ## Versand
 
-<a id="operation-7"></a>
+<a id="operation-10"></a>
 
 ### GET `/v1/invoices/{invoice_id}/deliveries`
 
@@ -804,7 +898,7 @@ Liefert Aufträge und Versuche für den Beleg. sent bezeichnet die Annahme durch
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-8"></a>
+<a id="operation-11"></a>
 
 ### POST `/v1/invoices/{invoice_id}/deliveries`
 
@@ -852,7 +946,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-16"></a>
+<a id="operation-19"></a>
 
 ### GET `/v1/issuer/smtp`
 
@@ -874,7 +968,7 @@ Zeigt den Versandmodus und die Verfügbarkeit des globalen Zugangs. Das gespeich
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1.0` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-17"></a>
+<a id="operation-20"></a>
 
 ### PUT `/v1/issuer/smtp`
 
@@ -1046,6 +1140,76 @@ Weitere Felder sind nicht erlaubt.
 | `field` | `string` | Ja | Ja | Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null. | Beispiel `"body.lines.1.tax_category"` |
 | `message` | `string` | Ja | Nein | Verständliche Fehlerbeschreibung auf Deutsch. | Beispiel `"Bitte prüfen Sie Steuerkategorie und Nettobeträge."` |
 | `request_id` | `string` | Ja | Nein | Vorgangs-ID zur Zuordnung einer Fehleranfrage. | Beispiel `"00000000000040008000000000000001"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ExportError"></a>
+
+### `ExportError`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `code` | `string` | Ja | Nein | Stabile Kennung für die Fehlerbehandlung. | Beispiel `"invalid_lines"` |
+| `field` | `string` | Ja | Ja | Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null. | Beispiel `"body.lines.1.tax_category"` |
+| `issues` | Liste von [`ExportIssue`](#modell-ExportIssue) | Ja | Nein | Alle betroffenen Belege mit Grund. | – |
+| `message` | `string` | Ja | Nein | Verständliche Fehlerbeschreibung auf Deutsch. | Beispiel `"Bitte prüfen Sie Steuerkategorie und Nettobeträge."` |
+| `request_id` | `string` | Ja | Nein | Vorgangs-ID zur Zuordnung einer Fehleranfrage. | Beispiel `"00000000000040008000000000000001"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ExportHistory"></a>
+
+### `ExportHistory`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `items` | Liste von [`ExportHistoryItem`](#modell-ExportHistoryItem) | Ja | Nein | Exportversuche des Unternehmens, neueste zuerst. | – |
+| `next_cursor` | `integer` | Ja | Ja | Für ältere Einträge als cursor senden, sonst null. | – |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ExportHistoryItem"></a>
+
+### `ExportHistoryItem`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `actor` | `string` | Ja | Nein | Pseudonyme Kennung von UI-Nutzer oder API-Schlüssel. | – |
+| `count` | `integer` | Ja | Nein | Anzahl ausgewählter Belege. | Minimum `0.0` |
+| `created_at` | `string` (`date-time`) | Ja | Nein | Zeitpunkt der Auswahl mit Zeitzonenversatz. | – |
+| `id` | `integer` | Ja | Nein | Laufende Kennung des Exportversuchs. | – |
+| `include_xml` | `boolean` | Ja | Nein | Separate XML-Dateien angefordert. | – |
+| `period` | `string` | Ja | Nein | Gewählter Zeitraum. | Beispiel `"2026-03"` |
+| `result` | `string` | Ja | Nein | Erstellung gelungen oder abgebrochen, unabhängig vom Empfang. | Erlaubt `"created"`, `"failed"` |
+| `sha256` | `string` | Ja | Ja | SHA-256 des erstellten ZIP, bei Abbruch null. | – |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ExportIssue"></a>
+
+### `ExportIssue`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `number` | `string` | Ja | Nein | Betroffene Belegnummer. | Beispiel `"RE-2026-000001"` |
+| `reason` | `string` | Ja | Nein | Grund für den Abbruch. | Beispiel `"Die Archivierung läuft noch."` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ExportSummary"></a>
+
+### `ExportSummary`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `cancellation_count` | `integer` | Ja | Nein | Anzahl Vollstornos. | Minimum `0.0` |
+| `created_at` | `string` (`date-time`) | Ja | Nein | Zeitpunkt der Auswahl mit Berliner Zeitzonenversatz. | – |
+| `gross_cents` | `integer` | Ja | Nein | Brutto in Cent nach Stornos. | – |
+| `interim` | `boolean` | Ja | Nein | Der Zeitraum läuft noch. | – |
+| `invoice_count` | `integer` | Ja | Nein | Anzahl Rechnungen einschließlich Neuausstellungen. | Minimum `0.0` |
+| `net_cents` | `integer` | Ja | Nein | Netto in Cent nach Stornos. | – |
+| `period` | `string` | Ja | Nein | Kalendermonat, Quartal oder Jahr. | Muster `^[1-9][0-9]{3}(-(0[1-9]\|1[0-2]\|Q[1-4]))?$` · Beispiel `"2026-Q1"` |
+| `tax_cents` | `integer` | Ja | Nein | Steuer in Cent nach Stornos. | – |
 
 Weitere Felder sind nicht erlaubt.
 

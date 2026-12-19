@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import sys
+from base64 import b64encode
 from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -24,11 +25,15 @@ from invoices.contracts import (
 )
 from invoices.document_check import check_document
 from invoices.errors import Error
+from invoices.export_check import check_export
+from invoices.export_contracts import ExportError, ExportHistory, ExportSummary
 from invoices.issuers import IssuerView
 from invoices.mail_contracts import DeliveryView
 
 _INVOICE = TypeAdapter(InvoiceView)
 _RESPONSES = {
+    "summary": TypeAdapter(ExportSummary),
+    "history": TypeAdapter(ExportHistory),
     "issuer": TypeAdapter(IssuerView),
     "list-invoices": TypeAdapter(InvoicePage),
     "send": TypeAdapter(DeliveryView),
@@ -201,7 +206,18 @@ def _path(args: argparse.Namespace) -> str:
     if args.action == "issuer":
         return "/v1/issuer"
     root = "/v1/invoices"
-    if args.action == "list-invoices":
+    if args.action == "export":
+        root = "/v1/exports/accounting"
+        if args.export_kind == "accounting":
+            return (
+                root
+                + "?"
+                + urlencode({"period": args.period, "include_xml": str(args.include_xml).lower()})
+            )
+        if args.export_kind == "summary":
+            return root + "/summary?" + urlencode({"period": args.period})
+        root += "/history"
+    if args.action in {"list-invoices", "export"}:
         query = {k: v for k, v in (("limit", args.limit), ("cursor", args.cursor)) if v is not None}
         return root + ("?" + urlencode(query) if query else "")
     if args.action == "preview":
@@ -226,11 +242,34 @@ def _write(path: Path, content: bytes) -> None:
         os.link(temp.name, path)
 
 
+def _save_export(
+    args: argparse.Namespace, response: http.client.HTTPResponse, mime: str
+) -> dict[str, str]:
+    if response.status != 200 or mime != "application/zip":
+        raise ClientError("Der Dienst hat kein Buchhaltungs-ZIP geliefert.")
+    digest = sha256()
+    with NamedTemporaryFile(dir=args.output.parent) as temp:
+        while chunk := response.read(256 * 1024):
+            digest.update(chunk)
+            temp.write(chunk)
+        expected = f"sha-256=:{b64encode(digest.digest()).decode('ascii')}:"
+        if response.getheader("Content-Digest") != expected:
+            raise ClientError("Die ZIP-Prüfsumme ist ungültig.")
+        temp.seek(0)
+        try:
+            check_export(temp.file, args.period, args.include_xml)
+        except ValueError:
+            raise ClientError("Die ZIP-Datei oder ihr Manifest ist ungültig.") from None
+        os.link(temp.name, args.output)
+    return {"sha256": digest.hexdigest(), "output": str(args.output)}
+
+
 def _result(args: argparse.Namespace, response: http.client.HTTPResponse, key: str) -> str:
     mime = response.getheader("Content-Type", "").split(";")[0].strip().lower()
     if response.status not in (200, 202):
         if response.status >= 400 and mime == "application/json":
-            error = Error.model_validate_json(response.read())
+            model = ExportError if args.action == "export" and response.status == 409 else Error
+            error = model.model_validate_json(response.read())
             problem = error.model_dump() | {"status": response.status}
             retry = response.getheader("Retry-After")
             if retry and retry.isdecimal():
@@ -239,6 +278,10 @@ def _result(args: argparse.Namespace, response: http.client.HTTPResponse, key: s
             if key not in message:
                 raise ClientError(message)
         raise ClientError("Unerwartete API-Antwort. Bitte prüfen Sie den Auftragsstatus.")
+    if args.action == "export" and args.export_kind == "accounting":
+        if key in str(args.output):
+            raise ClientError("Der Ausgabepfad enthält vertrauliche Daten.")
+        return json.dumps(_save_export(args, response, mime), ensure_ascii=False)
     body = response.read()
     if args.action in {"download", "preview"}:
         extension = "pdf" if args.action == "preview" else args.format
@@ -263,7 +306,7 @@ def _result(args: argparse.Namespace, response: http.client.HTTPResponse, key: s
     else:
         if mime != "application/json":
             raise ClientError("Unerwartete API-Antwort. Bitte prüfen Sie den Auftragsstatus.")
-        adapter = _RESPONSES.get(args.action, _INVOICE)
+        adapter = _RESPONSES.get(getattr(args, "export_kind", args.action), _INVOICE)
         result = adapter.dump_python(adapter.validate_json(body), mode="json")
     output = json.dumps(result, ensure_ascii=False)
     if key in output:
@@ -302,6 +345,10 @@ def execute(args: argparse.Namespace) -> str:
     except FileExistsError:
         raise ClientError("Die Ausgabedatei ist bereits vorhanden.") from None
     except OSError, ValueError, RecursionError, http.client.HTTPException:
+        if args.action == "export":
+            raise ClientError(
+                "Der Export konnte nicht vollständig abgerufen oder gespeichert werden."
+            ) from None
         raise ClientError(
             "Antwort oder Datei unvollständig. Bei unklarem Status denselben Auftrag mit "
             "derselben Idempotenzkennung wiederholen."

@@ -13,6 +13,7 @@ from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
 from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
@@ -952,3 +953,71 @@ def test_s3_quittung_bindet_beide_pruefsummen(encrypted_s3, engine, invoice) -> 
             session.query(ArchiveReceipt).one().ciphertext_digest = digest
         response = client.get(f"/v1/invoices/{issued['id']}/pdf", headers=_headers(token))
         _problem(response, 503, "archive_unavailable")
+
+
+def test_buchhaltung_verschluesseltes_s3_original_und_schluesselverlust(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, issuer_id, state, root = encrypted_s3
+    token = keys["first"]
+    assert _select_encrypted(client, token).status_code == 200
+    issued = _issue(client, token, invoice)
+    assert issued.status_code == 200, issued.text
+    record = issued.json()
+    pdf, xml = _download(client, token, record["id"])
+    _assert_encrypted_put(state.puts[0], pdf, issuer_id, record["id"])
+    period = record["issue_date"][:7]
+    endpoint = "/v1/exports/accounting"
+    params = {"period": period, "include_xml": "true"}
+    response = client.get(endpoint, headers=_headers(token), params=params)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/zip"
+    digest = hashlib.sha256(response.content)
+    assert response.headers["content-digest"] == (
+        f"sha-256=:{base64.b64encode(digest.digest()).decode()}:"
+    )
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert archive.testzip() is None
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["issuer_id"] == issuer_id
+        assert manifest["summary"]["gross_cents"] == 380800
+        assert archive.read(f"Rechnungen/{record['number']}.pdf") == pdf
+        assert archive.read(f"XML/{record['number']}.xml") == xml
+        assert manifest["files"] == {
+            name: hashlib.sha256(archive.read(name)).hexdigest()
+            for name in archive.namelist()
+            if name != "manifest.json"
+        }
+
+    monkeypatch.delenv("TEST_ARCHIVE_V1")
+    missing_key = client.get(endpoint, headers=_headers(token), params=params)
+    assert missing_key.status_code == 409, missing_key.text
+    assert missing_key.json()["code"] == "export_blocked"
+    assert [issue["number"] for issue in missing_key.json()["issues"]] == [record["number"]]
+    assert not missing_key.content.startswith(b"PK")
+
+    monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_V1)
+    entry = next(iter(state.objects.values()))[0]
+    original_body = entry["Body"]
+    entry["Body"] = original_body[:-1] + bytes([original_body[-1] ^ 1])
+    entry["ChecksumSHA256"] = base64.b64encode(hashlib.sha256(entry["Body"]).digest()).decode()
+    damaged = client.get(endpoint, headers=_headers(token), params=params)
+    assert damaged.status_code == 409, damaged.text
+    assert damaged.json()["code"] == "export_blocked"
+    assert [issue["number"] for issue in damaged.json()["issues"]] == [record["number"]]
+    assert not damaged.content.startswith(b"PK")
+
+    entry["Body"] = original_body
+    entry["ChecksumSHA256"] = base64.b64encode(hashlib.sha256(original_body).digest()).decode()
+    recovered = client.get(endpoint, headers=_headers(token), params=params)
+    assert recovered.status_code == 200, recovered.text
+    history = client.get(endpoint + "/history", headers=_headers(token)).json()["items"]
+    assert [item["result"] for item in history] == ["created", "failed", "failed", "created"]
+    assert [item["sha256"] for item in history] == [
+        hashlib.sha256(recovered.content).hexdigest(),
+        None,
+        None,
+        digest.hexdigest(),
+    ]
+    assert all(item["count"] == 1 and item["include_xml"] for item in history)
+    assert len(state.puts) == 1 and not root.exists()

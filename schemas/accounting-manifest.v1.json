@@ -1,0 +1,109 @@
+{
+  "$defs": {
+    "ExportSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "cancellation_count": {
+          "description": "Anzahl Vollstornos.",
+          "minimum": 0,
+          "title": "Cancellation Count",
+          "type": "integer"
+        },
+        "created_at": {
+          "description": "Zeitpunkt der Auswahl mit Berliner Zeitzonenversatz.",
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "gross_cents": {
+          "description": "Brutto in Cent nach Stornos.",
+          "title": "Gross Cents",
+          "type": "integer"
+        },
+        "interim": {
+          "description": "Der Zeitraum läuft noch.",
+          "title": "Interim",
+          "type": "boolean"
+        },
+        "invoice_count": {
+          "description": "Anzahl Rechnungen einschließlich Neuausstellungen.",
+          "minimum": 0,
+          "title": "Invoice Count",
+          "type": "integer"
+        },
+        "net_cents": {
+          "description": "Netto in Cent nach Stornos.",
+          "title": "Net Cents",
+          "type": "integer"
+        },
+        "period": {
+          "description": "Kalendermonat, Quartal oder Jahr.",
+          "examples": [
+            "2026-Q1"
+          ],
+          "pattern": "^[1-9][0-9]{3}(-(0[1-9]|1[0-2]|Q[1-4]))?$",
+          "title": "Period",
+          "type": "string"
+        },
+        "tax_cents": {
+          "description": "Steuer in Cent nach Stornos.",
+          "title": "Tax Cents",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "created_at",
+        "interim",
+        "invoice_count",
+        "cancellation_count",
+        "net_cents",
+        "tax_cents",
+        "gross_cents"
+      ],
+      "title": "ExportSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "files": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "ZIP-Pfad auf SHA-256 in Hex, ohne das Manifest selbst.",
+      "title": "Files",
+      "type": "object"
+    },
+    "include_xml": {
+      "description": "XML als separate Dateien enthalten.",
+      "title": "Include Xml",
+      "type": "boolean"
+    },
+    "issuer_id": {
+      "description": "Unternehmenskonto des Exports.",
+      "format": "uuid",
+      "title": "Issuer Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1",
+      "description": "Version des Manifestformats.",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "summary": {
+      "$ref": "#/$defs/ExportSummary",
+      "description": "Auswahl und Summen des Exports."
+    }
+  },
+  "required": [
+    "schema_version",
+    "issuer_id",
+    "summary",
+    "include_xml",
+    "files"
+  ],
+  "title": "ExportManifest",
+  "type": "object"
+}

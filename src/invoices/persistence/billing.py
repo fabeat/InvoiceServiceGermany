@@ -14,6 +14,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.mysql import MEDIUMBLOB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from invoices.contracts import InvoiceView, IssuanceSnapshot
 from invoices.persistence.models import Base
 
 
@@ -45,6 +46,7 @@ class Invoice(Base):
         CheckConstraint(
             "status in ('reserved','archive_pending','issued','failed')", name="ck_invoices_status"
         ),
+        Index("ix_invoice_period", "issuer_id", "issue_date", "sequence"),
         Index("ix_invoice_page", "issuer_id", "sequence"),
         Index("ix_invoice_jobs", "status", "available_at"),
     )
@@ -78,3 +80,25 @@ class Event(Base):
     action: Mapped[str] = mapped_column(String(32))
     actor: Mapped[str] = mapped_column(String(64))
     checksum: Mapped[str] = mapped_column(String(64))
+
+
+def summary(row: Invoice, cancellation_id: UUID | None, saved: IssuanceSnapshot) -> InvoiceView:
+    totals = saved.totals
+    sign = -1 if row.original_id else 1
+    return InvoiceView(
+        id=row.id,
+        number=row.number,
+        status=row.status,
+        issue_date=row.issue_date,
+        reference=row.reference,
+        original_id=row.original_id,
+        cancellation_id=cancellation_id,
+        replaces_invoice_id=row.replaces_id,
+        net_cents=sign * totals.net_cents,
+        tax_cents=sign * totals.tax_cents,
+        gross_cents=sign * totals.gross_cents,
+        sha256=row.digest,
+        error=row.error,
+        rules=row.rules,
+        attachments=saved.request.attachments,
+    )

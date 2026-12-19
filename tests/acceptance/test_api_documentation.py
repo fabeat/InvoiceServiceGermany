@@ -106,6 +106,8 @@ def test_dokumentierte_rechte_entsprechen_http_zugriff(public_api) -> None:
     app, client, tokens = public_api
     for path, method, operation in operations(app.openapi()):
         url = re.sub(r"\{[^}]+\}", "00000000-0000-0000-0000-000000000001", path)
+        if any(param["name"] == "period" for param in operation.get("parameters", [])):
+            url += "?period=2024-Q1"
         # Missing mandatory headers and incomplete bodies prevent any mutation.
         body = {"json": {}} if method in {"post", "put", "patch"} else {}
         assert client.request(method, url, **body).status_code == 401, (method, path)

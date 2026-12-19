@@ -59,7 +59,9 @@ Konfiguration oder bei mehrfacher Zuordnung derselben Kennung bricht der Start
 ab. Eine fehlende Aussteller-ID in der Datenbank führt beim Zugriff zu 403.
 Änderungen an der Zuordnung brauchen einen Neustart aller Instanzen.
 
-`viewer` kann Belege lesen und herunterladen. `editor` kann zusätzlich
+`viewer` kann Belege lesen und herunterladen. Über **Buchhaltung** können
+Leser und Bearbeiter [ganze Zeiträume exportieren](buchhaltung.md#abruf)
+und den Verlauf ihres Unternehmens einsehen. `editor` kann zusätzlich
 Rechnungen ausstellen und stornieren. Für einzelne Editoren lassen sich
 `manage_issuer`, `manage_archive`, `manage_smtp` und `send_invoice` jeweils
 als JSON-Boolean auf `true` setzen. Die Zusatzrechte sind standardmäßig aus.

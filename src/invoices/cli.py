@@ -106,6 +106,25 @@ def main() -> None:
         if action == "list-invoices":
             command.add_argument("--limit", type=int)
             command.add_argument("--cursor", type=int)
+    export = subs.add_parser("export", help="Buchhaltungsexport und Verlauf", allow_abbrev=False)
+    export.set_defaults(workflow=True)
+    formats = export.add_subparsers(dest="export_kind", required=True)
+    for kind in ("accounting", "summary", "history"):
+        command = formats.add_parser(kind, allow_abbrev=False)
+        if kind == "history":
+            command.add_argument("--limit", type=int)
+            command.add_argument("--cursor", type=int)
+        else:
+            command.add_argument(
+                "--period", required=True, help="JJJJ-MM, JJJJ-Q1 bis JJJJ-Q4 oder JJJJ"
+            )
+        if kind == "accounting":
+            command.add_argument(
+                "--include-xml", action="store_true", help="Separate XML-Dateien aufnehmen"
+            )
+            command.add_argument(
+                "--output", type=Path, required=True, help="Neue unverschlüsselte ZIP-Datei"
+            )
     args = parser.parse_args()
     if getattr(args, "workflow", False):
         try:

@@ -18,6 +18,7 @@ beschreibt die offenen Nachweise.
 | Software anbinden | [API-Referenz](docs/api.md), [OpenAPI 3.1](schemas/openapi.v1.json) und [fachliche Abläufe](docs/vertraege.md) |
 | Terminal oder Agent verwenden | [CLI](docs/cli.md) und [LLM-Skill](.agents/skills/invoice-service-germany/SKILL.md) |
 | Rechnungen im Browser bearbeiten | [Anmeldung, Rechte und Bedienung](docs/oberflaeche.md) |
+| Buchhaltung | [Monats-, Quartals- und Jahresexport](docs/buchhaltung.md) |
 | Belege ergänzen | [PDF- und Bildanlagen](docs/anlagen.md) |
 | Unternehmen konfigurieren | [Archivierung, S3 Object Lock und Verschlüsselung](docs/archiv.md) und [SMTP-Versand](docs/versand.md) |
 | Entwickeln und aktualisieren | [Prüfungen, CI und Migrationen](docs/entwicklung.md) |

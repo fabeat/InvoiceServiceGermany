@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from starlette.types import Scope as ASGIScope
 
 from invoices import jobs, ledger, mail_worker, mailing
+from invoices.accounting import ExportBlocked
 from invoices.api_docs import INTRO, INVOICE_EXAMPLE, errors, install_viewers, operation
 from invoices.archive import ArchiveError
 from invoices.archive_settings import (
@@ -39,6 +40,7 @@ from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
 from invoices.errors import Error, Problem
+from invoices.export_routes import blocked_response, export_routes
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
@@ -463,6 +465,8 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         return preview_response(bind(request, payload), current, expected)
 
     app.include_router(billing_routes(db, archive, authorize))
+    app.exception_handler(ExportBlocked)(blocked_response)
+    app.include_router(export_routes(db, archive, authorize))
     if access:
         app.include_router(ui_routes(db, archive, access))
     return app
