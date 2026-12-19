@@ -12,6 +12,8 @@ from pypdf import PdfReader
 from pypdf.generic import StreamObject
 from saxonche import PySaxonProcessor
 
+from invoices.documents.facturx_adapter import check_xsd, generate
+
 RULES = Path(facturx.__file__).parent / "xsd_and_schematron/facturx-en16931/FACTUR-X_EN16931.xslt"
 
 
@@ -25,7 +27,7 @@ def check_xml(xml: bytes) -> list[str]:
 
 
 def _validate(xml: bytes) -> list[str]:
-    facturx.xml_check_xsd(xml, flavor="factur-x", level="en16931")
+    check_xsd(xml)
     # facturx's network client is optional. Execute the packaged stylesheet locally.
     with PySaxonProcessor(license=False) as processor:
         stylesheet = processor.new_xslt30_processor().compile_stylesheet(stylesheet_file=str(RULES))
@@ -154,6 +156,6 @@ def check_pdfa(pdf: bytes) -> None:
 
 
 def assemble(source: bytes, xml: bytes) -> bytes:
-    result = facturx.generate_from_binary(source, xml, afrelationship="alternative")
+    result = generate(source, xml)
     check_hybrid(result, xml)
     return result

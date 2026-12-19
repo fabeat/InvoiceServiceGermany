@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from hashlib import sha256
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -111,7 +112,7 @@ def test_quittung_folgt_dem_rollback(engine: Engine, belege) -> None:
         ("digest", "a" * 63),
         ("digest", "A" * 64),
         ("digest", "f" * 64),
-        ("retain_until", datetime(2035, 1, 1)),
+        ("retain_until", FRIST.replace(tzinfo=None)),
         ("retain_until", datetime(2035, 1, 1, tzinfo=timezone(timedelta(hours=1)))),
         ("retain_until", FRIST.replace(microsecond=1)),
         ("retain_until", datetime(1970, 1, 1, tzinfo=UTC)),
@@ -165,11 +166,17 @@ def test_ungueltiges_ziel_wird_abgelehnt(engine: Engine, belege, target) -> None
             load_receipt(session, invoice, target)
 
 
-def test_fehlende_referenz_wird_abgelehnt(engine: Engine, belege) -> None:
+@pytest.mark.parametrize("receipt", [None, "synthetic", 42])
+def test_ungueltiger_quittungstyp_wird_abgelehnt(engine: Engine, belege, receipt: object) -> None:
     with Session(engine) as session:
         invoice = _beleg(session, belege[0])
         with pytest.raises(ArchiveError):
-            save_receipt(session, invoice, None, ZIEL)  # type: ignore[arg-type]
+            save_receipt(session, invoice, cast(S3Receipt, receipt), ZIEL)
+
+
+def test_fehlende_referenz_wird_abgelehnt(engine: Engine, belege) -> None:
+    with Session(engine) as session:
+        invoice = _beleg(session, belege[0])
         invoice.digest = None
         with pytest.raises(ArchiveError):
             load_receipt(session, invoice, ZIEL)

@@ -8,6 +8,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier, Event
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -201,11 +202,11 @@ def test_ungueltige_pfade_und_eingaben(archive: LocalArchive) -> None:
     with pytest.raises(ArchiveError):
         LocalArchive(archive.root / ".." / "other").store(issuer, invoice, PDF)
     with pytest.raises(ArchiveError):
-        archive.store("../issuer", invoice, PDF)  # type: ignore[arg-type]
+        archive.store(cast(UUID, "../issuer"), invoice, PDF)
     with pytest.raises(ArchiveError):
-        archive.store(issuer, "../invoice", PDF)  # type: ignore[arg-type]
+        archive.store(issuer, cast(UUID, "../invoice"), PDF)
     with pytest.raises(ArchiveError):
-        archive.store(issuer, invoice, "bad")  # type: ignore[arg-type]
+        archive.store(issuer, invoice, cast(bytes, "bad"))
     with pytest.raises(ArchiveError):
         archive.read(issuer, invoice, checksum(PDF))
 
@@ -344,7 +345,7 @@ def test_inventar_meldet_ungueltige_pfade_und_fehlen_aktiver_wurzel(
         archive.inventory(uuid4())
     archive.store(uuid4(), uuid4(), PDF)
     with pytest.raises(ArchiveError):
-        archive.inventory("../issuer")  # type: ignore[arg-type]
+        archive.inventory(cast(UUID, "../issuer"))
     with pytest.raises(ArchiveError):
         LocalArchive(archive.root / "..").inventory(uuid4())
 
@@ -379,8 +380,12 @@ def test_lesen_wartet_auf_abgeschlossene_veroeffentlichung(
     published, resume, reading = Event(), Event(), Event()
     link = os.link
 
-    def pause_after_link(*args: object, **kwargs: object) -> None:
-        link(*args, **kwargs)  # type: ignore[arg-type]
+    def pause_after_link(
+        src: str, dst: str, *, src_dir_fd: int, dst_dir_fd: int, follow_symlinks: bool
+    ) -> None:
+        link(
+            src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd, follow_symlinks=follow_symlinks
+        )
         published.set()
         if not resume.wait(5):
             raise OSError("Publication timed out")

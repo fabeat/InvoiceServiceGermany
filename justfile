@@ -37,6 +37,7 @@ lint:
     uv run --locked ruff format --check .
 
 types:
+    node --version
     uv run --locked pyright
 
 js-check:
@@ -50,7 +51,24 @@ semgrep-python:
 semgrep-javascript:
     uvx --python 3.12 --from semgrep==1.189.0 semgrep scan --config p/javascript --metrics=off --disable-version-check --strict --error src tools
 
-semgrep: semgrep-python semgrep-javascript
+semgrep-project:
+    bash tools/semgrep/test.sh
+    uvx --python 3.12 --from semgrep==1.189.0 semgrep scan --config tools/semgrep/rules.yaml --metrics=off --disable-version-check --strict --error src/invoices
+
+semgrep: semgrep-python semgrep-javascript semgrep-project
+
+audit:
+    uv audit --locked
+
+secrets:
+    bash tools/check-secrets.sh
+
+automation:
+    actionlint .github/workflows/*.yml
+    shellcheck tools/*.sh tools/semgrep/*.sh
+
+quality-tools: audit secrets automation
+    uv run --locked bash tools/test-quality.sh
 
 test:
     uv run --locked pytest
@@ -58,11 +76,12 @@ test:
 coverage:
     mkdir -p build
     uv run --locked pytest --cov=src/invoices --cov-fail-under=90 --cov-report=term-missing --cov-report=xml:build/coverage.xml --cov-report=html:build/coverage
+    uv run --locked bash tools/check-coverage.sh
 
 wheel-check:
     bash tools/ci-wheel.sh
 
-check: semgrep js-check lint types coverage contract-check
+check: quality-tools semgrep js-check lint types coverage contract-check
 
 compose-check:
     python3.14 -I tools/check_compose.py

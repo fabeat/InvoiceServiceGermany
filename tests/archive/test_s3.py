@@ -3,7 +3,7 @@ import hashlib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -360,9 +360,34 @@ def test_eingaben_werden_vor_s3_aufgerufen_geprueft(archive: tuple[S3Archive, Fa
     with pytest.raises(ArchiveError):
         S3Archive(client, "test-bucket", "missing-slash")
     with pytest.raises(ArchiveError):
-        adapter.store("invalid", INVOICE, PDF, UNTIL)  # type: ignore[arg-type]
+        adapter.store(cast(UUID, "invalid"), INVOICE, PDF, UNTIL)
     with pytest.raises(ArchiveError):
-        adapter.store(ISSUER, INVOICE, "invalid", UNTIL)  # type: ignore[arg-type]
+        adapter.store(ISSUER, INVOICE, cast(bytes, "invalid"), UNTIL)
     with pytest.raises(ArchiveError):
         adapter.store(ISSUER, INVOICE, PDF, UNTIL.replace(tzinfo=None))
+    assert not client.puts
+
+
+@pytest.mark.parametrize("ungueltige_kennung", [None, "not-a-uuid", 42])
+def test_beide_kennungen_werden_vor_s3_aufgerufen_geprueft(
+    archive: tuple[S3Archive, FakeS3], ungueltige_kennung: object
+) -> None:
+    adapter, client = archive
+    invalid = cast(UUID, ungueltige_kennung)
+    for issuer, invoice in ((invalid, INVOICE), (ISSUER, invalid)):
+        with pytest.raises(ArchiveError, match="identifier"):
+            adapter.store(issuer, invoice, PDF, UNTIL)
+        with pytest.raises(ArchiveError, match="identifier"):
+            adapter.read(issuer, invoice, S3Receipt("v1", "0" * 64, UNTIL, False))
+    assert not client.puts
+    assert not client.gets
+
+
+@pytest.mark.parametrize("inhalt", [None, "not-bytes", 42])
+def test_ungueltige_nutzdaten_werden_vor_s3_aufgerufen_geprueft(
+    archive: tuple[S3Archive, FakeS3], inhalt: object
+) -> None:
+    adapter, client = archive
+    with pytest.raises(ArchiveError, match="content"):
+        adapter.store(ISSUER, INVOICE, cast(bytes, inhalt), UNTIL)
     assert not client.puts

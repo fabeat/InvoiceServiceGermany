@@ -1,0 +1,151 @@
+rules:
+  - id: invoice-domain-float-literal
+    languages: [python]
+    severity: ERROR
+    message: Use integer cents or Decimal arithmetic in the invoice domain.
+    paths:
+      include:
+        - '**/src/invoices/domain/**'
+    options:
+      constant_propagation: false
+    patterns:
+      - pattern: $VALUE
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: '(?i)^(?:(?:[0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)(?:e[+-]?[0-9][0-9_]*)?|[0-9][0-9_]*e[+-]?[0-9][0-9_]*)$'
+
+  - id: invoice-domain-float-conversion
+    languages: [python]
+    severity: ERROR
+    message: Do not convert invoice amounts to float.
+    paths:
+      include:
+        - '**/src/invoices/domain/**'
+    pattern-either:
+      - pattern: float(...)
+      - pattern: typing.cast(float, ...)
+      - pattern: $VALUE.astype(float)
+
+  - id: invoice-domain-integer-division
+    languages: [python]
+    severity: ERROR
+    message: Division of integers produces a float. Use Decimal for monetary arithmetic.
+    paths:
+      include:
+        - '**/src/invoices/domain/**'
+    patterns:
+      - pattern: $LEFT / $RIGHT
+      - metavariable-type:
+          metavariable: $LEFT
+          type: int
+      - metavariable-type:
+          metavariable: $RIGHT
+          type: int
+      - pattern-not: decimal.Decimal(...) / $RIGHT
+      - pattern-not: (decimal.Decimal(...) * $FACTOR) / $RIGHT
+      - pattern-not: ($FACTOR * decimal.Decimal(...)) / $RIGHT
+      - pattern-not-inside: decimal.Decimal(...) * $FACTOR / $RIGHT
+      - pattern-not-inside: $FACTOR * decimal.Decimal(...) / $RIGHT
+
+  - id: invoice-log-dynamic-data
+    languages: [python]
+    severity: ERROR
+    message: Log only a constant message without data, formatting arguments or exception details.
+    patterns:
+      - pattern: $LOGGER.$METHOD(...)
+      - metavariable-regex:
+          metavariable: $LOGGER
+          regex: '^(?:logging|logging\.getLogger\(.*\)|(?:self\.)?_?(?:logger|log))$'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:debug|info|warning|warn|error|critical|fatal|log)$'
+      - pattern-not: $LOGGER.$METHOD("...")
+      - pattern-not: $LOGGER.log($LEVEL, "...")
+
+  - id: invoice-log-exception
+    languages: [python]
+    severity: ERROR
+    message: Exception logging can disclose invoice data. Log a constant message without a traceback.
+    patterns:
+      - pattern: $LOGGER.exception(...)
+      - metavariable-regex:
+          metavariable: $LOGGER
+          regex: '^(?:logging|logging\.getLogger\(.*\)|(?:self\.)?_?(?:logger|log))$'
+
+  - id: invoice-async-blocking-call
+    languages: [python]
+    severity: ERROR
+    message: Run synchronous I/O outside the event loop or use an asynchronous API.
+    patterns:
+      - pattern-inside: |
+          async def $FUNCTION(...):
+            ...
+      - pattern-not-inside: "asyncio.to_thread(lambda: ...)"
+      - pattern-either:
+          - pattern: time.sleep(...)
+          - pattern: subprocess.run(...)
+          - pattern: subprocess.call(...)
+          - pattern: subprocess.check_call(...)
+          - pattern: subprocess.check_output(...)
+          - pattern: requests.$METHOD(...)
+          - pattern: urllib.request.urlopen(...)
+          - pattern: sqlalchemy.orm.Session(...)
+          - pattern: open(...)
+          - pattern: $PATH.read_bytes()
+          - pattern: $PATH.read_text(...)
+          - pattern: $PATH.write_bytes(...)
+          - pattern: $PATH.write_text(...)
+          - patterns:
+              - pattern: $RESOURCE.$METHOD(...)
+              - pattern-not-inside: await $RESOURCE.$METHOD(...)
+              - metavariable-regex:
+                  metavariable: $RESOURCE
+                  regex: '^(?:session|db_session|database_session|connection|conn)$'
+              - metavariable-regex:
+                  metavariable: $METHOD
+                  regex: '^(?:execute|scalar|scalars|get|get_one|query|commit|flush|delete|refresh|merge|rollback|connection)$'
+          - patterns:
+              - pattern: $RESOURCE.$METHOD(...)
+              - pattern-not-inside: await $RESOURCE.$METHOD(...)
+              - metavariable-regex:
+                  metavariable: $RESOURCE
+                  regex: '^(?:archive|storage|store)$'
+              - metavariable-regex:
+                  metavariable: $METHOD
+                  regex: '^(?:read|write|store|save|put|get|delete)$'
+
+  - id: invoice-unscoped-get
+    languages: [python]
+    severity: ERROR
+    message: Fetch invoices through an issuer-scoped query.
+    pattern-either:
+      - pattern: $SESSION.get(Invoice, ...)
+      - pattern: $SESSION.get_one(Invoice, ...)
+      - pattern: $SESSION.scalar(select(Invoice).where(Invoice.id == $ID))
+      - pattern: $SESSION.scalars(select(Invoice).where(Invoice.id == $ID))
+      - pattern: $SESSION.execute(select(Invoice).where(Invoice.id == $ID))
+
+  - id: invoice-delete
+    languages: [python]
+    severity: ERROR
+    message: Issued invoices must remain available. Create a correction instead of deleting an invoice.
+    pattern-either:
+      - pattern: sqlalchemy.delete(Invoice)
+      - patterns:
+          - pattern: $SESSION.delete($INVOICE)
+          - metavariable-regex:
+              metavariable: $INVOICE
+              regex: '^(?:invoice|original_invoice|issued_invoice)$'
+
+  - id: invoice-original-mutation
+    languages: [python]
+    severity: ERROR
+    message: Do not modify the stored fields of an issued original.
+    patterns:
+      - pattern: $INVOICE.$FIELD = $VALUE
+      - metavariable-regex:
+          metavariable: $INVOICE
+          regex: '^(?:invoice|original_invoice|issued_invoice)$'
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: '^(?:id|issuer_id|number|issue_date|snapshot|logo|pdf|digest|rules|request_hash|original_id|replaces_id)$'

@@ -12,6 +12,34 @@ env:
   UV_NO_PROGRESS: "1"
 
 jobs:
+  quality:
+    name: Dependency audit, secrets and automation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.7"
+          python-version: "3.14"
+      - uses: extractions/setup-just@v4
+        with:
+          just-version: "1.58.0"
+      - name: Install verified tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o gitleaks.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum -c -
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o actionlint.tar.gz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz' | sha256sum -c -
+          mkdir -p quality-bin
+          tar -xzf gitleaks.tar.gz -C quality-bin gitleaks
+          tar -xzf actionlint.tar.gz -C quality-bin actionlint
+          echo "$RUNNER_TEMP/quality-bin" >> "$GITHUB_PATH"
+          shellcheck --version
+      - run: just quality-tools
+
   lint:
     name: Python lint and format
     runs-on: ubuntu-latest
@@ -31,6 +59,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
@@ -59,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [python, javascript]
+        language: [python, javascript, project]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -75,6 +106,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
@@ -83,6 +119,8 @@ jobs:
           just-version: "1.58.0"
       - run: just install
       - run: just coverage
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -118,6 +156,9 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"

@@ -25,6 +25,18 @@ def _digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+def _require_uuid(value: object, message: str) -> UUID:
+    if not isinstance(value, UUID):
+        raise ArchiveError(message)
+    return value
+
+
+def _require_bytes(value: object, message: str) -> bytes:
+    if not isinstance(value, bytes):
+        raise ArchiveError(message)
+    return value
+
+
 def _check_private(fd: int, *, directory: bool, links: int = 1) -> None:
     info = os.fstat(fd)
     correct_type = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
@@ -73,8 +85,7 @@ def _issuer_directory(root: Path, issuer_id: UUID, *, create: bool) -> Generator
 
 
 def _filename(invoice_id: UUID) -> str:
-    if not isinstance(invoice_id, UUID):
-        raise ArchiveError("Invalid invoice identifier")
+    invoice_id = _require_uuid(invoice_id, "Invalid invoice identifier")
     return f"{invoice_id.hex}.pdf"
 
 
@@ -226,8 +237,7 @@ class LocalArchive:
 
     def store(self, issuer_id: UUID, invoice_id: UUID, pdf: bytes) -> str:
         """Create an original or verify an identical previous write."""
-        if not isinstance(pdf, bytes):
-            raise ArchiveError("Invalid archive content")
+        pdf = _require_bytes(pdf, "Invalid archive content")
         name = _filename(invoice_id)
         expected = _digest(pdf)
         try:

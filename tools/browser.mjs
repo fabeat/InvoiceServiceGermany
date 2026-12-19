@@ -125,8 +125,8 @@ async function checkAttachmentStatus(response, step) {
   assert.fail(`${step} fehlgeschlagen: HTTP ${response.status()} (Code: ${code})`);
 }
 
-async function checkAttachments(page, origin) {
-  const uploads = [];
+async function checkAttachments(page, origin, observations) {
+  const uploads = observations.attachmentUploads;
   await page.exposeFunction("captureInvoiceUpload", upload => uploads.push(upload));
   await checkWidth(page, 1366, 900);
   await page.goto(`${origin}/ui/new`);
@@ -141,7 +141,11 @@ async function checkAttachments(page, origin) {
             files.push({ id, name: file.name, type: file.type, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) });
           }
         }
-        await window.captureInvoiceUpload({ invoice: form.get("invoice"), files });
+        // Preserve the browser's exact multipart encoding for the controlled route.
+        const request = new Request(url, options);
+        const body = Array.from(new Uint8Array(await request.clone().arrayBuffer()));
+        await window.captureInvoiceUpload({ invoice: form.get("invoice"), files, body });
+        return fetchOriginal(request);
       }
       return fetchOriginal(url, options);
     };
@@ -259,8 +263,10 @@ async function checkAttachments(page, origin) {
   await checkAttachmentStatus(issued, "Ausstellung mit Anlagen");
   assert.deepEqual(checkMultipart(issued.request(), uploads.at(-1), expected), finalPayload);
   assert.equal(uploads.length, 4);
-  const invoiceId = (await issued.json()).id;
+  const invoiceId = observations.attachmentIssuedId;
+  assert.ok(invoiceId, observations.errors.join(", "));
   await page.waitForURL(`${origin}/ui/invoices/${invoiceId}`);
+  assert.equal(await page.locator("#invoice-id").inputValue(), invoiceId);
   const links = page.locator(`a[href^="/ui/invoices/${invoiceId}/attachments/"]`);
   assert.equal(await links.count(), 5);
   const outputNames = ["Reisekosten.pdf", "Foto.JPEG", "Hotel.jpg", "Skizze.png", "Beleg.jpg"];
@@ -909,7 +915,8 @@ async function main() {
     const errors = [];
     await checkApiDocs(context, server.origin);
     const observations = {
-      issueKeys: [], issueIds: [], validationIssueKeys: [], statusKeys: [], savedId: null, redirects: [], errors
+      issueKeys: [], issueIds: [], validationIssueKeys: [], statusKeys: [], savedId: null,
+      attachmentIssuedId: null, attachmentUploads: [], redirects: [], errors
     };
     await context.route(/^https?:/, async route => {
       const request = route.request();
@@ -924,12 +931,14 @@ async function main() {
         "X-UI-Proxy-Secret": server.secret
       };
       try {
-        if (observations.attachmentFlow && ["/ui/preview", "/ui/issue"].includes(url.pathname) &&
-            request.method() === "POST") {
-          await route.continue({ headers });
-          return;
-        }
-        const response = await route.fetch({ headers, maxRedirects: 0, timeout: 120000 });
+        const attachmentPost = observations.attachmentFlow &&
+          ["/ui/preview", "/ui/issue"].includes(url.pathname) && request.method() === "POST";
+        const upload = attachmentPost ? observations.attachmentUploads.at(-1) : null;
+        if (attachmentPost) assert.ok(upload, "Missing browser multipart body");
+        const response = await route.fetch({
+          headers, maxRedirects: 0, timeout: 120000,
+          ...(upload ? { postData: Buffer.from(upload.body) } : {})
+        });
         if (response.status() >= 300 && response.status() < 400) {
           observations.redirects.push(url.pathname);
           await route.abort("blockedbyclient");
@@ -958,6 +967,12 @@ async function main() {
             json: { code: "temporary_failure", message: "Die Verbindung wurde unterbrochen." }
           });
           return;
+        }
+        if (url.pathname === "/ui/issue" && attachmentPost && response.status() === 200) {
+          // Read the API response before the browser can navigate away.
+          const invoice = await response.json();
+          assert.equal(invoice.status, "issued");
+          observations.attachmentIssuedId = invoice.id;
         }
         if (url.pathname === "/ui/issue/status") observations.statusKeys.push(headers["idempotency-key"]);
         await route.fulfill({ response });
@@ -992,7 +1007,7 @@ async function main() {
     await checkIssuer(page, server.origin);
     await checkFlow(page, server.origin, observations);
     observations.attachmentFlow = true;
-    await checkAttachments(page, server.origin);
+    await checkAttachments(page, server.origin, observations);
     await checkAccounting(page, server.origin);
     await page.goto(`${server.origin}/ui/smtp`);
     await page.locator("#smtp-mode").selectOption("disabled");

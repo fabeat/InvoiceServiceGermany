@@ -1,15 +1,20 @@
 import json
+import shutil
 import subprocess
-import sys
 import warnings
 from pathlib import Path
 from textwrap import dedent
 
+import pyright
 import pytest
 
 
 def test_pyright_meldet_veraltete_kontextmanager_typen(tmp_path: Path) -> None:
     project = Path(__file__).resolve().parents[2]
+    node = shutil.which("node")
+    assert node is not None, "Node.js wird für die Pyright-Prüfung benötigt."
+    bundled_pyright = Path(pyright.__file__).parent / "dist" / "index.js"
+    assert bundled_pyright.is_file(), "Die mitgelieferte Pyright-Version fehlt."
     source = dedent(
         """\
         from collections.abc import AsyncGenerator, AsyncIterator, Generator, Iterator
@@ -36,9 +41,8 @@ def test_pyright_meldet_veraltete_kontextmanager_typen(tmp_path: Path) -> None:
     probe.write_text(source)
     result = subprocess.run(
         [
-            sys.executable,
-            "-m",
-            "pyright",
+            node,
+            str(bundled_pyright),
             "--project",
             str(project / "pyproject.toml"),
             "--outputjson",

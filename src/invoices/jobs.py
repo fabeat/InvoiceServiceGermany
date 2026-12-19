@@ -107,7 +107,17 @@ def process(db: Engine, archive: LocalArchive, issuer_id: UUID, invoice_id: UUID
     if not job:
         return
     with Session(db) as session:
-        row = session.get_one(Invoice, job.sequence)
+        row = session.scalar(
+            select(Invoice).where(
+                Invoice.issuer_id == issuer_id,
+                Invoice.id == invoice_id,
+                Invoice.sequence == job.sequence,
+                Invoice.lease == job.token,
+                Invoice.status.in_(ACTIVE),
+            )
+        )
+        if row is None:
+            return
         issued = row.issue_date
         pdf = row.pdf
         digest = row.digest

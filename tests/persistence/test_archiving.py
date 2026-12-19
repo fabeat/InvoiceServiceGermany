@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -199,10 +200,11 @@ def test_geladenes_objekt_verdeckt_keine_neuere_fassung(engine: Engine, issuer_i
         session.rollback()
 
 
-def test_ziel_darf_nicht_null_sein(engine: Engine, issuer_ids) -> None:
+@pytest.mark.parametrize("target", [None, 42, b"synthetic"])
+def test_ziel_muss_ein_string_sein(engine: Engine, issuer_ids, target: object) -> None:
     first, _ = issuer_ids
     with Session(engine) as session, session.begin():
         lock_issuer(session, first)
         with pytest.raises(ValueError):
-            freeze_setting(session, first, None)  # type: ignore[arg-type]
+            freeze_setting(session, first, cast(str, target))
         assert read_setting(session, first).target is None

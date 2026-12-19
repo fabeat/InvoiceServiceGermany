@@ -133,9 +133,9 @@ def _check_xml(body: bytes, *, schema_only: bool = False) -> None:
         raise ValueError
 
     if schema_only:
-        import facturx
+        from invoices.documents.facturx_adapter import check_xsd
 
-        facturx.xml_check_xsd(body, flavor="factur-x", level="en16931")
+        check_xsd(body)
         return
 
     # The shared local validator runs both the packaged XSD and EN 16931 rules.

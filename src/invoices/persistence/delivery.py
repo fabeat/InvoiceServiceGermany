@@ -16,6 +16,11 @@ _LEASE_SECONDS = 300
 _RETRY_SECONDS = (60, 300, 1800, 7200)
 
 
+def _check_outcome(outcome: object) -> None:
+    if outcome not in ("sent", "temporary", "permanent", "unknown"):
+        raise ValueError("Invalid delivery outcome")
+
+
 def _issued():
     # Both identifiers are required because invoice IDs are unique only within an issuer.
     return (
@@ -121,8 +126,7 @@ def finish(
     now: int,
 ) -> bool:
     """Finish only the current lease, recording its transition in the same transaction."""
-    if outcome not in ("sent", "temporary", "permanent", "unknown"):
-        raise ValueError("Invalid delivery outcome")
+    _check_outcome(outcome)
     if error is not None and _ERROR_CODE.fullmatch(error) is None:
         raise ValueError("Invalid delivery error code")
     if outcome == "temporary":

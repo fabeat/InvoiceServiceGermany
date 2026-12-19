@@ -8,7 +8,7 @@ from nacl.exceptions import CryptoError
 from nacl.secret import Aead
 from nacl.utils import random
 
-from invoices.archive.local import ArchiveError
+from invoices.archive.local import ArchiveError, _require_bytes, _require_uuid
 
 _MAGIC = b"ISGE"
 _VERSION = b"\x01"
@@ -16,10 +16,11 @@ _KEY_ID = re.compile(r"[a-zA-Z0-9_-]{1,32}", re.ASCII)
 _SALT = b"invoice-service-germany/archive/envelope/v1"
 _WRAPPED_KEY_SIZE = Aead.NONCE_SIZE + Aead.KEY_SIZE + Aead.MACBYTES
 _MIN_PAYLOAD_SIZE = Aead.NONCE_SIZE + Aead.MACBYTES
+_FAILURE_MESSAGE = "Archive encryption operation failed"
 
 
 def _failure() -> ArchiveError:
-    return ArchiveError("Archive encryption operation failed")
+    return ArchiveError(_FAILURE_MESSAGE)
 
 
 class Envelope:
@@ -48,8 +49,8 @@ class Envelope:
         self._keys = keys.copy()
 
     def _context(self, header: bytes, issuer_id: UUID, invoice_id: UUID) -> bytes:
-        if not isinstance(issuer_id, UUID) or not isinstance(invoice_id, UUID):
-            raise _failure()
+        issuer_id = _require_uuid(issuer_id, _FAILURE_MESSAGE)
+        invoice_id = _require_uuid(invoice_id, _FAILURE_MESSAGE)
         return (
             header
             + len(self._target).to_bytes(4, "big")
@@ -73,8 +74,7 @@ class Envelope:
 
     def encrypt(self, issuer_id: UUID, invoice_id: UUID, pdf: bytes) -> bytes:
         """Encrypt the original with a fresh data key and wrap that key for the issuer."""
-        if not isinstance(pdf, bytes):
-            raise _failure()
+        pdf = _require_bytes(pdf, _FAILURE_MESSAGE)
         try:
             key_id = self._active_key.encode("ascii")
             header = _MAGIC + _VERSION + bytes([len(key_id)]) + key_id

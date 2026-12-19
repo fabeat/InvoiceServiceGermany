@@ -46,6 +46,11 @@ def _check_invoice(row: Invoice) -> None:
         raise ArchiveError("Invalid invoice checksum")
 
 
+def _check_receipt_type(receipt: object) -> None:
+    if not isinstance(receipt, S3Receipt):
+        raise ArchiveError("Invalid archive receipt")
+
+
 def _seconds(value: datetime) -> int:
     if (
         not isinstance(value, datetime)
@@ -95,8 +100,7 @@ def save_receipt(session: Session, row: Invoice, receipt: S3Receipt, target: str
     """Store a verified receipt once within the caller's transaction."""
     _check_invoice(row)
     target_hash = _target_hash(target)
-    if not isinstance(receipt, S3Receipt):
-        raise ArchiveError("Invalid archive receipt")
+    _check_receipt_type(receipt)
     candidate = ArchiveReceipt(
         invoice_sequence=row.sequence,
         version_id=receipt.version_id,

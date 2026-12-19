@@ -226,7 +226,7 @@ def test_allgemeiner_positionsfehler_zeigt_keine_daten(api, invoice, monkeypatch
 def test_ungueltige_eingaben_geben_keine_vertraulichen_daten_zurueck(api, invoice) -> None:
     client, tokens = api
     auth = headers(tokens["a"])
-    secret = "VERTRAULICH-123"
+    secret = "VERTRAULICHE-EINGABE"
     unknown = invoice | {secret: secret}
     response = client.post("/v1/invoices/preview", json=unknown, headers=auth)
     assert_problem(response, 422, "invalid_input")

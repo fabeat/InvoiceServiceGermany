@@ -502,7 +502,7 @@ def test_verlauf_ist_pseudonym_paginierbar_und_ausstellergebunden(
 @pytest.mark.parametrize(
     ("zeit", "akteur", "zeitraum", "anzahl", "pruefsumme"),
     [
-        (datetime(2026, 3, 1), "api", "2026", 0, None),
+        (datetime(2026, 3, 1, tzinfo=UTC).replace(tzinfo=None), "api", "2026", 0, None),
         (datetime(2026, 3, 1, tzinfo=UTC), "", "2026", 0, None),
         (datetime(2026, 3, 1, tzinfo=UTC), "a" * 81, "2026", 0, None),
         (datetime(2026, 3, 1, tzinfo=UTC), "api", "2026-13", 0, None),

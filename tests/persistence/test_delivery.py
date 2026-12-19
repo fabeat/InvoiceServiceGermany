@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from threading import Barrier
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,7 +11,7 @@ from sqlalchemy import Connection, Engine, event, select, update
 from sqlalchemy.orm import Session
 
 from invoices.persistence.billing import Invoice
-from invoices.persistence.delivery import claim, due, finish, renew
+from invoices.persistence.delivery import Outcome, claim, due, finish, renew
 from invoices.persistence.mail import Delivery, DeliveryEvent
 from invoices.persistence.models import IssuerRecord
 
@@ -290,14 +291,15 @@ def test_fehlertexte_werden_nicht_gespeichert(
     assert _events(engine, delivery_id) == [(100, "sending", None)]
 
 
+@pytest.mark.parametrize("outcome", ["invalid", None, 42, [], {}])
 def test_ungueltiger_ausgang_und_alte_lease_sind_wirkungslos(
-    engine: Engine, deliveries: tuple[UUID, UUID, UUID, UUID]
+    engine: Engine, deliveries: tuple[UUID, UUID, UUID, UUID], outcome: object
 ) -> None:
     first, _, delivery_id, _ = deliveries
     old_token = claim(engine, first, delivery_id, 100)
     assert old_token is not None
     with pytest.raises(ValueError):
-        finish(engine, first, delivery_id, old_token, "invalid", None, 100)  # type: ignore[arg-type]
+        finish(engine, first, delivery_id, old_token, cast(Outcome, outcome), None, 100)
     assert finish(engine, first, delivery_id, old_token, "temporary", "smtp_temporary", 100)
     new_token = claim(engine, first, delivery_id, 160)
     assert new_token is not None and new_token != old_token

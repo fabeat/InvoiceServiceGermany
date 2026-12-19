@@ -164,7 +164,7 @@ def test_multipart_beispiele_sind_lokal_ausfuehrbar(
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "INVOICE_URL": "http://example.invalid",
         "AUTH": str(auth_file),
-        "KEY": "beispiel-auftrag-1",
+        "KEY": "auftrag-1",
         "CURL_ARGS": str(args_file),
         "WORKDIR_OUT": str(workdir_file),
     }

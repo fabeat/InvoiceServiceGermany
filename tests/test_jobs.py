@@ -251,6 +251,28 @@ def test_fremder_aussteller_kann_keinen_job_uebernehmen(
     documents.assert_not_called()
 
 
+def test_worker_prueft_aussteller_beleg_und_lease_vor_dem_rendern(
+    engine: Engine,
+    reserved: tuple[UUID, UUID],
+    archive: LocalArchive,
+    documents: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issuer, invoice = reserved
+    job = jobs._claim(engine, issuer, invoice)
+    assert job is not None
+    monkeypatch.setattr(jobs, "_claim", Mock(return_value=job))
+    jobs.process(engine, archive, uuid4(), invoice)
+    jobs.process(engine, archive, issuer, uuid4())
+    with Session(engine) as session, session.begin():
+        row = session.get_one(Invoice, job.sequence)
+        row.lease = uuid4()
+    jobs.process(engine, archive, issuer, invoice)
+    documents.assert_not_called()
+    assert invoice_row(engine, invoice).status == "reserved"
+    assert not archive.root.exists()
+
+
 def test_lease_verlust_waehrend_rendern_verhindert_speicherung(
     engine: Engine,
     reserved: tuple[UUID, UUID],

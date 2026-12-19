@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from invoices.archive.envelope import Envelope
-from invoices.archive.local import ArchiveError
+from invoices.archive.local import ArchiveError, _require_bytes, _require_uuid
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ def _archive_errors() -> Generator[None]:
         raise ArchiveError("S3 archive operation failed") from None
 
 
-def _utc(value: datetime) -> datetime:
+def _utc(value: object) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ArchiveError("Invalid archive retention date")
     return value.astimezone(UTC)
@@ -63,8 +63,8 @@ class S3Archive:
         self.envelope = envelope
 
     def _key(self, issuer_id: UUID, invoice_id: UUID) -> str:
-        if not isinstance(issuer_id, UUID) or not isinstance(invoice_id, UUID):
-            raise ArchiveError("Invalid archive identifier")
+        issuer_id = _require_uuid(issuer_id, "Invalid archive identifier")
+        invoice_id = _require_uuid(invoice_id, "Invalid archive identifier")
         suffix = "enc" if self.envelope else "pdf"
         return f"{self.prefix}{issuer_id.hex}/{invoice_id.hex}.{suffix}"
 
@@ -146,8 +146,7 @@ class S3Archive:
         """Store once, or verify the identical version after an uncertain write."""
         with _archive_errors():
             key = self._key(issuer_id, invoice_id)
-            if not isinstance(pdf, bytes):
-                raise ArchiveError("Invalid archive content")
+            pdf = _require_bytes(pdf, "Invalid archive content")
             minimum = _utc(retain_until)
             self.check_bucket()
             version_id = self._existing_version(key)

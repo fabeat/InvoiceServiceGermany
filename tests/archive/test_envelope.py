@@ -203,6 +203,20 @@ def test_ungueltige_eingabetypen_werden_generisch_abgelehnt() -> None:
         envelope.decrypt(ISSUER, cast(UUID, None), blob)
 
 
+@pytest.mark.parametrize("ungueltige_kennung", [None, "not-a-uuid", 42])
+def test_beide_kennungen_werden_beim_lesen_und_schreiben_geprueft(
+    ungueltige_kennung: object,
+) -> None:
+    envelope = Envelope("current", {"current": MASTER}, TARGET)
+    blob = envelope.encrypt(ISSUER, INVOICE, PDF)
+    invalid = cast(UUID, ungueltige_kennung)
+    for issuer, invoice in ((invalid, INVOICE), (ISSUER, invalid)):
+        with pytest.raises(ArchiveError, match="Archive encryption operation failed"):
+            envelope.encrypt(issuer, invoice, PDF)
+        with pytest.raises(ArchiveError, match="Archive encryption operation failed"):
+            envelope.decrypt(issuer, invoice, blob)
+
+
 def test_interne_fehler_geben_keine_schluessel_weiter(monkeypatch: pytest.MonkeyPatch) -> None:
     envelope = Envelope("current", {"current": MASTER}, TARGET)
     blob = envelope.encrypt(ISSUER, INVOICE, PDF)

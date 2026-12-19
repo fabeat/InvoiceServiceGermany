@@ -1,0 +1,124 @@
+import asyncio
+import logging
+import time
+from decimal import Decimal
+from logging import info as log_info
+from pathlib import Path
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from invoices.persistence import Invoice
+
+
+def money(net: int, rate: int):
+    # ruleid: invoice-domain-float-literal
+    price = 1.25
+    # ruleid: invoice-domain-float-literal
+    scale = 1e-2
+    # ruleid: invoice-domain-float-literal
+    fraction = .5
+    # ok: invoice-domain-float-literal
+    exact = Decimal("1.25")
+    # ok: invoice-domain-float-literal
+    cents = 125
+    # ruleid: invoice-domain-float-conversion
+    approximate = float(net)
+    # ok: invoice-domain-float-conversion
+    exact = Decimal(net)
+    # ruleid: invoice-domain-integer-division
+    wrong_tax = net * rate / 100
+    # ruleid: invoice-domain-integer-division
+    wrong_fraction = 1 / 100
+    # ok: invoice-domain-integer-division
+    tax = Decimal(net) * rate / 100
+    # ok: invoice-domain-integer-division
+    decimal_fraction = Decimal(net) / 100
+    # ruleid: invoice-domain-integer-division
+    wrong_cents = net / 100
+    # ok: invoice-domain-integer-division
+    exact_amount: Decimal = Decimal(net)
+    # ok: invoice-domain-integer-division
+    exact_ratio = exact_amount / 100
+    return price, scale, fraction, exact, cents, approximate, wrong_tax, wrong_fraction, tax
+
+
+def logs(logger, invoice, secret):
+    # ruleid: invoice-log-dynamic-data
+    logger.info("Invoice %s", invoice)
+    # ruleid: invoice-log-dynamic-data
+    logging.warning(f"Token {secret}")
+    # ruleid: invoice-log-dynamic-data
+    logging.getLogger(__name__).error(str(invoice))
+    # ruleid: invoice-log-dynamic-data
+    logger.debug("Token", secret)
+    # ruleid: invoice-log-exception
+    logger.exception("Failure")
+    # ruleid: invoice-log-dynamic-data
+    log_info("Invoice %s", invoice)
+    # ok: invoice-log-dynamic-data
+    log_info("Invoice processing failed")
+    # ok: invoice-log-dynamic-data
+    logger.info("Invoice processing failed")
+    # ok: invoice-log-dynamic-data
+    logging.log(logging.ERROR, "Invoice processing failed")
+
+
+async def blocking(session, archive, path, engine):
+    # ruleid: invoice-async-blocking-call
+    time.sleep(1)
+    # ruleid: invoice-async-blocking-call
+    session.execute(select(Invoice))
+    # ruleid: invoice-async-blocking-call
+    archive.read("id")
+    # ruleid: invoice-async-blocking-call
+    with Session(engine) as db:
+        pass
+    # ruleid: invoice-async-blocking-call
+    Path(path).read_bytes()
+    # ok: invoice-async-blocking-call
+    await asyncio.to_thread(session.execute, select(Invoice))
+    # ok: invoice-async-blocking-call
+    await asyncio.sleep(1)
+    # ok: invoice-async-blocking-call
+    await session.execute(select(Invoice))
+    # ok: invoice-async-blocking-call
+    await asyncio.to_thread(lambda: archive.read("id"))
+    # ruleid: invoice-async-blocking-call
+    await asyncio.to_thread(archive.read("id"))
+
+
+def blocking_sync(session, archive):
+    # ok: invoice-async-blocking-call
+    session.execute(select(Invoice))
+    # ok: invoice-async-blocking-call
+    archive.read("id")
+    # ok: invoice-async-blocking-call
+    time.sleep(1)
+
+
+def invoices(session, invoice_id, issuer_id, issued_invoice, invoice, other_record):
+    # ruleid: invoice-unscoped-get
+    session.get(Invoice, invoice_id)
+    # ruleid: invoice-unscoped-get
+    session.get_one(Invoice, 1)
+    # ruleid: invoice-unscoped-get
+    session.scalar(select(Invoice).where(Invoice.id == invoice_id))
+    # ok: invoice-unscoped-get
+    session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id, Invoice.id == invoice_id))
+    # ruleid: invoice-delete
+    session.execute(delete(Invoice))
+    # ruleid: invoice-delete
+    session.delete(invoice)
+    # ok: invoice-delete
+    session.delete(other_record)
+    # ruleid: invoice-original-mutation
+    issued_invoice.pdf = b"changed"
+    # ruleid: invoice-original-mutation
+    invoice.pdf = b"changed"
+    # ruleid: invoice-original-mutation
+    invoice.digest = "changed"
+    # ruleid: invoice-original-mutation
+    invoice.snapshot = b"changed"
+    # ok: invoice-original-mutation
+    invoice.status = "issued"

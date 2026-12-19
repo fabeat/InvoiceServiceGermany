@@ -85,10 +85,14 @@ def change_setting(session: Session, issuer_id: UUID, mode: str, expected: int) 
     return setting
 
 
-def freeze_setting(session: Session, issuer_id: UUID, target: str) -> ArchiveSetting:
-    """Fix the destination after the caller locked the issuer first in this transaction."""
+def _check_target(target: object) -> None:
     if not isinstance(target, str):
         raise ValueError("Archive target must be a string")
+
+
+def freeze_setting(session: Session, issuer_id: UUID, target: str) -> ArchiveSetting:
+    """Fix the destination after the caller locked the issuer first in this transaction."""
+    _check_target(target)
     setting = read_setting(session, issuer_id)
     if setting not in session:
         session.add(setting)
