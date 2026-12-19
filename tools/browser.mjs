@@ -342,6 +342,67 @@ async function checkOversizedInput(page, selector, text) {
   assert.ok(await field.evaluate(input => !input.validity.customError));
 }
 
+async function checkArchiveCancel(page) {
+  const form = page.locator("#archive-form");
+  const mode = page.locator("#archive-mode");
+  const save = form.locator('button[type="submit"]');
+  const version = await form.getAttribute("data-version");
+  const versionText = await page.locator("#archive-version").innerText();
+  const dialogs = [];
+  const posts = [];
+  const navigations = [];
+  const dismiss = async dialog => {
+    dialogs.push({ type: dialog.type(), message: dialog.message() });
+    await dialog.dismiss();
+  };
+  const trackRequest = request => {
+    if (request.method() === "POST") posts.push(request.url());
+  };
+  const trackNavigation = frame => {
+    if (frame === page.mainFrame()) navigations.push(frame.url());
+  };
+  try {
+    // Reproduce the rendered options after the encrypted target becomes unavailable.
+    await form.evaluate(element => {
+      const select = element.querySelector("#archive-mode");
+      const encrypted = new Option("S3 · verschlüsselt (nicht verfügbar)", "s3");
+      encrypted.disabled = true;
+      select.add(encrypted);
+      select.add(new Option("S3 · unverschlüsselt", "s3-plaintext"));
+      element.dataset.encrypted = "true";
+      element.dataset.s3PlaintextAvailable = "true";
+      element.dataset.locked = "false";
+      select.value = "s3";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    assert.equal(await mode.inputValue(), "s3");
+    assert.ok(await save.isDisabled());
+    page.on("dialog", dismiss);
+    page.on("request", trackRequest);
+    page.on("framenavigated", trackNavigation);
+    await mode.selectOption("s3-plaintext");
+    assert.ok(await save.isEnabled());
+    await save.click();
+    assert.equal(dialogs.length, 1);
+    assert.equal(dialogs[0].type, "confirm");
+    assert.match(dialogs[0].message, /ohne clientseitige Verschlüsselung/);
+    assert.equal(await mode.inputValue(), "s3");
+    assert.ok(await mode.locator('option[value="s3"]').isDisabled());
+    assert.ok(await save.isDisabled());
+    assert.equal(await form.getAttribute("data-version"), version);
+    assert.equal(await page.locator("#archive-version").innerText(), versionText);
+    await mode.selectOption("s3-plaintext");
+    assert.ok(await save.isEnabled());
+    assert.deepEqual(posts, []);
+    assert.deepEqual(navigations, []);
+  } finally {
+    page.off("dialog", dismiss);
+    page.off("request", trackRequest);
+    page.off("framenavigated", trackNavigation);
+    await page.reload();
+  }
+}
+
 async function checkSmtp(page) {
   await page.locator('a[href="/ui/smtp"]').click();
   await checkWidth(page, 320, 740);
@@ -885,6 +946,8 @@ async function main() {
     assert.equal(await settings.locator('[aria-current="page"]').innerText(), "Archivierung");
     await checkWidth(page, 320, 740);
     const archive = page.locator("#archive-mode");
+    assert.equal(await archive.inputValue(), "local");
+    await checkArchiveCancel(page);
     assert.equal(await archive.inputValue(), "local");
     for (const mode of ["disabled", "local"]) {
       await archive.selectOption(mode);

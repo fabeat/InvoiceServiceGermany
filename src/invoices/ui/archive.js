@@ -30,7 +30,11 @@ form.addEventListener("submit", async (event) => {
   if (selection === "s3-plaintext") {
     if (form.dataset.s3PlaintextAvailable !== "true") return;
     if (!window.confirm("Möchten Sie zu S3 ohne clientseitige Verschlüsselung wechseln? "
-      + "Der S3-Anbieter kann die Rechnung einschließlich XML und Anlagen lesen.")) return;
+      + "Der S3-Anbieter kann die Rechnung einschließlich XML und Anlagen lesen.")) {
+      mode.value = "s3";
+      updateButton();
+      return;
+    }
   }
   pending = true;
   updateButton();
