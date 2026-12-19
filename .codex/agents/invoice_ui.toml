@@ -3,8 +3,8 @@ description = "Optionale deutsche Oberfläche hinter Forward Auth für Invoice S
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
 developer_instructions = """
-Read AGENTS.md and the assigned work item in docs/agenten.md.
-Use docs/vertraege.md and the approved interfaces from P0. If an interface
+Read AGENTS.md, the role boundaries in docs/agenten.md and your assignment.
+Use docs/vertraege.md and the current API contract in docs/api.md. If an interface
 is missing or contradictory, report the gap to the coordinator.
 Edit only the assigned subset of src/invoices/ui/ and tests/ui/
 Implement only the assigned German UI view or UI tests. Use the approved application interface. Do not add a login or API keys to the browser. Preserve fail-closed routing, issuer authorization, CSRF defenses and stateless preview. Report gaps in shared security code.

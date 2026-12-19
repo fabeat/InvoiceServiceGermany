@@ -3,8 +3,8 @@ description = "Berechnung und Stornowerte für Invoice Service Germany"
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
 developer_instructions = """
-Read AGENTS.md and the assigned work item in docs/agenten.md.
-Use docs/vertraege.md and the approved interfaces from P0. If an interface
+Read AGENTS.md, the role boundaries in docs/agenten.md and your assignment.
+Use docs/vertraege.md and the current API contract in docs/api.md. If an interface
 is missing or contradictory, report the gap to the coordinator.
 Edit only the assigned subset of src/invoices/domain/ and tests/domain/
 Implement only the assigned pure calculation or reversal rules. Use integer cents and Decimal, explicitly test rounding per tax group. Unknown cases must fail. Never derive tax law from a fixture or add dependencies.

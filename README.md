@@ -1,33 +1,26 @@
 # Invoice Service Germany
 
-Ein eigenständiger Python-Dienst mit FastAPI für Rechnungsprozesse in Deutschland.
-Externe Dienste und Agents nutzen die [versionierte API](docs/vertraege.md).
-Für die Arbeit im Terminal und im Agenten stehen die [CLI](docs/cli.md)
-und der [offizielle LLM-Skill](.agents/skills/invoice-service-germany/SKILL.md)
-zur Verfügung. Die optionale Oberfläche eignet sich zur technischen Prüfung und für die
-eigenständige Rechnungsstellung im Alltag.
+Invoice Service Germany ist ein eigenständiger FastAPI-Dienst für deutsche
+ZUGFeRD-Rechnungen. Er erstellt flüchtige Vorschauen, stellt Rechnungen und
+Vollstornos aus und archiviert die Originale je Unternehmen. Externe Dienste
+und Agenten nutzen die REST-API. Für die Arbeit im Browser gibt es eine
+optionale deutsche Oberfläche hinter Tinyauth.
 
-**Stand P4.6 · Entwicklungsfassung.** Der Dienst verarbeitet flüchtige Vorschauen,
-stellt ZUGFeRD-Rechnungen und Vollstornos aus und archiviert die geprüften
-Originale wahlweise lokal oder in S3. Er arbeitet mit SQLite, MariaDB oder MySQL. Eine optionale deutsche
-Oberfläche hinter Tinyauth und vier Typst-Vorlagen mit wählbarer Akzentfarbe sind integriert.
-[PDF- und Bildanlagen](docs/anlagen.md) erscheinen in Vorschau und Rechnung
-als zusätzliche Seiten. Die ausgegebenen Dateien stehen einmal im ZUGFeRD-XML.
-JPG, JPEG und PNG bleiben standardmäßig bytegenau erhalten. HEIC und HEIF
-werden immer als JPG ohne Quellmetadaten ausgegeben.
-Nummer, geprüfte PDF mit XML und gegebenenfalls Archivauftrag werden gemeinsam gespeichert.
-Den [E-Mail-Versand](docs/versand.md) schaltet jedes Unternehmen mit eigenem
-SMTP-Zugang oder einer optionalen globalen Verbindung frei.
-Der Prüfungsexport folgt im weiteren Verlauf von P4. Eigene Vorlagen folgen erst nach P4.
-Umfang und Abnahme beschreibt der [P4-Plan](docs/p4.md).
-Nur synthetische Testdaten verwenden. Eine GoBD-Freigabe steht aus.
+**Entwicklungsfassung.** Nur synthetische Testdaten verwenden. Prüfungsexport
+und GoBD-Freigabe stehen aus. Die [Freigabecheckliste](docs/freigabe.md)
+beschreibt die offenen Nachweise.
 
-## Installation
+## Dokumentation
 
-[Docker Compose oder native Python-Installation](docs/installation.md) beschreibt
-Start, Datenverzeichnis, Datenbankwechsel vor der Einrichtung und die optionale
-[Oberfläche hinter Tinyauth](docs/installation.md#oberfläche-hinter-tinyauth).
-Die API startet standardmäßig ohne Oberfläche.
+| Aufgabe | Anleitung |
+| --- | --- |
+| Dienst einrichten | [Docker Compose oder Python](docs/installation.md) mit SQLite, MariaDB oder MySQL |
+| Software anbinden | [API-Referenz](docs/api.md), [OpenAPI 3.1](schemas/openapi.v1.json) und [fachliche Abläufe](docs/vertraege.md) |
+| Terminal oder Agent verwenden | [CLI](docs/cli.md) und [LLM-Skill](.agents/skills/invoice-service-germany/SKILL.md) |
+| Rechnungen im Browser bearbeiten | [Anmeldung, Rechte und Bedienung](docs/oberflaeche.md) |
+| Belege ergänzen | [PDF- und Bildanlagen](docs/anlagen.md) |
+| Unternehmen konfigurieren | [Archivierung und S3 Object Lock](docs/archiv.md) und [SMTP-Versand](docs/versand.md) |
+| Entwickeln und aktualisieren | [Prüfungen, CI und Migrationen](docs/entwicklung.md) |
 
 ## Lokal ausprobieren
 
@@ -70,66 +63,25 @@ Der Entwurf zeigt 32 Stunden zu 100,00 € netto, 608,00 € Umsatzsteuer und
 Nur der Client speichert die PDF-Datei. Der Dienst legt
 weder eine Rechnung noch eine Nummer oder eine Entwurfszeile an.
 
-## Archiv je Unternehmen
-
-Standard ist das lokale Archiv. Optional ist [S3 mit Object Lock](docs/archiv.md) möglich. Bei `disabled` übernimmt der Client die
-Archivierung. Die Originale bleiben abrufbar. Die erste gespeicherte Rechnung
-sperrt die Wahl, auch wenn die Archivierung noch läuft. Vorschau und
-Validierungsfehler sperren sie nicht. Die Betreiber-CLI verwendet die
-Archivversion aus dem ersten Befehl für den zweiten.
-
-```bash
-uv run invoices get-archive "$ISSUER_ID"
-uv run invoices set-archive "$ISSUER_ID" local --version 1
-```
-
-[API-Vertrag](docs/vertraege.md#archivwahl-je-unternehmenskonto) ·
-[UI-Berechtigung](docs/oberflaeche.md#archivwahl) ·
-[Upgrade mit bestehendem Archiv](docs/entwicklung.md#umstieg-auf-die-archivwahl)
+Vor der ersten Ausstellung die [Archivwahl](docs/archiv.md#archiv-über-die-betreiber-cli-wählen)
+prüfen. Die erste gespeicherte Rechnung bindet das Unternehmen an Modus und
+Ziel, auch wenn die Archivierung noch läuft. Standard ist das lokale Archiv.
 
 ## Vorlagen und Oberfläche
 
-Jede Position hat eine Bezeichnung (`description`) und kann eine zusätzliche
-Beschreibung (`details`) enthalten. Sie steht direkt unter der Bezeichnung und
-wird auch ins ZUGFeRD-XML übernommen. Der [Beispielauftrag](docs/vertraege.md#beispielauftrag-für-vorschau-und-ausstellung)
-zeigt beide Felder. Alle vier Vorlagen zeigen in Vorschau, Rechnung und
-Storno die aktuelle Seite und die Seitenzahl, etwa „Seite 1 von 3“.
-
 Über den Firmennamen öffnen Sie die Einstellungen für Ausstellerprofil,
-Archivierung und E-Mail-Versand. Im Profil speichern Sie die Rechnungsvorlage
-und wählen die Akzentfarbe mit dem Farbwähler oder per Hex-Wert. Bei einer
-neuen Rechnung können Sie die Gestaltung für diesen einen Beleg anpassen.
+Archivierung und E-Mail-Versand. Im Profil speichern Sie die Vorlage und
+die Akzentfarbe. Der [Beispielauftrag](examples/invoice.json) zeigt, wie
+sich die [Gestaltung](docs/vertraege.md#gestaltung) für einen Beleg anpassen
+lässt. Alle vier Vorlagen zeigen die aktuelle Seite und die Seitenzahl,
+etwa „Seite 1 von 3“. Eigene Typst-Vorlagen werden nicht ausgeführt.
 
-Ohne `template` übernehmen API, CLI und Oberfläche die Vorgabe des Ausstellers.
-Ohne Profilvorgabe gilt `classic`. Für eine abweichende Rechnung wählen Sie
-mit `template.id` eine der Vorlagen `classic`, `modern`, `minimal` oder `plain` aus.
 **Schlicht** (`{"template": {"id": "plain"}}`) nutzt Arial, einen weißen
 Hintergrund und einen freien Logobereich rechts oben. Für den Fließtext sind
 10,5 pt vorgesehen, für Titel und Gesamtbetrag 15 pt. Bei sehr breiten Zahlen
 werden die Tabellenspalten angepasst und die Zahlen bei Bedarf verkleinert.
-Für Zeichen, die der installierten Arial fehlen, greift der Dienst auf die
-mitgelieferte Liberation Sans zurück. Ohne Arial gilt das für den ganzen Beleg.
-Die [Schriftkonfiguration](docs/entwicklung.md#schrift-für-schlicht) gilt für
-Vorschau, Rechnung und Storno.
-
-Mit `"template": {"id": "modern", "accent": "#203C68"}` erhält eine einzelne
-Rechnung die Vorlage Modern mit marineblauem Akzent. Auch die bisherigen
-[Farbnamen](docs/vertraege.md#gestaltung) bleiben gültig.
-Die Freigabe bindet die gewählte Vorlage und Farbe. Ein Update der Vorlagendateien
-allein erfordert keine neue Bestätigung. Bei der Ausstellung gilt die aktuelle Fassung.
-Die Server-API und die Oberfläche
-verwenden dieselben Berechnungen, Dokumentprüfungen und Archivfunktionen.
-Hochgeladener Typst-Code wird nicht ausgeführt.
-
-Die [optionale Oberfläche mit Tinyauth](docs/oberflaeche.md) bietet eine
-Belegliste mit Suche, die Rechnungseingabe mit Vorschau und eine Detailansicht
-mit kopierbarer Beleg-ID, Downloads und Vollstorno. Das Ausstellerprofil und
-das Logo lassen sich mit der Zusatzberechtigung `manage_issuer` pflegen.
-Die UI bleibt ohne Aktivierung ausgeschaltet.
-Ein [Caddyfile](examples/Caddyfile) zeigt die Proxy-Konfiguration.
-FastAPI liefert HTML, Vanilla CSS und JavaScript direkt aus. Der
-[Frontend-Überblick](docs/frontend.md) beschreibt Bedienung und Abnahme. Die [Entwicklungsanleitung](docs/entwicklung.md)
-beschreibt die lokalen Prüfungen und GitHub Actions.
+Die [Schriftkonfiguration](docs/entwicklung.md#schrift-für-schlicht)
+beschreibt die Einrichtung von Arial und die Ersatzschrift Liberation Sans.
 
 ## Ausstellung ausprobieren
 
@@ -139,30 +91,19 @@ von Aufträgen, den Originalabruf und das Vollstorno. Der SMTP-Transport wird
 simuliert. `just proof` erzeugt zusätzlich Testbelege unter `data/demo/`.
 
 Die [Anleitung zur CLI](docs/cli.md#vom-entwurf-zum-original) führt am
-laufenden Dienst durch die bestätigte Ausstellung. Die REST-Aufrufe und
-Ergebnisse beschreibt der [API-Vertrag](docs/vertraege.md#api).
-
-Pro Aussteller und neuem Auftrag einen eindeutigen `Idempotency-Key`
-wählen. Bei Zeitüberschreitung denselben Schlüssel, Inhalt, Zielbeleg und
-ggf. Vorschau-Fingerabdruck erneut senden. Eine abweichende Wiederholung
-ergibt HTTP 409. Ein Vollstorno erhält eine eigene Nummer und verweist auf
-das Original. Die API weist die Gegenbuchung mit negativen Summen aus.
-Der Beleg verwendet positive Beträge mit CII-Typ 381. Für eine korrigierte
-Neuausstellung `replaces_invoice_id` auf die ID der stornierten Rechnung setzen.
+laufenden Dienst durch die bestätigte Ausstellung. Für Integrationen sind
+[Wiederholung, Freigabe und Storno](docs/vertraege.md#api) beschrieben.
 
 ## Schnittstelle
 
-Der Schlüssel im Header `X-API-Key` legt den Aussteller fest. Für Änderungen
+Der Schlüssel im Header `X-API-Key` legt den Aussteller fest. Für Profiländerungen
 einen separaten Schlüssel mit `--scope issuer:write` erstellen. Schreibzugriff
 liefert das geänderte Profil zurück. Auch Vorschauen enthalten die sichtbaren
 Ausstellerdaten. Schlüssel nur an entsprechend berechtigte Personen ausgeben.
 Widerruf über `uv run invoices revoke-key "$DIGEST"`.
 
-Die [generierte API-Referenz](docs/api.md) enthält alle REST-Aufrufe,
-Rechte, Header, Beispiele, Rückgabewerte und Datenmodelle. Clients können
-den [OpenAPI-Vertrag](schemas/openapi.v1.json) direkt einlesen. Über
-`just export` entstehen beide Dokumente aus denselben FastAPI-Routen und
-Pydantic-Modellen.
+Mit `just export` entstehen API-Referenz und OpenAPI-Vertrag aus den
+FastAPI-Routen und Pydantic-Modellen.
 
 Lokal startet `just docs` nach der [Einrichtung](docs/installation.md) den
 Dienst mit [Swagger UI](http://127.0.0.1:8080/docs) zum Ausprobieren und
@@ -171,12 +112,7 @@ Dienst mit [Swagger UI](http://127.0.0.1:8080/docs) zum Ausprobieren und
 Testunternehmen und für den Test bestimmten Schlüsseln ausprobieren.
 [Zugriff und Betrieb der Dokumentation](docs/entwicklung.md#api-dokumentation).
 
-Änderungen an Profil und Logo erwarten die aktuelle Nummer im Header `X-Issuer-Version`.
-Veraltete Versionen ergeben HTTP 409. Eine Vorschau liefert
-`X-Preview-Fingerprint`. Wird dieser Header erneut gesendet, erkennt der Dienst
-Änderungen an Auftrag, Ausstellerfassung, Logo, Datum oder Beträgen und meldet
-409. Der Fingerabdruck ist kein Berechtigungsnachweis. Das Datum richtet sich
-nach Europe/Berlin. Anfragen sind auf 256 KiB begrenzt.
+## Fachlicher Umfang
 
 Der Dienst unterstützt inländische EUR-Leistungen mit Nettopreisen in
 Cent, Stunden oder Stück und bis zu vier Nachkommastellen der Menge. Die
@@ -186,17 +122,14 @@ diese Satzwechsel oder vor 2007 werden bei Regelbesteuerung zurückgewiesen.
 `small_business` verwendet den Hinweis auf § 19 UStG. Der Dienst prüft die
 Berechtigung zur Steuerbefreiung und den Leistungszeitpunkt nicht selbst.
 
-[OpenAPI 3.1](schemas/openapi.v1.json) · [Auftrag](schemas/invoice.v1.json) ·
-[Aussteller](schemas/issuer.v1.json) · [Prüfungen und Betrieb](docs/entwicklung.md)
+[JSON-Schema für Aufträge](schemas/invoice.v1.json) ·
+[JSON-Schema für Aussteller](schemas/issuer.v1.json)
 
-## Weiterentwicklung
+## Mitarbeit
 
-- [Umsetzung, Reihenfolge und Abnahme](docs/umsetzung.md)
-- [P4-Plan mit Entscheidungen und Abnahmekriterien](docs/p4.md)
-- [Schnittstellen](docs/vertraege.md)
-- [Arbeitspakete für Codex](docs/agenten.md)
-- [Entwicklungs-Skill für Umsetzung und separate Durchsicht mit Luna](.agents/skills/luna-implement-review/SKILL.md)
 - [Konventionen für Beiträge](AGENTS.md)
+- [Agentenrollen und Zuständigkeiten](docs/agenten.md)
+- [Entwicklungs-Skill für Umsetzung und separate Durchsicht mit Luna](.agents/skills/luna-implement-review/SKILL.md)
 
 ## Lizenz
 

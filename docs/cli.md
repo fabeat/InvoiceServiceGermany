@@ -35,12 +35,9 @@ virtueller Umgebung ist das Programm direkt als `invoices` verfügbar.
 | `deliveries ID` | `invoice:send` | Versandhistorie des Belegs |
 
 Für [PDF- und Bildanlagen](anlagen.md#cli) bei `preview` und `issue` dieselben
-`--attachment ID=PFAD` mit Originalnamen und Originalbytes angeben. Die
-Freigabe bindet auch die Quellbytes und Reihenfolge. Die 256-KiB-Grenze bezieht
-sich auf das JSON einschließlich der Metadaten. Für die Dateien gelten
-gesonderte Grenzen. Bei HEIC und HEIF wird nur das konvertierte JPG ausgegeben.
-Für die gezielte Metadatenentfernung bei JPG, JPEG oder PNG im JSON unter
-`attachments` je Datei `strip_metadata: true` setzen.
+`--attachment ID=PFAD` in gleicher Reihenfolge mit Originalnamen und Originalbytes
+angeben. Die [Anlagenanleitung](anlagen.md#darstellung-und-dateiinhalte)
+beschreibt Konvertierung, Metadaten und Größenlimits.
 
 `INPUT` ist der Pfad zur JSON-Datei oder `-` für die Standardeingabe.
 Die maximale Größe beträgt 256 KiB. `ID` ist die UUID des Belegs. Zielpfade

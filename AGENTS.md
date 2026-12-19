@@ -1,13 +1,12 @@
 # Arbeiten an Invoice Service Germany
 
-Eigenständiges MIT-Projekt. Die Ziele stehen in [docs/umsetzung.md](docs/umsetzung.md).
-Entwicklungsbefehle stehen in docs/entwicklung.md. Über die implementierten Beispiele
-und Schnittstellen informiert die README.md.
+Eigenständiges MIT-Projekt. Umfang und Grenzen stehen in der [README](README.md).
+Die [Entwicklungsanleitung](docs/entwicklung.md) beschreibt Werkzeuge und Prüfungen.
 
 ## Zusammenarbeit
 
-- Auftrag, Abnahmekriterien und Dateigrenzen aus [docs/agenten.md](docs/agenten.md)
-  lesen. Bei parallel verteilten Aufgaben nur die eigenen Pfade bearbeiten.
+- Auftrag und Abnahmekriterien lesen. Die [Rollen und Dateigrenzen](docs/agenten.md)
+  beachten. Bei parallel verteilten Aufgaben nur die eigenen Pfade bearbeiten.
   Änderungen an gemeinsamen Verträgen zuerst mit der koordinierenden Instanz klären.
 - Technische Bezeichner, Kommentare, Logmeldungen und Docstrings auf Englisch.
   Oberfläche, fürs UI bestimmte Fehlermeldungen und Projektdokumentation auf Deutsch.

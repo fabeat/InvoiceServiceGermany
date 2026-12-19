@@ -9,7 +9,7 @@ Nutze diesen Ablauf für Entwicklungsaufträge mit gewünschter Luna-Umsetzung u
 
 ## Auftrag vorbereiten
 
-- Lies `AGENTS.md`, `docs/agenten.md` und den einschlägigen Plan, bei P4 `docs/p4.md`. Ziehe die betroffenen Verträge und Tests hinzu. Kläre offene fachliche Entscheidungen, bevor davon abhängige Pakete beginnen.
+- Lies `AGENTS.md`, `docs/agenten.md` und die zum Auftrag passende Fachanleitung. Für die Veröffentlichung gilt `docs/freigabe.md`. Ziehe die betroffenen Verträge und Tests hinzu. Kläre offene fachliche Entscheidungen, bevor davon abhängige Pakete beginnen.
 - Teile jedem Paket Ziel, Abnahmekriterien, konkrete Schreibpfade, Abhängigkeiten und relevante Verträge zu. Weise überlappende Schreibpfade nicht gleichzeitig zu. Gemeinsame Verträge, Migrationen, Abhängigkeiten, API-Anbindung und Integration bleiben bei der Koordination.
 - Nutze für die Umsetzungsrollen `gpt-6-luna` mit hohem Denkaufwand. Prüfe, ob Modell und Aufwand tatsächlich auswählbar sind. Ist das nicht möglich, benenne die Einschränkung und kläre die Modellwahl, bevor du mit einem anderen Modell fortfährst.
 

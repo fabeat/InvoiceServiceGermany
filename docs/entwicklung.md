@@ -3,12 +3,11 @@
 ## Lokale Befehle
 
 Benötigt werden uv, just und Node.js mit npm. `just check` prüft Python mit
-Ruff und Pyright, JavaScript mit Node.js und JavaScript und CSS mit Biome.
-uvx startet Semgrep 1.189.0 für `p/python` und `p/javascript`. Die Regelpakete
-werden aus der Registry geladen. Die Prüfung umfasst die Tests und einen
-Vergleich der erzeugten Verträge mit Git. Die Python-Zeilenabdeckung unter
-`src/invoices` einschließlich Migrationen muss mindestens 90 % erreichen.
-HTML- und XML-Berichte liegen unter `build/`.
+Ruff und Pyright sowie JavaScript und CSS mit Node.js und Biome. Semgrep
+1.189.0 lädt die Regelpakete für Python und JavaScript aus der Registry.
+Der Vertragsabgleich vergleicht die erzeugten Dateien mit Git. Die
+Python-Zeilenabdeckung unter `src/invoices` einschließlich Migrationen muss
+mindestens 90 % erreichen. HTML- und XML-Berichte liegen unter `build/`.
 
 ```bash
 just install
@@ -18,61 +17,53 @@ just proxy-check
 just compose-check
 ```
 
-Der [Workflow](../.github/workflows/check.yml) läuft bei Push, Pull Request
-oder manuellem Start mit lesendem Repository-Zugriff. Er trennt Lint, Typen,
-Semgrep, SQLite mit Abdeckungsbericht, MariaDB 11.8, MySQL 8.4,
-Vertragsabgleich, Installation des Wheels, Compose, Proxy sowie PDF- und Browserprüfung.
-Die Datenbankjobs verwenden leere Testdatenbanken. Es gibt keinen
-Veröffentlichungsschritt.
+Der [Workflow](../.github/workflows/check.yml) trennt Lint, Typen, Semgrep,
+SQLite, MariaDB 11.8, MySQL 8.4, Vertragsabgleich, Wheel, Compose, Proxy sowie
+PDF- und Browserprüfung. Die Datenbankjobs verwenden leere Testdatenbanken.
+Es gibt keinen Veröffentlichungsschritt.
 
 ## API-Dokumentation
 
 Die [deutsche Referenz](api.md) und die [OpenAPI-Datei](../schemas/openapi.v1.json)
-entstehen aus dem Quellcode. Die Markdown-Datei lässt sich offline lesen.
-Die JSON-Schemas unter `schemas/` beschreiben die einzelnen Aufträge.
-
-Für einen vorbereiteten lokalen Testbestand `just docs` ausführen. Der Befehl
-startet den regulären Dienst auf Loopback mit `API_DOCS_ENABLED=true`.
-Er verwendet die konfigurierte Datenbank, das Archiv und die Hintergrundaufträge.
-Bei bereits laufendem Server den Schalter in dessen Umgebung setzen und den
-Prozess neu starten. Ohne Schalter bleiben beide HTML-Ansichten abgeschaltet.
+entstehen aus dem Quellcode. Die Markdown-Datei ist offline lesbar.
+Für den vorbereiteten lokalen Testbestand startet `just docs` den regulären
+Dienst auf Loopback mit `API_DOCS_ENABLED=true`. Der Befehl verwendet die
+konfigurierte Datenbank, das Archiv und die Hintergrundaufträge. Die
+HTML-Ansichten sind standardmäßig deaktiviert. Bei einem laufenden Server den
+Schalter in dessen Umgebung setzen und den Prozess neu starten.
 
 | Adresse am direkten Backend | Zweck |
 | --- | --- |
-| [Swagger UI](http://127.0.0.1:8080/docs) | Endpunkte und Parameter durchsuchen, mit „Authorize“ einen Testschlüssel eingeben, Aufrufe über „Try it out“ ausführen |
-| [ReDoc](http://127.0.0.1:8080/redoc) | Referenz, Datenmodelle und Beispiele lesen |
-| [OpenAPI](http://127.0.0.1:8080/openapi.json) | Maschinenlesbarer Vertrag, auch bei abgeschalteten Ansichten verfügbar |
+| [Swagger UI](http://127.0.0.1:8080/docs) | Endpunkte mit „Authorize“ und „Try it out“ ausprobieren |
+| [ReDoc](http://127.0.0.1:8080/redoc) | Modelle und Beispiele lesen |
+| [OpenAPI](http://127.0.0.1:8080/openapi.json) | Vertrag, auch bei abgeschalteten HTML-Ansichten |
 
-Die Dokumentation selbst erfordert am direkten Backend keine Anmeldung.
-Die Seiten laden Skripte und Styles lokal. Sie sind unabhängig von der
-Rechnungsoberfläche und ihrer Tinyauth-Anmeldung. Der mitgelieferte
-UI-Proxy gibt die Dokumentationsrouten und das Schema nicht frei.
-Soll die Dokumentation intern zugänglich sein, den direkten Backend-Zugang
-auf die vorgesehenen Benutzer beschränken. Für das reine Nachschlagen
-genügt die Markdown-Datei.
+Die Dokumentationsseiten laden Skripte und Styles lokal. Sie sind unabhängig
+von der Tinyauth-Anmeldung der Rechnungsoberfläche. Der UI-Proxy gibt
+Dokumentationsrouten und Schema nicht frei. Am direkten Backend benötigen
+die Seiten keine Anmeldung. Den direkten Zugang auf die vorgesehenen Benutzer
+beschränken. `/v1` verlangt weiterhin den passenden `X-API-Key`. Swagger UI
+speichert die Autorisierung nicht über das Neuladen hinaus.
 
-Alle `/v1`-Aufrufe erfordern weiterhin den passenden `X-API-Key`. Swagger UI
-speichert die Autorisierung nicht über das Neuladen hinaus. Interaktive
-Aufrufe können Rechnungen ausstellen, Einstellungen ändern, Archivziele
-festschreiben und E-Mails auslösen. Keine produktiven Schlüssel eingeben.
-Für Anlagen die [Multipart-Beispiele](anlagen.md#api) verwenden, da die
-Dateifelder dynamisch nach den jeweiligen Anlagen-IDs benannt sind.
+Interaktive Aufrufe können Rechnungen ausstellen, Einstellungen ändern,
+Archivziele festschreiben und E-Mails auslösen. Keine produktiven Schlüssel
+eingeben. Für Anlagen die [Multipart-Beispiele](anlagen.md#api) verwenden.
 
 ### Eine Route dokumentieren
 
 1. In `api.py` oder `routes.py` am FastAPI-Dekorator mit `operation(...)`
    Recht, Gruppe, Titel, Beschreibung und für JSON ein synthetisches
-   `example` hinterlegen. Die Prüfung des Rechts erfolgt weiter über
-   `authorize(...)`. Konditionen wie das Zusatzrecht für `email_to` ausdrücklich
-   erklären. Statuscodes, Medientypen und Antwortheader bei der Route angeben.
+   `example` hinterlegen. Die Prüfung des Rechts erfolgt über
+   `authorize(...)`. Zusatzrechte wie für `email_to` sowie Statuscodes,
+   Medientypen und Antwortheader bei der Route erklären.
 2. Parameter per `Annotated` mit `Path`, `Query` oder `Header` beschreiben.
    Öffentliche Modellfelder mit `Field(description=..., examples=[...])`
-   auszeichnen. Die Beschreibungen sind deutsch. Keine Schlüssel, echten
-   Rechnungsdaten oder Kennwörter als Beispiele verwenden.
-3. `just export` erzeugt alle Verträge und `docs/api.md`. Die erzeugten Dateien
+   auszeichnen. Die Beschreibungen sind deutsch. Keine Schlüssel,
+   Rechnungsdaten aus der Praxis oder Kennwörter als Beispiele verwenden.
+3. `just export` erzeugt die Verträge und `docs/api.md`. Die erzeugten Dateien
    mit den Quelländerungen einchecken. `just contract-check` prüft Abweichungen,
-   `just check` zusätzlich die inhaltlichen Tests für Metadaten, Beispiele und
-   Berechtigungen. Der Browsertest öffnet beide Ansichten ohne externen Zugriff.
+   `just check` zusätzlich Metadaten, Beispiele und Berechtigungen.
+   Der Browsertest öffnet beide Ansichten ohne externen Zugriff.
 
 ## Installationen prüfen
 
@@ -102,16 +93,15 @@ Identitätsanbieter im Zielsystem gesondert prüfen.
 
 ## CLI und Skill prüfen
 
-`just workflow-check` verwendet dieselben lokalen Voraussetzungen wie die
-Browserprüfung mit OpenSSL und veraPDF. Playwright und Chromium sind für diesen
-Befehl entbehrlich. Der Test startet einen temporären HTTPS-Dienst mit eigener
-SQLite-Datenbank und eigenem Archiv. Er verarbeitet die synthetischen Dateien
-des Skills über das installierte CLI-Programm. Die Abnahme prüft Vorschau,
-Ausstellung und Wiederholung, PDF, eingebettetes XML, Versandauftrag und
-Vollstorno. Der SMTP-Transport ist simuliert. Auch GitHub Actions führt diesen
-Ablauf im Job für PDF- und Browserprüfungen aus.
+`just workflow-check` startet einen temporären HTTPS-Dienst mit eigener
+SQLite-Datenbank und eigenem Archiv. Er verarbeitet die synthetischen
+[Skill-Beispiele](../.agents/skills/invoice-service-germany/) über das
+installierte CLI-Programm. Der Test prüft Vorschau, Ausstellung und
+Wiederholung, PDF, XML, Versandauftrag und Vollstorno mit simuliertem
+SMTP-Transport. Playwright und Chromium sind dafür entbehrlich. OpenSSL
+und veraPDF werden benötigt.
 
-## Upgrade auf P4.4
+## Migration der Versandtabellen
 
 Vor dem Upgrade Datenbank sichern und alle Instanzen anhalten. Mit
 `uv run invoices migrate` die Tabellen für Verbindungen, Versandaufträge
@@ -119,14 +109,12 @@ und Verlauf anlegen und mit `uv run invoices check-db` prüfen. Migration
 `0005` lässt Bestandskonten ohne Versand. Ein Downgrade mit gespeicherten
 Einstellungen oder Versandaufträgen wird zum Schutz der Daten abgebrochen.
 Für eigene SMTP-Zugänge den [Schlüssel separat sichern](versand.md).
-Tests verwenden synthetische Zugangsdaten und simulieren den SMTP-Transport.
 
 ## Browserprüfung
 
-Die UI hat keinen Build-Schritt. Für den Test mit Chromium nach der Einrichtung
-von Java und veraPDF im Suchpfad im Projektverzeichnis ausführen. Die folgenden
-Befehle installieren Playwright lokal für die Prüfung. Sie benötigen zusätzlich
-OpenSSL und die Systembibliotheken von Chromium.
+Die UI hat keinen Build-Schritt. Java, veraPDF, OpenSSL und die
+Systembibliotheken von Chromium werden für die Browserprüfung benötigt.
+Playwright lokal installieren und den Test im Projektverzeichnis ausführen.
 
 ```bash
 npm install --prefix "$PWD" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright@1.58.2
@@ -134,14 +122,11 @@ npm install --prefix "$PWD" --no-save --no-package-lock --ignore-scripts --no-au
 PYTHON=.venv/bin/python node tools/browser.mjs
 ```
 
-Mit `CHROMIUM_EXECUTABLE` lässt sich ein vorhandener Browser auswählen. Der Test
-startet einen temporären HTTPS-Dienst auf Loopback mit eigener SQLite-Datenbank,
-lokalem Archiv und simulierten Proxy-Headern. Er prüft mobile Breiten, eine
-veraltete Steuerkategorie, die Vorschaufreigabe, eine verlorene Antwort nach
-der Ausstellung, Vollstorno, JSON-Standardwerte und Feldfehler. Außerdem
-prüft er konkurrierende Profiländerungen, PNG-Uploads, Tastatureingabe,
-den Farbwähler, das Hex-Feld, die Übernahme der Profilvorgabe, Beleg-ID und Vorschau bei 320, 390 und 1366 Pixeln. Der echte
-Login bleibt Teil der [Betriebsabnahme](oberflaeche.md).
+`CHROMIUM_EXECUTABLE` wählt einen vorhandenen Browser. Der Test nutzt einen
+temporären HTTPS-Dienst auf Loopback mit eigener SQLite-Datenbank, lokalem
+Archiv und simulierten Proxy-Headern. Er prüft mobile Breiten, Vorschau,
+Wiederaufnahme, Vollstorno, JSON- und Feldfehler sowie Profil- und Logoänderungen.
+Die [Betriebsabnahme](oberflaeche.md) umfasst den echten Login.
 
 ## Datenbanken und Verträge
 
@@ -250,36 +235,29 @@ Das Downgrade verweigert das Verwerfen gespeicherter Archivwahlen.
 
 `just proof` prüft den [Referenzfall](../tools/proof.py) und durchläuft
 die [FastAPI-Routen](../tools/demo.py) mit einer temporären SQLite-Datenbank
-je Steuerfall. Für Regelbesteuerung und Kleinunternehmer werden jeweils eine
-Rechnung und ein Vollstorno ausgestellt und aus dem Archiv gelesen. Der Lauf umfasst alle vier Vorlagen.
-Die PDFs liegen unter `data/demo/` je Steuerfall. Classic liegt direkt im
-Ordner des Steuerfalls, Modern, Minimal und Schlicht in eigenen Unterordnern.
-Unter `standard/plain/mehrseitig/` liegen zusätzlich Rechnung und Storno mit
-mehrzeiligen Positionsbeschreibungen. Alle Beispiele sind synthetisch.
+je Steuerfall. Für Regelbesteuerung und Kleinunternehmer entstehen Rechnung
+und Vollstorno in allen vier Vorlagen unter `data/demo/`. Der Lauf enthält
+auch mehrseitige Belege mit Positionsbeschreibungen. Alle Beispiele sind
+synthetisch.
 
-Die CLI von [veraPDF](https://docs.verapdf.org/install/) muss im Suchpfad
-stehen. Alternativ installiert das folgende Beispiel die auf eine Prüfsumme
-festgelegte Version 1.30.4 in ein neues Verzeichnis. Benötigt werden Java,
-Bash, curl, unzip und shasum. Die CI verwendet Java 21. Bei Sonderzeichen
-oder Leerzeichen im Projektpfad den [Installationspfad anpassen](installation.md#nativ-mit-uv).
+Die [veraPDF-CLI](https://docs.verapdf.org/install/) muss im Suchpfad stehen.
+Alternativ installiert das folgende Beispiel Version 1.30.4 mit geprüfter
+Prüfsumme in ein neues Verzeichnis. Benötigt werden Java, Bash, curl, unzip
+und shasum. Bei Sonderzeichen oder Leerzeichen im Projektpfad den
+[Installationspfad anpassen](installation.md#nativ-mit-uv).
 
 ```bash
 bash tools/install-verapdf.sh "$PWD/.venv/vera"
 PATH="$PWD/.venv/vera:$PATH" just proof
 ```
 
-Nach der Installation läuft die Prüfung lokal. Die Ausgabe `reference.pdf`
-ist ein Testbeleg. Nur ein erfolgreicher Prozessabschluss gilt als bestanden.
-
-1. Typst erzeugt PDF/A-3b. Das Python-Paket factur-x ergänzt CII, Dateizuordnung
-   und XMP. Prüfe, dass genau das erwartete XML eingebettet ist.
-2. pypdf prüft ausgewählte sichtbare Referenzwerte und die XMP-Kennung.
-3. Das EN-16931-XSD und die mit factur-x 7.10 ausgelieferten Factur-X-1.09.2-
-   Profilregeln prüfen das extrahierte XML. SaxonC-HE verarbeitet die XSLT-
-   Dateien und Codelisten lokal. Die Gegenprobe ändert 3.808,00 € auf
-   3.809,00 € und muss scheitern.
-4. veraPDF prüft das fertige PDF/A-3b. Die Prüfung deckt keine fachliche
-   Steuerentscheidung, freie Vorlagen oder Archivprozesse ab.
+Die Ausgabe `reference.pdf` ist ein Testbeleg. Nur ein erfolgreicher
+Prozessabschluss gilt als bestanden. Typst erzeugt PDF/A-3b, factur-x ergänzt
+CII und XMP. pypdf prüft ausgewählte sichtbare Werte und XMP.
+`facturx.xml_check_xsd` prüft das XML gegen das XSD für EN 16931. SaxonC-HE
+führt die lokalen XSLT-Prüfregeln mit ihren Codelisten aus. Eine absichtliche
+Änderung von 3.808,00 € auf 3.809,00 € muss scheitern. veraPDF prüft das fertige PDF/A-3b. Die Prüfung deckt keine
+fachliche Steuerentscheidung, freie Vorlagen oder Archivprozesse ab.
 
 ## Schrift für Schlicht
 

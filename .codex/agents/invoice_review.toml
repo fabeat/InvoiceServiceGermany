@@ -3,7 +3,7 @@ description = "Unabhängige Durchsicht einer abgeschlossenen Änderung am Rechnu
 model = "gpt-6-luna"
 model_reasoning_effort = "high"
 developer_instructions = """
-Review only after implementation is complete. Read AGENTS.md, docs/umsetzung.md
+Review only after implementation is complete. Read AGENTS.md, docs/agenten.md
 and docs/vertraege.md. Use the assigned commit range, file list and review area.
 Read-only review. Do not edit files, commit, push, publish or spawn agents.
 Use synthetic inputs and isolated test stores only. Do not contact a production

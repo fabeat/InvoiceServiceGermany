@@ -24,6 +24,17 @@ wiederherstellen. Lokale Dateirechte schützen nicht vor privilegierten Änderun
 Ein unabhängiger Nachweis für den Ereignisindex, regelmäßige Integritätsprüfungen
 des Gesamtbestands und ein praktischer Restore bleiben Teil der Betriebsfreigabe.
 
+## Archiv über die Betreiber-CLI wählen
+
+Mit der UUID des Ausstellers als `ISSUER_ID` zuerst die aktuelle Wahl abrufen.
+Beim Ändern den gelesenen Wert von `version` verwenden. Das Beispiel wählt
+das lokale Archiv bei Version 1.
+
+```bash
+uv run invoices get-archive "$ISSUER_ID"
+uv run invoices set-archive "$ISSUER_ID" local --version 1
+```
+
 ## S3 einrichten
 
 `ARCHIVE_S3_CONFIG` enthält JSON mit der optionalen globalen Vorgabe `default`

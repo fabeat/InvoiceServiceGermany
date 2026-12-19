@@ -112,31 +112,30 @@ und den SMTP-Schlüssel auch bei einem Datenbankwechsel erhalten.
 
 ## Oberfläche hinter Tinyauth
 
-Zuerst ein Unternehmen anlegen. Ein bereits eingerichtetes
-[Tinyauth mit genau einem OIDC-Anbieter](oberflaeche.md#voraussetzungen)
-muss auf einem eigenen Login-Host erreichbar sein. Tinyauth und Caddy teilen
+Zuerst ein Unternehmen anlegen und die [Voraussetzungen für Tinyauth und
+Caddy](oberflaeche.md#voraussetzungen) erfüllen. Tinyauth und Caddy teilen
 ein separates vertrauenswürdiges Docker-Netz. Nur Caddy verbindet dieses Netz
 mit dem Dienst. Der Rechnungsdienst selbst veröffentlicht im UI-Betrieb
 [keinen Backend-Port](https://docs.docker.com/reference/compose-file/merge/).
 Caddy nimmt auf Loopback HTTPS für die UI und separat HTTP für `/v1/` an.
-Für externen Zugriff muss ein vertrauenswürdiger Zugang eingerichtet sein.
+Für externen Zugriff einen vertrauenswürdigen Zugang einrichten.
 Der HTTPS-Name muss auf den Zugang zeigen und Caddy muss ein gültiges Zertifikat
 erhalten können. Bei rein lokalem Betrieb kann ein Name unter `.localhost`
 mit Caddys eigener, im Browser gezielt zu vertrauender CA verwendet werden.
 
 Beispiel für ein bestehendes privates Netz mit Tinyauth unter dem DNS-Namen
-`tinyauth`. Die Beispielwerte durch tatsächliche Hosts, die Aussteller-UUID
-und den stabilen [OIDC-Identifikator](https://tinyauth.app/docs/reference/headers/)
-ersetzen. Das Proxygeheimnis aus einem geschützten Speicher laden. Für einen
-lokalen Test erzeugt der folgende Befehl ein neues Geheimnis.
+`tinyauth`. Zuerst `UI_PROVIDER` und `UI_ACCESS` gemäß der
+[UI-Konfiguration](oberflaeche.md#konfiguration) setzen. Den stabilen
+[OIDC-Identifikator](https://tinyauth.app/docs/reference/headers/) und die
+Aussteller-UUID einsetzen. Compose bildet den Browser-Ursprung aus `UI_HOST`
+und `UI_PORT`. Das Proxygeheimnis aus einem geschützten Speicher laden.
+Für einen lokalen Test erzeugt der folgende Befehl ein neues Geheimnis.
 
 ```bash
 export AUTH_NETWORK=login-intern
 export TINYAUTH_UPSTREAM=tinyauth:3000
 export UI_HOST=rechnungen.example.org
-export UI_PROVIDER=https://id.example.org
 export UI_PROXY_SECRET="$(openssl rand -hex 32)"
-export UI_ACCESS='[{"provider":"https://id.example.org","sub":"benutzer-123","issuer_id":"108894ce-8863-4296-b322-e2a4b0861cfb","role":"editor"}]'
 docker compose down
 docker compose -f compose.yaml -f compose.ui.yaml up -d --build --wait
 ```
