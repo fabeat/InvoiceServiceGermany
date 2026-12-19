@@ -15,14 +15,14 @@ from zipfile import ZipFile
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from invoices.api import create_app
 from invoices.archive import ArchiveError
 from invoices.contracts import Issuer
 from invoices.database import SCOPES, issue_key
-from invoices.persistence import create_issuer
+from invoices.persistence import Invoice, create_issuer
 
 EXPORT = "/v1/exports/accounting"
 HEADER = [
@@ -396,3 +396,43 @@ def test_textfelder_im_csv_werden_als_text_ausgegeben(accounting_api, invoice) -
     )
     assert len(rows) == 1 and rows[0][0] == record["number"]
     assert rows[0][5:7] == ["'+Musterfirma", "'=1+1"]
+
+
+def test_beschaedigte_steuer_und_teilweises_vollstorno_blockieren_export(
+    accounting_api, invoice, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _ = accounting_api
+    token = keys["first"]
+    monkeypatch.setattr("invoices.routes.berlin_today", lambda: date(2026, 3, 31))
+    original = issue(client, token, invoice, "maerz")
+    monkeypatch.setattr("invoices.routes.berlin_today", lambda: date(2026, 4, 1))
+    response = client.post(
+        f"/v1/invoices/{original['id']}/cancellations",
+        headers=auth(token, "storno"),
+        json={"reason": "Auftrag aufgehoben"},
+    )
+    assert response.status_code == 200
+    credit = response.json()
+    other = issue(client, token, invoice, "steuer")
+    assert download(client, token, "2026-04").status_code == 200
+    with Session(engine) as session, session.begin():
+        for item in (credit, other):
+            row = session.scalars(select(Invoice).where(Invoice.id == UUID(item["id"]))).one()
+            saved = json.loads(row.snapshot)
+            if item is credit:
+                saved["request"]["lines"][0]["quantity"] = "16"
+                saved["totals"].update(
+                    line_net_cents=[160000], net_cents=160000, tax_cents=30400, gross_cents=190400
+                )
+            else:
+                saved["totals"]["tax_rate_percent"] = 16
+            row.snapshot = json.dumps(saved).encode()
+    for path in (EXPORT + "/summary", EXPORT):
+        blocked = client.get(path, params={"period": "2026-04"}, headers=auth(keys["reader"]))
+        assert blocked.status_code == 409
+        assert blocked.json()["code"] == "export_blocked"
+        assert {issue["number"] for issue in blocked.json()["issues"]} == {
+            credit["number"],
+            other["number"],
+        }
+    assert download(client, token, "2026-03").status_code == 200

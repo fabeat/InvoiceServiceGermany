@@ -11,15 +11,15 @@
 - [x] P5.5 Deutsche Oberfläche mit Zusammenfassung, Download und Verlauf.
 - [x] P5.6 Integration, Abdeckung, Stichproben und unabhängige Durchsicht.
 
-### P5 – bestätigte Reviewpunkte vor der Freigabe
+### P5 – Korrekturen aus der Durchsicht
 
-- [ ] Bei gleichzeitig laufenden Exporten nach Auswahlzeit und eindeutiger
+- [x] Bei gleichzeitig laufenden Exporten nach Auswahlzeit und eindeutiger
   Kennung sortieren und den Cursor an diese Reihenfolge binden.
-- [ ] Bei einer offenen Archivierung auch über die Oberfläche alle weiteren
+- [x] Bei einer offenen Archivierung auch über die Oberfläche alle weiteren
   Originale prüfen und die vollständige Liste der Probleme anzeigen.
-- [ ] Steuer und Positionsbeträge auf Widersprüche im gespeicherten
+- [x] Steuer und Positionsbeträge auf Widersprüche im gespeicherten
   Belegstand prüfen. Bei Abweichungen die Ausgabe blockieren.
-- [ ] Beim Vollstorno auch die stornierten Beträge und Positionen mit dem
+- [x] Beim Vollstorno auch die stornierten Beträge und Positionen mit dem
   ursprünglichen Beleg vergleichen, selbst über Zeiträume hinweg.
 
 Später separat entscheiden über DATEV XML Online, DATEV-Buchungsstapel,

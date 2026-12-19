@@ -17,7 +17,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from invoices import ledger
-from invoices.accounting import ExportBlocked, export_archive, summarize
+from invoices.accounting import ExportBlocked, export_archive, summarize, verify_period
 from invoices.archive import LocalArchive
 from invoices.archive_settings import ArchiveChange, ArchiveView, get_settings, update_settings
 from invoices.contracts import (
@@ -28,7 +28,7 @@ from invoices.contracts import (
     IssuerSnapshot,
 )
 from invoices.errors import Problem
-from invoices.export_contracts import PERIOD_PATTERN, ExportIssue
+from invoices.export_contracts import PERIOD_PATTERN, ExportIssue, ExportSummary
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile
 from invoices.mail_contracts import DeliveryView, SendRequest, SMTPChange, SMTPView
 from invoices.mailing import (
@@ -115,6 +115,21 @@ def accounting_selection(period: str, today: date) -> dict[str, object]:
         else:
             month = int(parts[1])
     return {"year": year, "kind": kind, "month": month, "quarter": quarter}
+
+
+def accounting_period(
+    today: date,
+    year: int | None,
+    kind: Literal["year", "quarter", "month"],
+    month: int | None,
+    quarter: int | None,
+) -> str:
+    selected_year = year or today.year
+    if kind == "year":
+        return str(selected_year)
+    if kind == "quarter":
+        return f"{selected_year}-Q{quarter or (today.month - 1) // 3 + 1}"
+    return f"{selected_year}-{month or today.month:02d}"
 
 
 def accounting_url(period: str, cursor: int | None = None) -> str:
@@ -367,9 +382,10 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         issues: list[ExportIssue] | None = None,
         error: str | None = None,
         status_code: int = 200,
+        summary: ExportSummary | None = None,
+        verified: bool = False,
     ) -> HTMLResponse:
-        summary = None
-        if error is None and issues is None:
+        if summary is None and error is None and issues is None:
             try:
                 summary = summarize(db, user.grant.issuer_id, period)
             except ExportBlocked as exc:
@@ -390,6 +406,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             current_year=today.year,
             period=period,
             summary=summary,
+            verified=verified,
             issues=issues or [],
             error=error,
             history=history,
@@ -416,14 +433,42 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     ) -> HTMLResponse:
         today = berlin_today()
         if period is None:
-            selected_year = year or today.year
-            if kind == "year":
-                period = str(selected_year)
-            elif kind == "quarter":
-                period = f"{selected_year}-Q{quarter or (today.month - 1) // 3 + 1}"
-            else:
-                period = f"{selected_year}-{month or today.month:02d}"
+            period = accounting_period(today, year, kind, month, quarter)
         return accounting_view(user, period, cursor)
+
+    def accounting_fetch(request: Request) -> None:
+        if request.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+            raise denied()
+
+    @router.get("/accounting/check")
+    def accounting_check(
+        request: Request,
+        user: Annotated[User, auth],
+        period: Annotated[str, Query(max_length=7)],
+        year: Annotated[int | None, Query(ge=1000, le=9999)] = None,
+        kind: Literal["year", "quarter", "month"] = "month",
+        month: Annotated[int | None, Query(ge=1, le=12)] = None,
+        quarter: Annotated[int | None, Query(ge=1, le=4)] = None,
+    ) -> HTMLResponse:
+        accounting_fetch(request)
+        if year is not None:
+            selected = accounting_period(berlin_today(), year, kind, month, quarter)
+            if selected != period:
+                return accounting_view(
+                    user,
+                    selected,
+                    error="Die Auswahl wurde geändert. Bitte zeigen Sie den Zeitraum erneut an.",
+                    status_code=409,
+                )
+        try:
+            summary = verify_period(db, archive, user.grant.issuer_id, period)
+        except ExportBlocked as exc:
+            return accounting_view(user, period, issues=exc.issues, status_code=409, verified=True)
+        except Problem as exc:
+            if exc.status not in (422, 503):
+                raise
+            return accounting_view(user, period, error=exc.message, status_code=exc.status)
+        return accounting_view(user, period, summary=summary, verified=True)
 
     @router.get("/accounting/download")
     def accounting_download(
@@ -432,8 +477,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         period: Annotated[str, Query(max_length=7)],
         include_xml: bool = False,
     ) -> Response:
-        if request.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
-            raise denied()
+        accounting_fetch(request)
         try:
             return export_archive(
                 db, archive, user.grant.issuer_id, "ui:" + user.grant.actor, period, include_xml

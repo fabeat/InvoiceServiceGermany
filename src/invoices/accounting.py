@@ -1,6 +1,7 @@
 """Select an issuer's documents and publish a complete, verified export."""
 
 from base64 import b64encode
+from contextlib import closing
 from datetime import datetime
 from hashlib import file_digest
 from tempfile import TemporaryFile
@@ -68,47 +69,48 @@ def summarize(db: Engine, issuer_id: UUID, period: str) -> ExportSummary:
     return summary
 
 
-def _write(
+def _check_originals(
     db: Engine,
     archive: LocalArchive,
     issuer_id: UUID,
     selected: Selection,
-    summary: ExportSummary,
-    include_xml: bool,
-    writer: ExportFormat,
+    include_xml: bool = False,
+    writer: ExportFormat | None = None,
 ) -> None:
     issues = selected.issues.copy()
-    try:
-        for entry in selected.entries:
-            info = entry.info
-            try:
-                if not info.sha256:
-                    raise ArchiveError("Missing digest")
-                pdf = original_pdf(db, archive, issuer_id, info, info.sha256)
-                xml = embedded_xml(pdf) if include_xml else None
-            except (
-                ArchiveError,
-                MissingInvoice,
-                OSError,
-                PdfReadError,
-                ValueError,
-                KeyError,
-                IndexError,
-            ):
-                issues.append(
-                    ExportIssue(
-                        number=info.number,
-                        reason="Das Original ist nicht abrufbar oder konnte nicht geprüft werden.",
-                    )
+    for entry in selected.entries:
+        info = entry.info
+        try:
+            if not info.sha256:
+                raise ArchiveError("Missing digest")
+            pdf = original_pdf(db, archive, issuer_id, info, info.sha256)
+            xml = embedded_xml(pdf) if include_xml else None
+        except (
+            ArchiveError,
+            MissingInvoice,
+            OSError,
+            PdfReadError,
+            ValueError,
+            KeyError,
+            IndexError,
+        ):
+            issues.append(
+                ExportIssue(
+                    number=info.number,
+                    reason="Das Original ist nicht abrufbar oder konnte nicht geprüft werden.",
                 )
-                continue
-            if not issues:
-                writer.add(entry, pdf, xml)
-        if issues:
-            raise ExportBlocked(issues)
-        writer.finish(issuer_id, summary, include_xml)
-    finally:
-        writer.close()
+            )
+            continue
+        if writer is not None and not issues:
+            writer.add(entry, pdf, xml)
+    if issues:
+        raise ExportBlocked(issues)
+
+
+def verify_period(db: Engine, archive: LocalArchive, issuer_id: UUID, period: str) -> ExportSummary:
+    selected, summary = _select(db, issuer_id, period)
+    _check_originals(db, archive, issuer_id, selected)
+    return summary
 
 
 class _Download(StreamingResponse):
@@ -160,7 +162,9 @@ def export_archive(
     try:
         try:
             output = TemporaryFile(mode="w+b")
-            _write(db, archive, issuer_id, selected, summary, include_xml, AccountingZip(output))
+            with closing(AccountingZip(output)) as writer:
+                _check_originals(db, archive, issuer_id, selected, include_xml, writer)
+                writer.finish(issuer_id, summary, include_xml)
             size = output.seek(0, 2)
             output.seek(0)
             digest = file_digest(output, "sha256").digest()

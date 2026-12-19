@@ -416,6 +416,9 @@ body [hidden] { display: none; }
 .accounting-picker-help { color: var(--muted); font-size: 13px; margin: 0 26px 18px; }
 #accounting-stale { margin: 10px 0 0; }
 .accounting-message p { margin: 6px 0; }
+.accounting-check-originals { margin: 12px 0; }
+.accounting-message .accounting-check-stale { margin: 6px 0; color: inherit; }
+.accounting-check-originals button:disabled { cursor: default; }
 .issue-list { margin: 10px 0; padding-left: 22px; }
 .issue-list li + li { margin-top: 6px; }
 .accounting-summary { margin: 0; }

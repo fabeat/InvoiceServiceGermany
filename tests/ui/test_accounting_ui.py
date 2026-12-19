@@ -13,9 +13,10 @@ from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine
+from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 
+from invoices import accounting
 from invoices.api import create_app
 from invoices.archive_settings import ArchiveChange, freeze_archive, local_archive, update_settings
 from invoices.contracts import InvoiceRequest, IssuanceSnapshot, Issuer, IssuerSnapshot
@@ -204,6 +205,170 @@ def test_fehlerhafte_originale_und_offene_belege_werden_gemeinsam_gemeldet(
     assert "Das Original ist nicht abrufbar" in download.text
     assert "application/zip" not in download.headers["content-type"]
     assert history(engine, first.issuer_id).items[0].result == "failed"
+
+
+def test_alle_originale_aus_der_vorschau_pruefen_ohne_exportverlauf(
+    accounting_ui, engine: Engine, examples: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, first, second = accounting_ui
+    request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
+    prepared = prepare_preview(request, first, date(2020, 3, 1))
+    original = b"Synthetisches Original"
+    update_settings(engine, first.issuer_id, ArchiveChange(mode="disabled", version=1))
+    with Session(engine) as session, session.begin():
+        freeze_archive(session, first.issuer_id, local_archive(tmp_path / "archive"))
+        for number, status, pdf in (
+            ("RE-2020-000001", "archive_pending", original),
+            ("RE-2020-000002", "issued", b"Beschaedigt"),
+            ("RE-2020-000003", "issued", original),
+        ):
+            snapshot = IssuanceSnapshot(**dict(prepared), number=number)
+            session.add(
+                Invoice(
+                    issuer_id=first.issuer_id,
+                    issue_date=date(2020, 3, 1),
+                    number=number,
+                    reference=request.external_reference,
+                    operation_key=str(uuid4()),
+                    request_hash="a" * 64,
+                    status=status,
+                    snapshot=snapshot.model_dump_json().encode(),
+                    pdf=pdf,
+                    digest=sha256(original).hexdigest(),
+                    link_active=1,
+                    rules="synthetisch",
+                )
+            )
+        session.add(
+            Invoice(
+                issuer_id=second.issuer_id,
+                issue_date=date(2020, 3, 1),
+                number="RE-2020-000004",
+                operation_key=str(uuid4()),
+                request_hash="a" * 64,
+                status="reserved",
+                snapshot=b"{}",
+                link_active=1,
+                rules="synthetisch",
+            )
+        )
+
+    preview = client.get("/ui/accounting?period=2020-03", headers=proxy("viewer"))
+    assert preview.status_code == 409
+    assert "RE-2020-000001" in preview.text and "RE-2020-000002" not in preview.text
+    assert "Alle Originale prüfen" in preview.text
+    form = re.search(
+        r'<button class="button button-secondary accounting-check-originals" type="submit"\s*'
+        r'form="accounting-picker" formaction="([^"]+)" name="period" value="([^"]+)">',
+        preview.text,
+    )
+    assert form and form[2] == "2020-03"
+    checked: list[str] = []
+    read_original = accounting.original_pdf
+
+    def track_original(db, archive, issuer_id, info, digest):
+        checked.append(info.number)
+        return read_original(db, archive, issuer_id, info, digest)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError(
+            "Die Originalprüfung darf keinen Export erstellen oder protokollieren."
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(accounting, "original_pdf", track_original)
+        patch.setattr(accounting, "AccountingZip", forbidden)
+        patch.setattr(accounting, "record_export", forbidden)
+        patch.setattr("invoices.ui.summarize", forbidden)
+        stale = client.get(
+            form[1],
+            params={"period": form[2], "year": 2020, "kind": "month", "month": 4},
+            headers=proxy("viewer"),
+        )
+        assert stale.status_code == 409 and "Die Auswahl wurde geändert" in stale.text
+        assert not checked
+        response = client.get(
+            form[1],
+            params={
+                "period": form[2],
+                "year": 2020,
+                "kind": "month",
+                "month": 3,
+                "quarter": 1,
+                "issuer_id": str(second.issuer_id),
+            },
+            headers=proxy("viewer") | {"Sec-Fetch-Site": "same-origin"},
+        )
+        assert response.status_code == 409
+        assert response.headers["cache-control"] == "no-store"
+        assert "RE-2020-000001" in response.text and "RE-2020-000002" in response.text
+        assert "Das Original ist nicht abrufbar" in response.text
+        assert "RE-2020-000004" not in response.text
+        assert checked == ["RE-2020-000002", "RE-2020-000003"]
+        with Session(engine) as session, session.begin():
+            session.execute(
+                update(Invoice)
+                .where(Invoice.issuer_id == first.issuer_id, Invoice.number == "RE-2020-000001")
+                .values(status="issued")
+            )
+            session.execute(
+                update(Invoice)
+                .where(Invoice.issuer_id == first.issuer_id, Invoice.number == "RE-2020-000002")
+                .values(pdf=original)
+            )
+        checked.clear()
+        success = client.get(form[1], params={"period": form[2]}, headers=proxy("editor"))
+        assert success.status_code == 200
+        assert "wurden erfolgreich geprüft" in success.text
+        assert "ZIP für 2020-03 herunterladen" in success.text
+        assert checked == ["RE-2020-000001", "RE-2020-000002", "RE-2020-000003"]
+    assert not history(engine, first.issuer_id).items
+    assert not history(engine, second.issuer_id).items
+    download = client.get("/ui/accounting/download?period=2020-03", headers=proxy("viewer"))
+    assert download.status_code == 200 and download.headers["content-type"] == "application/zip"
+    assert len(history(engine, first.issuer_id).items) == 1
+    other = client.get("/ui/accounting/check?period=2020-03", headers=proxy("other"))
+    assert other.status_code == 409
+    assert "RE-2020-000004" in other.text and "RE-2020-000001" not in other.text
+    assert not history(engine, second.issuer_id).items
+
+
+def test_originalpruefung_verlangt_anmeldung_und_sichere_herkunft(
+    accounting_ui, engine: Engine
+) -> None:
+    client, first, _ = accounting_ui
+    path = "/ui/accounting/check?period=2020"
+    assert client.get(path).status_code == 403
+    assert client.get(path, headers=proxy("unbekannt")).status_code == 403
+    for site in ("same-site", "cross-site"):
+        assert (
+            client.get(path, headers=proxy("viewer") | {"Sec-Fetch-Site": site}).status_code == 403
+        )
+    for site in ("none", "same-origin"):
+        assert (
+            client.get(path, headers=proxy("viewer") | {"Sec-Fetch-Site": site}).status_code == 200
+        )
+    invalid = client.get("/ui/accounting/check?period=2020-Q5", headers=proxy("viewer"))
+    assert invalid.status_code == 422 and "gültigen Zeitraum" in invalid.text
+    assert not history(engine, first.issuer_id).items
+
+
+@pytest.mark.parametrize("status", [503, 500])
+def test_fehler_der_originalpruefung_werden_angezeigt_oder_weitergegeben(
+    accounting_ui, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    client, _, _ = accounting_ui
+
+    def failed(*args: object) -> None:
+        raise Problem(status, "test_error", "Die Prüfung ist nicht verfügbar.")
+
+    monkeypatch.setattr("invoices.ui.verify_period", failed)
+    response = client.get("/ui/accounting/check?period=2020", headers=proxy("viewer"))
+    assert response.status_code == status
+    if status == 500:
+        assert response.json()["code"] == "test_error"
+    else:
+        assert "Die Prüfung ist nicht verfügbar." in response.text
 
 
 def test_ungueltige_zeitraeume_und_fehlende_anmeldung(accounting_ui, engine: Engine) -> None:

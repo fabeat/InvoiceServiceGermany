@@ -102,12 +102,23 @@ als Base64 und im Verlauf als Hexwert.
 Ein nicht abgeschlossener Auftrag (`reserved` oder `archive_pending`) blockiert
 den Zeitraum. Fehlgeschlagene Altaufträge ohne ausgestellten Beleg zählen
 nicht mit. Bereits in der Übersicht werden bekannte Status- und Datenfehler
-gemeldet. Beim Download prüft der Dienst die Originale über denselben Weg
+gemeldet. Mit **Alle Originale prüfen** lassen sich auch bei einer noch laufenden
+Archivierung weitere fehlende oder beschädigte Originale erkennen. Die
+Prüfung erzeugt weder ein ZIP noch einen Verlaufseintrag. Vor der Ausgabe
+vergleicht der Dienst die gespeicherten Positionsbeträge, den Steuersatz
+und die Summen mit der Berechnung aus den damaligen Beleg- und Ausstellerdaten.
+Vollstornos müssen mit dem Original übereinstimmen, auch wenn dieses außerhalb
+des gewählten Zeitraums liegt. Neuausstellungen dürfen andere Beträge haben.
+
+Beim Download prüft der Dienst die Originale über denselben Weg
 wie beim Einzelabruf, auch bei deaktiviertem Archiv und verschlüsseltem S3.
 Bei HTTP 409 mit `export_blocked` nennt `issues` die Belegnummern und Gründe.
 Nach der Behebung erneut abrufen. Eine fehlende Archivdatei wird nicht
 durch eine ungeprüfte Kopie ersetzt.
 
+Der Verlauf ist nach dem Start der Belegauswahl sortiert, der jüngste Start
+steht oben. Bei identischen Zeitpunkten steht die höhere ID zuerst. Der
+Cursor bezieht sich auf den jeweiligen Eintrag im eigenen Unternehmen.
 Der Verlauf enthält pro Versuch Zeitraum, Zeitpunkt, pseudonyme Kennung
 (`ui:` mit Hash der Anmeldeidentität oder `api:` mit Schlüssel-Digest),
 XML-Option, Beleganzahl, Ergebnis und gegebenenfalls ZIP-Prüfsumme.

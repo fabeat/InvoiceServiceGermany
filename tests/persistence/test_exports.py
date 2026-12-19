@@ -10,12 +10,15 @@ from sqlalchemy import Engine, event, select, update
 from sqlalchemy.orm import Session
 
 from invoices.contracts import (
+    Attachment,
     InvoiceRequest,
     IssuanceSnapshot,
     Issuer,
     IssuerSnapshot,
     OriginalReference,
+    ServicePeriod,
 )
+from invoices.domain.calculation import calculate
 from invoices.persistence import Invoice, create_issuer
 from invoices.persistence.exports import ExportRecord, history, record_export, select_entries
 from invoices.service import prepare_preview
@@ -40,24 +43,35 @@ def _beleg(
     status: str = "issued",
     original: Invoice | None = None,
     ersetzt: Invoice | None = None,
+    auftrag: InvoiceRequest | None = None,
 ) -> Invoice:
-    auftrag = InvoiceRequest.model_validate_json((EXAMPLES / "invoice.json").read_text())
-    vorschau = prepare_preview(auftrag, aussteller, datum)
-    bezug = (
-        OriginalReference(
+    if original:
+        quelle = IssuanceSnapshot.model_validate_json(original.snapshot)
+        bezug = OriginalReference(
             number=original.number, issue_date=original.issue_date, reason="Aufgehoben"
         )
-        if original
-        else None
-    )
-    stand = IssuanceSnapshot(**dict(vorschau), number=nummer, original=bezug)
+        stand = quelle.model_copy(
+            update={
+                "number": nummer,
+                "original": bezug,
+                "issue_date": datum,
+                "due_date": datum,
+                "request": quelle.request.model_copy(update={"attachments": []}),
+            }
+        )
+    else:
+        auftrag = auftrag or InvoiceRequest.model_validate_json(
+            (EXAMPLES / "invoice.json").read_text()
+        )
+        vorschau = prepare_preview(auftrag, aussteller, datum)
+        stand = IssuanceSnapshot(**dict(vorschau), number=nummer)
     inhalt = b"Synthetisches PDF"
     zeile = Invoice(
         issuer_id=aussteller.issuer_id,
         id=uuid4(),
         issue_date=datum,
         number=nummer,
-        reference=auftrag.external_reference,
+        reference=stand.request.external_reference,
         original_id=original.id if original else None,
         replaces_id=ersetzt.id if ersetzt else None,
         operation_key=str(uuid4()),
@@ -141,6 +155,183 @@ def test_storno_und_neuausstellung_behalten_betraege_und_uebergreifende_bezuege(
     assert storno_eintrag.info.gross_cents == -rechnung.info.gross_cents
     assert neu_eintrag.info.gross_cents == rechnung.info.gross_cents
     assert rechnung.related_number is None
+
+
+def test_steuer_und_positionen_werden_aus_dem_belegstand_berechnet(
+    engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
+) -> None:
+    erster, _ = aussteller
+    auftrag = InvoiceRequest.model_validate_json((EXAMPLES / "invoice.json").read_text())
+    position = auftrag.lines[0]
+    auftrag = auftrag.model_copy(
+        update={
+            "lines": [
+                position.model_copy(update={"quantity": "1", "unit_net_cents": 100}),
+                position.model_copy(update={"quantity": "1", "unit_net_cents": 200}),
+            ]
+        }
+    )
+    alt = auftrag.model_copy(
+        update={"service_period": ServicePeriod(start=date(2020, 7, 1), end=date(2020, 7, 31))}
+    )
+    with Session(engine) as session, session.begin():
+        _beleg(session, erster, date(2026, 3, 1), "RE-2026-000001", auftrag=alt)
+        _beleg(session, erster, date(2026, 3, 2), "RE-2026-000002", auftrag=auftrag)
+        steuer = _beleg(session, erster, date(2026, 3, 3), "RE-2026-000003", auftrag=alt)
+        stand = IssuanceSnapshot.model_validate_json(steuer.snapshot)
+        steuer.snapshot = (
+            stand.model_copy(update={"totals": calculate(auftrag, erster.profile)})
+            .model_dump_json()
+            .encode()
+        )
+        summen = _beleg(session, erster, date(2026, 3, 4), "RE-2026-000004", auftrag=auftrag)
+        stand = IssuanceSnapshot.model_validate_json(summen.snapshot)
+        summen.snapshot = (
+            stand.model_copy(
+                update={"totals": stand.totals.model_copy(update={"line_net_cents": (200, 100)})}
+            )
+            .model_dump_json()
+            .encode()
+        )
+        grenze = _beleg(session, erster, date(2026, 3, 5), "RE-2026-000005", auftrag=auftrag)
+        stand = IssuanceSnapshot.model_validate_json(grenze.snapshot)
+        unklar = ServicePeriod(start=date(2020, 6, 30), end=date(2020, 7, 1))
+        grenze.snapshot = (
+            stand.model_copy(
+                update={"request": stand.request.model_copy(update={"service_period": unklar})}
+            )
+            .model_dump_json()
+            .encode()
+        )
+        kategorie = _beleg(session, erster, date(2026, 3, 6), "RE-2026-000006", auftrag=auftrag)
+        stand = IssuanceSnapshot.model_validate_json(kategorie.snapshot)
+        falsche_position = stand.request.lines[0].model_copy(
+            update={"tax_category": "small_business"}
+        )
+        kategorie.snapshot = (
+            stand.model_copy(
+                update={"request": stand.request.model_copy(update={"lines": [falsche_position]})}
+            )
+            .model_dump_json()
+            .encode()
+        )
+    auswahl = select_entries(engine, erster.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
+    assert [eintrag.tax_rate for eintrag in auswahl.entries] == [16, 19]
+    assert [problem.number for problem in auswahl.issues] == [
+        "RE-2026-000003",
+        "RE-2026-000004",
+        "RE-2026-000005",
+        "RE-2026-000006",
+    ]
+    assert all("Beträge" in problem.reason for problem in auswahl.issues)
+
+
+@pytest.mark.parametrize("fehler", ["halb", "beschreibung", "aussteller", "anlage", "faelligkeit"])
+def test_storno_muss_das_vollstaendige_original_umkehren(
+    engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot], fehler: str
+) -> None:
+    erster, _ = aussteller
+    with Session(engine) as session, session.begin():
+        original = _beleg(session, erster, date(2026, 2, 1), "RE-2026-000001")
+        storno = _beleg(session, erster, date(2026, 3, 1), "RE-2026-000002", original=original)
+        stand = IssuanceSnapshot.model_validate_json(storno.snapshot)
+        if fehler == "halb":
+            position = stand.request.lines[0].model_copy(update={"quantity": "16"})
+            auftrag = stand.request.model_copy(update={"lines": [position]})
+            stand = stand.model_copy(
+                update={"request": auftrag, "totals": calculate(auftrag, stand.issuer.profile)}
+            )
+        elif fehler == "beschreibung":
+            position = stand.request.lines[0].model_copy(update={"description": "Andere Leistung"})
+            stand = stand.model_copy(
+                update={"request": stand.request.model_copy(update={"lines": [position]})}
+            )
+        elif fehler == "aussteller":
+            stand = stand.model_copy(
+                update={"issuer": stand.issuer.model_copy(update={"version": 2})}
+            )
+        elif fehler == "anlage":
+            anlage = Attachment(id="beleg", filename="Beleg.pdf")
+            stand = stand.model_copy(
+                update={"request": stand.request.model_copy(update={"attachments": [anlage]})}
+            )
+        else:
+            stand = stand.model_copy(update={"due_date": date(2026, 3, 15)})
+        storno.snapshot = stand.model_dump_json().encode()
+    auswahl = select_entries(engine, erster.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
+    assert not auswahl.entries
+    assert len(auswahl.issues) == 1
+    assert "Storno" in auswahl.issues[0].reason
+
+
+@pytest.mark.parametrize("fehler", ["json", "nummer", "aussteller", "steuer", "referenz"])
+def test_original_ausserhalb_des_zeitraums_wird_geprueft(
+    engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot], fehler: str
+) -> None:
+    erster, zweiter = aussteller
+    with Session(engine) as session, session.begin():
+        original = _beleg(session, erster, date(2026, 2, 1), "RE-2026-000001")
+        _beleg(session, erster, date(2026, 3, 1), "RE-2026-000002", original=original)
+        stand = IssuanceSnapshot.model_validate_json(original.snapshot)
+        if fehler == "json":
+            original.snapshot = b"{"
+        else:
+            if fehler == "nummer":
+                stand = stand.model_copy(update={"number": "RE-2026-000099"})
+            elif fehler == "aussteller":
+                stand = stand.model_copy(update={"issuer": zweiter})
+            elif fehler == "steuer":
+                stand = stand.model_copy(
+                    update={"totals": stand.totals.model_copy(update={"tax_rate_percent": 16})}
+                )
+            else:
+                original.reference = "Falsch"
+            original.snapshot = stand.model_dump_json().encode()
+    auswahl = select_entries(engine, erster.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
+    assert not auswahl.entries
+    assert len(auswahl.issues) == 1
+    assert "Originalbeleg" in auswahl.issues[0].reason
+
+
+def test_neuausstellung_darf_andere_betraege_haben_und_storno_ohne_anlagen(
+    engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
+) -> None:
+    erster, _ = aussteller
+    auftrag = InvoiceRequest.model_validate_json((EXAMPLES / "invoice.json").read_text())
+    auftrag = auftrag.model_copy(
+        update={"attachments": [Attachment(id="beleg", filename="Beleg.pdf")]}
+    )
+    position = auftrag.lines[0].model_copy(update={"quantity": "10"})
+    neuer_auftrag = auftrag.model_copy(update={"lines": [position]})
+    with Session(engine) as session, session.begin():
+        original = _beleg(session, erster, date(2026, 2, 1), "RE-2026-000001", auftrag=auftrag)
+        _beleg(session, erster, date(2026, 3, 1), "RE-2026-000002", original=original)
+        _beleg(
+            session,
+            erster,
+            date(2026, 3, 2),
+            "RE-2026-000003",
+            ersetzt=original,
+            auftrag=neuer_auftrag,
+        )
+    abfragen: list[str] = []
+
+    def erfassen(conn, cursor, statement, parameters, context, executemany) -> None:
+        abfragen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", erfassen)
+    try:
+        auswahl = select_entries(engine, erster.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
+    finally:
+        event.remove(engine, "before_cursor_execute", erfassen)
+    assert len(abfragen) == 1
+    assert ".pdf" not in abfragen[0].lower() and ".logo" not in abfragen[0].lower()
+    assert not auswahl.issues
+    storno, neu = auswahl.entries
+    assert storno.info.net_cents == -320000
+    assert not storno.info.attachments
+    assert neu.info.net_cents == 100000
+    assert storno.related_number == neu.related_number == "RE-2026-000001"
 
 
 def test_offene_und_beschaedigte_belege_werden_gemeinsam_gemeldet(

@@ -124,8 +124,17 @@ mit hinterlegten Schlüsselprüfwerten oder Quittungen für verschlüsselte Obje
 Revision `0007` ergänzt den Index auf Aussteller, Ausstellungsdatum und
 Belegfolge sowie die Tabelle `accounting_exports`. Vor dem Wechsel alle
 Instanzen stoppen, die Datenbank sichern und nach der Migration mit
-`uv run invoices check-db` prüfen. Ein Downgrade mit vorhandenem Verlauf
-bricht ab. Für neue Ausgabeformate die Auswahl und Originalprüfung in
+`uv run invoices check-db` prüfen. Ein Downgrade unter `0007` mit vorhandenem
+Verlauf bricht ab.
+
+Revision `0008` vereinheitlicht die Startzeiten vorhandener Exportversuche
+in UTC mit sechs Nachkommastellen und ersetzt den Index für die Seitenauswahl.
+Die API zeigt den jeweiligen Berliner Zeitversatz. Bei fehlender Zeitzone
+bricht die Migration ab. Den Zeitbezug vor einem erneuten Versuch klären.
+Die Migration bei gestoppten Instanzen ausführen. Beim Zurückwechseln auf
+`0007` bleiben die Zeitpunkte in UTC erhalten.
+
+Für neue Ausgabeformate die Auswahl und Originalprüfung in
 `accounting.py` wiederverwenden. Der erste Writer `AccountingZip` implementiert
 das Protokoll `ExportFormat`. Neue Dateitypen benötigen einen eigenen
 Downloadvertrag und passende Prüfungen im Client.
