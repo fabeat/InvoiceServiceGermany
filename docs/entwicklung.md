@@ -89,15 +89,21 @@ Semgrep sucht im Fachkern nach Gleitkommazahlen und riskanter Division,
 im Dienst nach dynamischen Protokollmeldungen, blockierenden Aufrufen
 in asynchronen Funktionen, direkten Belegzugriffen ohne Ausstellerbezug
 sowie Löschungen und Änderungen an Originalen. Die Regeln erkennen
-konkrete Codemuster. Dazu gehören die Ganzzahldivision
+konkrete Codemuster. Dazu gehören Divisionen mit Gleitkommaergebnis wie
 `(net * rate + 50) / 100`, verkettete Abfragen über `select(Invoice)`
 und Schreibzugriffe auf geschützte Felder über ORM-Objekte oder
 `update(Invoice)`. Der Ausstellerfilter soll direkt in der
-`where`-Klausel erkennbar sein. Projektionen einzelner Spalten und
+`where`-Klausel erkennbar sein. Der Selbstvergleich
+`Invoice.issuer_id == Invoice.issuer_id` schränkt die Auswahl nicht ein
+und wird gemeldet. Die Änderungsprüfung berücksichtigt auch Objekte aus
+`query(Invoice).filter_by(...).one()` und aus indizierten Ergebnislisten
+von `scalars(...).all()`. Projektionen einzelner Spalten und
 dynamisch zusammengesetzte Abfragen können den Regeln entgehen.
 
 Beim Wiederanlauf alter P3-Aufträge darf der Worker PDF und Prüfsumme
-nur bei `reserved` und fehlender PDF erstmals speichern. Bei einem
+nur bei `reserved` und fehlender PDF erstmals speichern. Semgrep meldet
+in diesem Zweig wiederholte Zuweisungen und Schreibzugriffe nach
+`flush()` oder `commit()`. Bei einem
 unzulässigen zweiten Versuch rollt er die Transaktion zurück. Der
 [Regressionstest](../tests/test_jobs.py) prüft dabei auch den Fehlerstatus,
 die Auftragsübernahme und das Ereignisprotokoll.

@@ -158,6 +158,9 @@ rules:
           - pattern: select(Invoice, ...)
           - pattern-not-inside: $QUERY.where(..., Invoice.issuer_id == $ISSUER, ...)
           - pattern-not-inside: $QUERY.where(..., $ISSUER == Invoice.issuer_id, ...)
+      - patterns:
+          - pattern: select(Invoice, ...)
+          - pattern-inside: $QUERY.where(..., Invoice.issuer_id == Invoice.issuer_id, ...)
 
   - id: invoice-delete
     languages: [python]
@@ -203,9 +206,15 @@ rules:
                   - pattern-inside: |
                       $ROW = $SESSION.scalars($QUERY).one()
                       ...
+                  - pattern-inside: |
+                      $ROW = $SESSION.scalars($QUERY).all()[$INDEX]
+                      ...
               - metavariable-pattern:
                   metavariable: $QUERY
                   pattern: select(Invoice, ...)
+          - pattern-inside: |
+              $ROW = $SESSION.query(Invoice).$METHOD(...).one()
+              ...
           - patterns:
               - pattern-either:
                   - pattern-inside: |
@@ -242,6 +251,33 @@ rules:
               - pattern-not-inside: |
                   if $ROW.status == "reserved" and $ROW.pdf is None:
                     ...
+          - patterns:
+              - pattern: $ROW.$FIELD = $VALUE
+              - metavariable-regex:
+                  metavariable: $FIELD
+                  regex: '^(?:pdf|digest)$'
+              - pattern-either:
+                  - pattern-inside: |
+                      if $ROW.status == "reserved" and $ROW.pdf is None:
+                        ...
+                        $ROW.$FIELD = $FIRST
+                        ...
+                        $ROW.$FIELD = $VALUE
+                        ...
+                  - pattern-inside: |
+                      if $ROW.status == "reserved" and $ROW.pdf is None:
+                        ...
+                        $SESSION.flush(...)
+                        ...
+                        $ROW.$FIELD = $VALUE
+                        ...
+                  - pattern-inside: |
+                      if $ROW.status == "reserved" and $ROW.pdf is None:
+                        ...
+                        $SESSION.commit(...)
+                        ...
+                        $ROW.$FIELD = $VALUE
+                        ...
 
   - id: invoice-original-update
     languages: [python]

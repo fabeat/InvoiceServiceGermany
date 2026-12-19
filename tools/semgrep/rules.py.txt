@@ -220,3 +220,60 @@ def iterated_statement(session, issuer_id):
 def reversed_money(net: int, rate: int):
     # ruleid: invoice-domain-composed-integer-division
     return (50 + net * rate) / 100
+
+
+def self_scoped(session, issuer_id, invoice_id):
+    # ruleid: invoice-unscoped-get
+    session.scalar(select(Invoice).where(Invoice.issuer_id == Invoice.issuer_id, Invoice.id == invoice_id))
+    # ok: invoice-unscoped-get
+    session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id, Invoice.id == invoice_id))
+
+
+def guarded_initialization(session, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    if row.status == "reserved" and row.pdf is None:
+        # ok: invoice-original-mutation
+        row.pdf = b"first"
+        # ok: invoice-original-mutation
+        row.digest = sha256(row.pdf).hexdigest()
+        session.flush()
+        # ruleid: invoice-original-mutation
+        row.pdf = b"second"
+        # ruleid: invoice-original-mutation
+        row.digest = "changed"
+
+
+def guarded_reassignment(session, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    if row.status == "reserved" and row.pdf is None:
+        # ok: invoice-original-mutation
+        row.pdf = b"first"
+        # ruleid: invoice-original-mutation
+        row.pdf = b"second"
+        # ok: invoice-original-mutation
+        row.digest = "first"
+        # ruleid: invoice-original-mutation
+        row.digest = "second"
+
+
+def after_commit(session, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    if row.status == "reserved" and row.pdf is None:
+        session.commit()
+        # ruleid: invoice-original-mutation
+        row.digest = "changed"
+
+
+def query_result(session, issuer_id):
+    row = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    # ruleid: invoice-original-mutation
+    row.snapshot = b"changed"
+    head = session.scalars(select(Invoice).where(Invoice.issuer_id == issuer_id)).all()[0]
+    # ruleid: invoice-original-mutation
+    head.pdf = b"changed"
+    other = session.query(Other).filter_by(issuer_id=issuer_id).one()
+    # ok: invoice-original-mutation
+    other.snapshot = b"changed"
+    another = session.scalars(select(Other)).all()[0]
+    # ok: invoice-original-mutation
+    another.pdf = b"changed"
