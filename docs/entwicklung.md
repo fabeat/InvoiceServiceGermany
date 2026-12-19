@@ -22,6 +22,22 @@ SQLite, MariaDB 11.8, MySQL 8.4, Vertragsabgleich, Wheel, Compose, Proxy sowie
 PDF- und Browserprüfung. Die Datenbankjobs verwenden leere Testdatenbanken.
 Es gibt keinen Veröffentlichungsschritt.
 
+## Veraltete Python-Schnittstellen
+
+`just types` prüft mit Pyright den Code in `src`, `tests` und `tools`.
+Die Regel [`reportDeprecated`](https://github.com/microsoft/pyright/blob/main/docs/configuration.md#type-check-diagnostics-settings)
+ist in der [Projektkonfiguration](../pyproject.toml) ausdrücklich auf `error`
+gesetzt. Sie erfasst auch als veraltet markierte Überladungen in Typdefinitionen.
+Bei `@contextmanager` den Rückgabetyp `Generator[T]` verwenden, bei
+`@asynccontextmanager` entsprechend `AsyncGenerator[T]`. Für gewöhnliche
+Iteratoren bleiben `Iterator[T]` und `AsyncIterator[T]` gültig.
+
+Manche Bibliotheken melden veraltete Aufrufe erst zur Laufzeit. In den
+ausgeführten Tests behandelt pytest `DeprecationWarning`,
+`PendingDeprecationWarning` und `FutureWarning` als Fehler. Das gilt auch
+für Warnungen aus Abhängigkeiten. Beide Prüfungen laufen in `just check`
+und in den bestehenden GitHub-Actions-Jobs für Typen und Tests.
+
 ## API-Dokumentation
 
 Die [deutsche Referenz](api.md) und die [OpenAPI-Datei](../schemas/openapi.v1.json)

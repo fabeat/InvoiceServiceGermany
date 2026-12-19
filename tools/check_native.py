@@ -6,7 +6,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.error import HTTPError
@@ -51,7 +51,7 @@ def fetch(url: str, key: str | None = None) -> tuple[int, bytes]:
 
 
 @contextmanager
-def serve(directory: Path, environment: dict[str, str]) -> Iterator[str]:
+def serve(directory: Path, environment: dict[str, str]) -> Generator[str]:
     # Inherit the listening socket so that no other process can claim the port.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         listener.bind(("127.0.0.1", 0))
