@@ -48,6 +48,9 @@ Textdateien geprüft, die Git über `.gitattributes` als binär behandelt.
 Hinzu kommen die Dateien im Arbeitsbaum. Der Scan nutzt eine temporäre
 Kopie regulärer Dateien einschließlich neuer, nicht
 ignorierter Dateien. Symbolische Links werden dabei nicht verfolgt.
+Gitleaks überspringt SVG-Dateien in der Standardkonfiguration. Deshalb
+prüft der Dienst den Quelltext von SVG-Dateien im Arbeitsbaum, im Index
+und im gewählten Commitbereich zusätzlich als Text.
 
 - Bei Pull Requests beginnt die Prüfung nach dem Basis-Commit, bei Pushes
   auf bestehende Zweige nach dem vorherigen Stand. Beim ersten Push und
@@ -101,7 +104,9 @@ und wird gemeldet. Die Änderungsprüfung berücksichtigt auch Objekte aus
 `query(Invoice).filter_by(...).one()` und aus indizierten Ergebnislisten
 von `scalars(...).all()`. Wechselt eine Variable bei einer weiteren
 `query(...).filter_by(...).one()`-Abfrage auf ein anderes Modell,
-zählt dessen Änderung nicht als Änderung der Rechnung.
+zählt dessen Änderung nicht als Änderung der Rechnung. Das gilt auch,
+wenn der Filter die Aussteller-ID einer Rechnung übernimmt, etwa bei
+`query(Other).filter_by(issuer_id=invoice.issuer_id).one()`.
 Projektionen einzelner Spalten und
 dynamisch zusammengesetzte Abfragen können den Regeln entgehen.
 

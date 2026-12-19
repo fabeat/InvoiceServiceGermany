@@ -356,3 +356,72 @@ def after_later_commit(session, issuer_id):
         session.commit()
         # ruleid: invoice-original-mutation
         row.digest = "changed"
+
+
+def filtered_other(session, invoice):
+    other = session.query(Other).filter_by(issuer_id=invoice.issuer_id).one()
+    # ok: invoice-original-mutation
+    other.snapshot = b"allowed"
+    other = session.query(Other).filter(Other.status == invoice.status).one()
+    # ok: invoice-original-mutation
+    other.pdf = b"allowed"
+    other = session.scalar(select(Other).where(Other.number == invoice.number))
+    # ok: invoice-original-mutation
+    other.digest = "allowed"
+
+
+def rebound_filtered_query(session, issuer_id):
+    older = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    older = session.query(Other).filter_by(issuer_id=older.issuer_id).one()
+    # ok: invoice-original-mutation
+    older.snapshot = b"allowed"
+    older = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    older = session.query(Other).filter(Other.issuer_id == older.issuer_id).one()
+    # ok: invoice-original-mutation
+    older.pdf = b"allowed"
+    older = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    # ruleid: invoice-original-mutation
+    older.snapshot = b"changed"
+
+
+def filtered_invoice(session, invoice):
+    row = session.query(Invoice).filter_by(issuer_id=invoice.issuer_id).one()
+    # ruleid: invoice-original-mutation
+    row.snapshot = b"changed"
+    if row.status == "reserved" and row.pdf is None:
+        # ok: invoice-original-mutation
+        row.pdf = b"first"
+        # ok: invoice-original-mutation
+        row.digest = "first"
+        session.flush()
+        # ruleid: invoice-original-mutation
+        row.pdf = b"second"
+        # ruleid: invoice-original-mutation
+        row.digest = "second"
+
+
+def query_result_chains(session, invoice_id, issuer_id):
+    query = session.query(Invoice)
+    row = query.filter_by(issuer_id=issuer_id, id=invoice_id).one()
+    # ruleid: invoice-original-mutation
+    row.snapshot = b"changed"
+    query = session.query(Invoice).filter_by(issuer_id=issuer_id)
+    row = query.one()
+    # ruleid: invoice-original-mutation
+    row.pdf = b"changed"
+    statement = select(Invoice).where(Invoice.issuer_id == issuer_id)
+    row = session.scalars(statement).one_or_none()
+    # ruleid: invoice-original-mutation
+    row.id = invoice_id
+    row = session.execute(statement).scalar_one()
+    # ruleid: invoice-original-mutation
+    row.issuer_id = issuer_id
+
+
+def named_column_writes(invoice, original_invoice, issued_invoice):
+    # ruleid: invoice-original-mutation
+    invoice.id = "changed"
+    # ruleid: invoice-original-mutation
+    original_invoice.issuer_id = "changed"
+    # ruleid: invoice-original-mutation
+    issued_invoice.snapshot = b"changed"

@@ -185,6 +185,18 @@ rules:
       - pattern: invoice
       - pattern: original_invoice
       - pattern: issued_invoice
+    # Scalar filter values do not identify the model returned by the query.
+    pattern-sanitizers:
+      - patterns:
+          - pattern: $OBJECT.$FIELD
+          - metavariable-regex:
+              metavariable: $FIELD
+              regex: '^(?:id|issuer_id|sequence|issue_date|number|reference|original_id|replaces_id|operation_key|request_hash|status|snapshot|logo|pdf|digest|error|lease|available_at|link_active|rules)$'
+          - pattern-either:
+              - pattern-inside: $QUERY.filter_by(...)
+              - pattern-inside: $QUERY.filter(...)
+              - pattern-inside: $QUERY.where(...)
+        exact: true
     pattern-sinks:
       - patterns:
           - pattern: $ROW.$FIELD = $VALUE

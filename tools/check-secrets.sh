@@ -70,25 +70,37 @@ index_snapshot="$snapshot/index"
 worktree_snapshot="$snapshot/worktree"
 mkdir -p -- "$index_snapshot" "$worktree_snapshot"
 
+# Both Git sources use NUL-delimited raw records and unfiltered blob contents.
+copy_git_blobs() {
+    local destination=$1 layout=$2 metadata file new_mode new_object target count=0
+    while IFS= read -r -d '' metadata; do
+        IFS= read -r -d '' file || return 1
+        [[ "$metadata" == :* ]] || return 1
+        read -r _ new_mode _ new_object _ <<< "${metadata#:}" || return 1
+        [[ "$new_object" =~ ^[0-9a-f]{40,64}$ ]] || return 1
+        case "$new_mode" in
+            100644|100755) ;;
+            *) continue ;;
+        esac
+        case "$file" in
+            /*|..|../*|*/..|*/../*)
+                echo "Unsafe path in Git." >&2
+                return 1
+                ;;
+        esac
+        count=$((count + 1))
+        case "$layout" in
+            path) target="$destination/$file" ;;
+            flat) target="$destination/$count.txt" ;;
+            *) return 1 ;;
+        esac
+        mkdir -p -- "${target%/*}" || return 1
+        git cat-file blob "$new_object" > "$target" || return 1
+    done
+}
+
 git diff --cached --raw --no-color --no-abbrev --no-renames --no-ext-diff --no-textconv \
-    --diff-filter=ACMRT -z | while IFS= read -r -d '' metadata; do
-    IFS= read -r -d '' file || exit 1
-    read -r _ new_mode _ new_object _ <<< "${metadata#:}"
-    case "$new_mode" in
-        100644|100755) ;;
-        *) continue ;;
-    esac
-    case "$file" in
-        /*|..|../*|*/..|*/../*)
-            echo "Unsafe path in the Git index." >&2
-            exit 1
-            ;;
-    esac
-    if [[ "$file" == */* ]]; then
-        mkdir -p -- "$index_snapshot/${file%/*}"
-    fi
-    git cat-file blob "$new_object" > "$index_snapshot/$file"
-done
+    --diff-filter=ACMRT -z | copy_git_blobs "$index_snapshot" path
 gitleaks dir "${options[@]}" "${dir_options[@]}" "$index_snapshot"
 
 # Never follow a symlink in a parent directory of a tracked path.
@@ -106,7 +118,7 @@ git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' 
     if is_regular_worktree_file "$file"; then
         printf '%s\0' "$file"
     fi
-done | tar -cf - --null -T - | tar -xf - -C "$worktree_snapshot"
+done | COPYFILE_DISABLE=1 tar -cf - --null -T - | COPYFILE_DISABLE=1 tar -xf - -C "$worktree_snapshot"
 gitleaks dir "${options[@]}" "${dir_options[@]}" "$worktree_snapshot"
 
 # Scan each commit's patch, including changes introduced by a merge resolution.
@@ -124,3 +136,31 @@ if [[ -s "$history_log" ]]; then
     echo "Secret history scan failed." >&2
     exit 1
 fi
+
+# Gitleaks 8.30.1 skips SVG files by extension, including SVGs containing text.
+# Flat names avoid path-based exclusions and filename-length limits in the copies.
+svg_snapshot="$snapshot/svg"
+mkdir -p -- "$svg_snapshot"
+
+copy_svg_snapshot() {
+    local source=$1 destination=$2 file count=0
+    mkdir -p -- "$destination"
+    find "$source" -type f -iname '*.svg' -print0 | while IFS= read -r -d '' file; do
+        count=$((count + 1))
+        cp "$file" "$destination/$count.txt" || exit 1
+    done
+}
+
+copy_svg_snapshot "$index_snapshot" "$svg_snapshot/index"
+copy_svg_snapshot "$worktree_snapshot" "$svg_snapshot/worktree"
+
+# First-parent merge diffs also include content created during conflict resolution.
+if ! git log --format= --raw --no-abbrev -z --no-color --no-renames --full-history \
+    --root --diff-merges=first-parent --no-ext-diff --no-textconv --no-notes \
+    --no-show-signature --no-decorate --diff-filter=ACMRT "$range" \
+    -- ':(icase,glob)**/*.svg' | copy_git_blobs "$svg_snapshot/history" flat; then
+    echo "Secret SVG history scan failed." >&2
+    exit 1
+fi
+
+gitleaks dir "${options[@]}" "${dir_options[@]}" "$svg_snapshot"
