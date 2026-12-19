@@ -1,5 +1,6 @@
 """OpenAPI metadata and optional local documentation viewers."""
 
+import json
 import os
 import secrets
 from enum import Enum
@@ -9,12 +10,12 @@ from typing import Any, TypedDict
 import fastapi_offline
 from fastapi import FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from invoices.contracts import Scope
+from invoices.contracts import InvoiceRequest, IssueRequest, Scope
 from invoices.errors import Error
-from invoices.uploads import MULTIPART
+from invoices.uploads import multipart_content
 
 INTRO = """Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.
 
@@ -83,6 +84,79 @@ ERRORS = {
     503: "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
 }
 
+RETRY_HEADER = {
+    "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+    "required": False,
+    "schema": {"type": "integer", "minimum": 1},
+}
+
+MULTIPART_EXAMPLE = INVOICE_EXAMPLE | {
+    "attachments": [{"id": "beleg", "filename": "Beleg.png", "description": "Beispielanlage"}]
+}
+
+
+def multipart_description(model: type[InvoiceRequest]) -> str:
+    """Provide a local, synthetic attachment and the commands that submit it."""
+    data = json.dumps(MULTIPART_EXAMPLE, ensure_ascii=False, indent=2)
+    preparation = f"""
+### Multipart-Beispiel
+
+Das Textfeld `invoice` enthält JSON nach `{model.__name__}`. Die Anlagen-ID
+`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp
+`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.
+`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine
+geschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.
+Einen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten
+Testordner.
+
+```sh
+umask 077
+WORKDIR=$(mktemp -d)
+cd "$WORKDIR"
+python3 - <<'PY'
+import base64
+from pathlib import Path
+
+image = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC")
+Path("Beleg.png").write_bytes(image)
+PY
+cat > invoice.json <<'JSON'
+{data}
+JSON
+```
+
+Die Vorschau lässt sich so abrufen.
+
+```sh
+: "${{INVOICE_URL:?INVOICE_URL setzen}}" "${{AUTH:?AUTH setzen}}"
+curl --fail --config "$AUTH" --dump-header preview.headers --output preview.pdf \\
+  -F 'invoice=<invoice.json;type=application/json' \\
+  -F 'beleg=@Beleg.png;type=image/png' \\
+  "$INVOICE_URL/v1/invoices/preview"
+```"""
+    if model is IssueRequest:
+        preparation += """
+
+Die Vorschau prüfen. Die folgende Ausstellung nur nach ausdrücklicher Freigabe
+ausführen. `KEY` muss eine vorab gesicherte neue Idempotenzkennung enthalten.
+Bei einer Wiederholung denselben Schlüssel und dieselben Daten verwenden.
+
+```sh
+: "${KEY:?KEY setzen}"
+FINGERPRINT=$(awk 'tolower($1) == "x-preview-fingerprint:" {gsub(/\\r/, "", $2); print $2}' preview.headers)
+test -n "$FINGERPRINT" || exit 1
+printf 'Nach Prüfung AUSSTELLEN eingeben: '
+read -r CONFIRM
+test "$CONFIRM" = "AUSSTELLEN" || exit 1
+curl --fail --config "$AUTH" \\
+  -H "Idempotency-Key: $KEY" \\
+  -H "X-Preview-Fingerprint: $FINGERPRINT" \\
+  -F 'invoice=<invoice.json;type=application/json' \\
+  -F 'beleg=@Beleg.png;type=image/png' \\
+  "$INVOICE_URL/v1/invoices"
+```"""
+    return preparation
+
 
 class Operation(TypedDict):
     summary: str
@@ -99,13 +173,18 @@ def operation(
     description: str,
     *,
     example: dict[str, Any] | None = None,
-    multipart: bool = False,
+    multipart_model: type[InvoiceRequest] | None = None,
 ) -> Operation:
     extra: dict[str, Any] = {"x-required-scope": scope}
     if example is not None:
         content = {"application/json": {"example": example}}
-        if multipart:
-            content.update(MULTIPART["requestBody"]["content"])
+        if multipart_model is not None:
+            content.update(
+                multipart_content(
+                    multipart_model, json.dumps(MULTIPART_EXAMPLE, ensure_ascii=False)
+                )
+            )
+            description += "\n" + multipart_description(multipart_model)
         extra["requestBody"] = {"content": content}
     return Operation(
         summary=summary,
@@ -117,7 +196,14 @@ def operation(
 
 
 def errors(*codes: int) -> dict[int | str, dict[str, Any]]:
-    return {code: {"model": Error, "description": ERRORS[code]} for code in codes}
+    return {
+        code: {
+            "model": Error,
+            "description": ERRORS[code],
+            **({"headers": {"Retry-After": RETRY_HEADER}} if code == 503 else {}),
+        }
+        for code in codes
+    }
 
 
 def install_viewers(app: FastAPI) -> None:
@@ -141,6 +227,23 @@ def install_viewers(app: FastAPI) -> None:
         ),
     }
 
+    @app.get("/docs/locale.js", include_in_schema=False)
+    def locale() -> FileResponse:
+        return FileResponse(
+            Path(__file__).parent / "ui" / "docs-locale.js",
+            media_type="text/javascript",
+            headers=headers,
+        )
+
+    def localized(response: HTMLResponse) -> str:
+        script = '<script src="./docs/locale.js" defer></script>'
+        return (
+            bytes(response.body)
+            .decode()
+            .replace("<html>", '<html lang="de">')
+            .replace("</head>", script + "</head>")
+        )
+
     @app.get("/docs", include_in_schema=False)
     def swagger() -> HTMLResponse:
         response = get_swagger_ui_html(
@@ -162,7 +265,7 @@ def install_viewers(app: FastAPI) -> None:
         policy = headers["Content-Security-Policy"].replace(
             "script-src 'self'", f"script-src 'self' 'nonce-{nonce}'"
         )
-        html = bytes(response.body).decode().replace("<script>", f'<script nonce="{nonce}">')
+        html = localized(response).replace("<script>", f'<script nonce="{nonce}">')
         return HTMLResponse(html, headers={**headers, "Content-Security-Policy": policy})
 
     @app.get("/redoc", include_in_schema=False)
@@ -174,5 +277,4 @@ def install_viewers(app: FastAPI) -> None:
             redoc_favicon_url=f"{base}/favicon.png",
             with_google_fonts=False,
         )
-        response.headers.update(headers)
-        return response
+        return HTMLResponse(localized(response), headers=headers)

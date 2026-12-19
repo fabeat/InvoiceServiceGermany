@@ -22,6 +22,7 @@ dependencies = [
   "pillow-heif>=1.1,<2",
   "pypng>=0.20220715.0,<1",
   "fastapi-offline==1.7.7",
+  "pynacl>=1.6.2,<2",
 ]
 
 [project.scripts]

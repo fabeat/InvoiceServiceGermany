@@ -111,6 +111,10 @@ def test_rotating_reference_preserves_target(monkeypatch, target):
     account = uuid4()
     alternative = target.model_copy(update={"secret_key_env": "REPLACEMENT"})
     assert alternative.identity == target.identity
+    assert target.identity == (
+        '{"endpoint":"https://storage.example.org","region":"eu-central-1",'
+        '"bucket":"invoices-test","prefix":"","retention_years":8}'
+    )
     monkeypatch.setenv(
         "ARCHIVE_S3_CONFIG", json.dumps({"accounts": {str(account): alternative.model_dump()}})
     )
@@ -128,3 +132,47 @@ def test_client_error_is_sanitized(monkeypatch, target):
     monkeypatch.setattr("botocore.session.Session.create_client", offline)
     with pytest.raises(ArchiveError, match="S3 client unavailable"), target.open():
         pytest.fail("Invalid client")
+
+
+def _encrypted(target: S3Target, **updates):
+    return target.model_dump() | {
+        "encryption": {"active_key": "version-1", "keys": {"version-1": "MASTER_KEY"}} | updates
+    }
+
+
+@pytest.mark.parametrize(
+    "value", [None, " ", "not-base64", "ä", b64encode(b"short").decode(), "A" * 44]
+)
+def test_encryption_rejects_missing_or_malformed_key(monkeypatch, target, value):
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": _encrypted(target)}))
+    if value is not None:
+        monkeypatch.setenv("MASTER_KEY", value)
+    else:
+        monkeypatch.delenv("MASTER_KEY", raising=False)
+    with pytest.raises(ArchiveError, match="Invalid archive encryption key"):
+        s3_target(uuid4())
+
+
+def test_encryption_rejects_reuse_of_s3_credentials(monkeypatch, target):
+    account = uuid4()
+    other = target.model_dump() | {"access_key_env": "MASTER_KEY"}
+    monkeypatch.setenv(
+        "ARCHIVE_S3_CONFIG",
+        json.dumps({"default": _encrypted(target), "accounts": {str(account): other}}),
+    )
+    with pytest.raises(ArchiveError, match="separate"):
+        s3_target(uuid4())
+
+
+def test_key_rotation_keeps_encrypted_identity_private_and_stable(monkeypatch, target):
+    secret = b64encode(bytes(range(32))).decode()
+    monkeypatch.setenv("MASTER_KEY", secret)
+    monkeypatch.setenv("NEXT_KEY", b64encode(bytes(range(1, 33))).decode())
+    previous = S3Target.model_validate(_encrypted(target))
+    rotated = S3Target.model_validate(
+        _encrypted(target, active_key="v2", keys={"version-1": "MASTER_KEY", "v2": "NEXT_KEY"})
+    )
+    assert previous.identity == rotated.identity != target.identity
+    assert "MASTER_KEY" not in previous.identity and secret not in repr(previous)
+    assert previous.cipher is not None
+    assert secret not in repr(previous.cipher)

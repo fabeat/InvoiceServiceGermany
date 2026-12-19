@@ -96,6 +96,8 @@ def _finish(
         if confirmation is not None:
             receipt = save_receipt(session, row, *confirmation)
             reference = f"{receipt.target_hash}|{receipt.version_id}|{receipt.retain_until}|{receipt.legal_hold}"
+            if receipt.ciphertext_digest is not None:
+                reference += f"|{receipt.ciphertext_digest}"
         record(session, row, error or row.status, "worker", reference)
         return True
 
@@ -136,8 +138,8 @@ def process(db: Engine, archive: LocalArchive, issuer_id: UUID, invoice_id: UUID
             digest = sha256(pdf).hexdigest()
         if digest != sha256(pdf).hexdigest():
             raise ArchiveError("Hash mismatch")
-        with Session(db) as session:
-            destination = destination_for(session, issuer_id, archive)
+        with Session(db) as session, session.begin():
+            destination = destination_for(session, issuer_id, archive, writing=True)
         if isinstance(destination, S3Target):
             with destination.open() as storage:
                 receipt = storage.store(issuer_id, invoice_id, pdf, destination.retention(issued))

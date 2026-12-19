@@ -253,3 +253,33 @@ def test_konfiguriertes_s3_wird_angeboten(archive_ui, monkeypatch):
     monkeypatch.setattr(ui, "get_settings", configured)
     choices = options(client.get("/ui/archive", headers=proxy("owner")).text)
     assert "s3" in choices and "disabled" not in choices["s3"]
+
+
+def test_s3_schutzanzeige_und_veraltete_bestaetigung(archive_ui, monkeypatch):
+    client, _, _ = archive_ui
+    config = {
+        "endpoint": "https://storage.example.org",
+        "region": "eu-central-1",
+        "bucket": "invoice-test",
+        "retention_years": 8,
+        "access_key_env": "ACCESS_KEY",
+        "secret_key_env": "SECRET_KEY",
+    }
+    encrypted = config | {"encryption": {"active_key": "a", "keys": {"a": "TEST_MASTER_KEY"}}}
+    monkeypatch.setenv("TEST_MASTER_KEY", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": encrypted}))
+    page = client.get("/ui/archive", headers=proxy("owner")).text
+    assert 'data-encrypted="true"' in page and "einschließlich XML und Anlagen" in page
+    assert "TEST_MASTER_KEY" not in page and "AQEBAQ" not in page
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": config}))
+    headers = post_headers(client, "owner")
+    changed = client.post(
+        "/ui/archive", headers=headers, json={"mode": "s3", "version": 1, "s3_encrypted": True}
+    )
+    assert changed.status_code == 409 and changed.json()["code"] == "archive_changed"
+    invalid = client.post(
+        "/ui/archive", headers=headers, json={"mode": "local", "version": 1, "s3_encrypted": True}
+    )
+    assert invalid.status_code == 422
+    page = client.get("/ui/archive", headers=proxy("owner")).text
+    assert 'data-encrypted="false"' in page and "ohne clientseitige Verschlüsselung" in page

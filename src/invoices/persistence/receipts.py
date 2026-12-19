@@ -24,6 +24,7 @@ class ArchiveReceipt(Base):
     )
     version_id: Mapped[str] = mapped_column(Text, nullable=False)
     digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    ciphertext_digest: Mapped[str | None] = mapped_column(String(64))
     retain_until: Mapped[int] = mapped_column(BigInteger, nullable=False)
     legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False)
     target_hash: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -73,6 +74,11 @@ def _receipt(record: ArchiveReceipt, row: Invoice, target_hash: str) -> S3Receip
         raise ArchiveError("Invalid archive checksum")
     if record.digest != row.digest:
         raise ArchiveError("Archive checksum does not match the invoice")
+    if record.ciphertext_digest is not None and (
+        not isinstance(record.ciphertext_digest, str)
+        or not _DIGEST.fullmatch(record.ciphertext_digest)
+    ):
+        raise ArchiveError("Invalid ciphertext checksum")
     if type(record.legal_hold) is not bool or type(record.retain_until) is not int:
         raise ArchiveError("Invalid archive receipt")
     try:
@@ -80,7 +86,9 @@ def _receipt(record: ArchiveReceipt, row: Invoice, target_hash: str) -> S3Receip
     except OverflowError as exc:
         raise ArchiveError("Invalid archive retention date") from exc
     _seconds(retain_until)
-    return S3Receipt(record.version_id, record.digest, retain_until, record.legal_hold)
+    return S3Receipt(
+        record.version_id, record.digest, retain_until, record.legal_hold, record.ciphertext_digest
+    )
 
 
 def save_receipt(session: Session, row: Invoice, receipt: S3Receipt, target: str) -> ArchiveReceipt:
@@ -93,6 +101,7 @@ def save_receipt(session: Session, row: Invoice, receipt: S3Receipt, target: str
         invoice_sequence=row.sequence,
         version_id=receipt.version_id,
         digest=receipt.digest,
+        ciphertext_digest=receipt.ciphertext_digest,
         retain_until=_seconds(receipt.retain_until),
         legal_hold=receipt.legal_hold,
         target_hash=target_hash,

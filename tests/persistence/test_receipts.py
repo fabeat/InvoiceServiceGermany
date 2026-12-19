@@ -116,6 +116,8 @@ def test_quittung_folgt_dem_rollback(engine: Engine, belege) -> None:
         ("retain_until", FRIST.replace(microsecond=1)),
         ("retain_until", datetime(1970, 1, 1, tzinfo=UTC)),
         ("retain_until", None),
+        ("ciphertext_digest", "wrong"),
+        ("ciphertext_digest", "A" * 64),
         ("legal_hold", 1),
         ("legal_hold", None),
     ],

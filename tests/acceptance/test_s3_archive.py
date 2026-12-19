@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 from collections.abc import Iterator
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import cache, wraps
@@ -11,12 +12,14 @@ from io import BytesIO
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
 from botocore.session import get_session
 from botocore.validate import validate_parameters
 from fastapi.testclient import TestClient
+from PIL import Image
 from pypdf import PdfReader
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -24,7 +27,9 @@ from sqlalchemy.orm import Session
 from invoices.api import create_app
 from invoices.contracts import Issuer
 from invoices.database import SCOPES, issue_key
+from invoices.documents.validation import check_xml
 from invoices.persistence import create_issuer
+from invoices.persistence.receipts import ArchiveReceipt
 
 
 @cache
@@ -269,10 +274,14 @@ def test_s3_ohne_versionierung_oder_sperre_wird_abgewiesen(s3_api, versioning, l
     assert not state.puts and not root.exists()
 
 
+@pytest.mark.parametrize("encrypted", [False, True])
 def test_timeout_nach_upload_verwendet_vorhandene_version(
-    s3_api, invoice, engine: Engine, monkeypatch: pytest.MonkeyPatch
+    s3_api, invoice, engine: Engine, monkeypatch: pytest.MonkeyPatch, encrypted: bool
 ) -> None:
-    client, keys, _, state, root = s3_api
+    client, keys, issuer_id, state, root = s3_api
+    if encrypted:
+        monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_V1)
+        _set_config(monkeypatch, _encrypted_config())
     assert _select(client, keys["first"]).status_code == 200
     state.timeout_after_put = True
     result = _issue(client, keys["first"], invoice)
@@ -294,7 +303,9 @@ def test_timeout_nach_upload_verwendet_vorhandene_version(
             assert monotonic() < deadline, response.text
             sleep(0.02)
         assert response.json()["sha256"] == record["sha256"]
-        _download(restarted, keys["first"], record["id"])
+        pdf, _ = _download(restarted, keys["first"], record["id"])
+        if encrypted:
+            _assert_encrypted_put(state.puts[0], pdf, issuer_id, record["id"])
     result = _issue(client, keys["first"], invoice)
     assert result.status_code == 200 and result.json()["id"] == record["id"], result.text
     _download(client, keys["first"], record["id"])
@@ -443,3 +454,372 @@ def test_legal_hold_verhindert_abruf_des_bestaetigten_originals_nicht(s3_api, in
     next(iter(state.objects.values()))[0]["ObjectLockLegalHoldStatus"] = "ON"
     assert _download(client, keys["first"], invoice_id) == original
     assert len(state.puts) == 1 and not root.exists()
+
+
+_KEY_V1 = base64.b64encode(bytes(range(32))).decode()
+_KEY_V2 = base64.b64encode(bytes(range(32, 64))).decode()
+_KEY_OTHER = base64.b64encode(bytes(range(64, 96))).decode()
+
+
+def _encrypted_config(active: str = "v1", **keys: str) -> dict[str, Any]:
+    return _config(encryption={"active_key": active, "keys": keys or {"v1": "TEST_ARCHIVE_V1"}})
+
+
+def _set_config(monkeypatch: pytest.MonkeyPatch, default: dict[str, Any], **accounts: Any) -> None:
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": default, "accounts": accounts}))
+
+
+@pytest.fixture
+def encrypted_s3(s3_api, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_V1)
+    monkeypatch.setenv("TEST_ARCHIVE_V2", _KEY_V2)
+    _set_config(monkeypatch, _encrypted_config())
+    return s3_api
+
+
+def _select_encrypted(client: TestClient, token: str, expected: bool = True):
+    return client.put(
+        "/v1/issuer/archive",
+        headers=_headers(token),
+        json={"mode": "s3", "version": 1, "s3_encrypted": expected},
+    )
+
+
+def _assert_encrypted_put(put: dict[str, Any], pdf: bytes, issuer_id: str, invoice_id: str) -> None:
+    body = put["Body"]
+    assert isinstance(body, bytes) and body != pdf
+    assert put["Key"] == f"abc/{issuer_id.replace('-', '')}/{invoice_id.replace('-', '')}.enc"
+    assert put["ContentType"] == "application/octet-stream"
+    assert put["ObjectLockMode"] == "COMPLIANCE" and put["IfNoneMatch"] == "*"
+    assert put["ObjectLockRetainUntilDate"] > datetime.now(UTC) + timedelta(days=7 * 365)
+    assert put["ChecksumSHA256"] == base64.b64encode(hashlib.sha256(body).digest()).decode()
+    assert put["ChecksumAlgorithm"] == "SHA256"
+    assert set(put) == {
+        "Bucket",
+        "Key",
+        "Body",
+        "ContentType",
+        "IfNoneMatch",
+        "ChecksumAlgorithm",
+        "ChecksumSHA256",
+        "ObjectLockMode",
+        "ObjectLockRetainUntilDate",
+    }
+    for private in (b"%PDF-", b"factur-x.xml", _KEY_V1.encode(), _KEY_V2.encode()):
+        assert private not in body
+
+
+def test_verschluesseltes_original_mit_anlage_abruf_und_storno(encrypted_s3, invoice) -> None:
+    client, keys, issuer_id, state, root = encrypted_s3
+    token = keys["first"]
+    auth = _headers(token)
+    settings = _settings(client, token)
+    assert settings["s3_available"] and settings["s3_encrypted"] is True
+    _problem(_select_encrypted(client, token, False), 409, "archive_changed")
+    selected = _select_encrypted(client, token)
+    assert selected.status_code == 200 and selected.json()["s3_encrypted"] is True
+    for value in (_KEY_V1, _KEY_V2, "synthetic-secret"):
+        assert value not in selected.text
+        assert value not in client.get("/v1/issuer/archive", headers=auth).text
+
+    image = BytesIO()
+    Image.new("RGB", (140, 200), "red").save(image, format="PDF")
+    attachment = image.getvalue()
+    payload = invoice | {
+        "attachments": [{"id": "a1", "filename": "Reisekosten.pdf", "description": "Reise"}]
+    }
+    files = {"a1": ("Reisekosten.pdf", attachment, "application/pdf")}
+    issue_headers = _headers(token, "verschluesselte-anlage")
+    data = {"invoice": json.dumps(payload)}
+    preview = client.post("/v1/invoices/preview", headers=auth, data=data, files=files)
+    assert preview.status_code == 200, preview.text
+    issue_headers["X-Preview-Fingerprint"] = preview.headers["x-preview-fingerprint"]
+    issued = client.post("/v1/invoices", headers=issue_headers, data=data, files=files)
+    assert issued.status_code == 200, issued.text
+    record = issued.json()
+    pdf, xml = _download(client, token, record["id"])
+    assert hashlib.sha256(pdf).hexdigest() == record["sha256"]
+    assert check_xml(xml) == []
+    binary = ET.fromstring(xml).find(".//{*}AttachmentBinaryObject")
+    assert binary is not None and base64.b64decode(binary.text or "", validate=True) == attachment
+    path = f"/v1/invoices/{record['id']}"
+    download = client.get(path + "/attachments/a1", headers=auth)
+    assert download.status_code == 200 and download.content == attachment
+    assert client.get(path + "/attachments/a1", headers=_headers(keys["second"])).status_code == 404
+    assert len(state.puts) == 1
+    _assert_encrypted_put(state.puts[0], pdf, issuer_id, record["id"])
+    assert attachment not in state.puts[0]["Body"] and xml not in state.puts[0]["Body"]
+
+    cancellation_headers = _headers(token, "verschluesseltes-storno")
+    reason = {"reason": "Falsche Zuordnung"}
+    cancelled = client.post(path + "/cancellations", headers=cancellation_headers, json=reason)
+    assert cancelled.status_code == 200, cancelled.text
+    credit = cancelled.json()
+    assert credit["original_id"] == record["id"] and credit["gross_cents"] == -record["gross_cents"]
+    credit_pdf, credit_xml = _download(client, token, credit["id"])
+    assert check_xml(credit_xml) == []
+    assert ET.fromstring(credit_xml).find(".//{*}AdditionalReferencedDocument") is None
+    assert len(state.puts) == 2
+    _assert_encrypted_put(state.puts[1], credit_pdf, issuer_id, credit["id"])
+    replay = client.post(path + "/cancellations", headers=cancellation_headers, json=reason)
+    assert replay.status_code == 200 and replay.json()["id"] == credit["id"]
+    assert _download(client, token, record["id"]) == (pdf, xml)
+    assert len(state.puts) == 2 and not root.exists()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "kein-base64!", base64.b64encode(b"x" * 31).decode(), _KEY_V1.rstrip("=")],
+)
+def test_ungueltiger_schluessel_verhindert_auswahl_ohne_klartextfallback(
+    encrypted_s3, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    if value is None:
+        monkeypatch.delenv("TEST_ARCHIVE_V1")
+    else:
+        monkeypatch.setenv("TEST_ARCHIVE_V1", value)
+    settings = _settings(client, keys["first"])
+    assert settings["s3_available"] is False
+    response = _select_encrypted(client, keys["first"])
+    _problem(response, 409, "archive_unavailable")
+    for secret in filter(None, (value, _KEY_V1, "synthetic-secret")):
+        assert secret not in response.text
+    assert _settings(client, keys["first"])["mode"] == "local"
+    assert not state.puts and not root.exists()
+
+
+def test_verschluesselungswahl_und_gebundenes_ziel_koennen_nicht_abgeruestet_werden(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    selected = _select_encrypted(client, token)
+    assert selected.status_code == 200
+    issued = _issue(client, token, invoice)
+    assert issued.status_code == 200, issued.text
+    invoice_id = issued.json()["id"]
+    original = _download(client, token, invoice_id)
+    settings = _settings(client, token)
+    assert settings["locked"] and settings["s3_encrypted"]
+    for mode in ("local", "disabled", "s3"):
+        _problem(_select(client, token, mode, settings["version"]), 409, "archive_locked")
+
+    # Removing encryption from the operator configuration must never redirect a bound account.
+    _set_config(monkeypatch, _config())
+    settings = _settings(client, token)
+    assert settings["s3_encrypted"] and not settings["s3_available"] and settings["locked"]
+    for suffix in ("/pdf", "/xml"):
+        _problem(
+            client.get(f"/v1/invoices/{invoice_id}" + suffix, headers=_headers(token)),
+            503,
+            "archive_unavailable",
+        )
+    _problem(_issue(client, token, invoice, "kein-klartext"), 503, "archive_unavailable")
+    assert len(state.puts) == 1 and not root.exists()
+    _set_config(monkeypatch, _encrypted_config())
+    assert _download(client, token, invoice_id) == original
+
+
+def test_gebundenes_klartextziel_wird_nicht_nachtraeglich_verschluesselt(
+    s3_api, invoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _, state, root = s3_api
+    token = keys["first"]
+    _problem(_select_encrypted(client, token), 409, "archive_changed")
+    assert _select(client, token).status_code == 200
+    issued = _issue(client, token, invoice)
+    assert issued.status_code == 200, issued.text
+    invoice_id = issued.json()["id"]
+    original = _download(client, token, invoice_id)
+    assert state.puts[0]["Key"].endswith(".pdf") and state.puts[0]["Body"] == original[0]
+
+    monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_V1)
+    _set_config(monkeypatch, _encrypted_config())
+    settings = _settings(client, token)
+    assert settings["locked"] and not settings["s3_available"]
+    _problem(
+        client.get(f"/v1/invoices/{invoice_id}/pdf", headers=_headers(token)),
+        503,
+        "archive_unavailable",
+    )
+    _problem(_issue(client, token, invoice, "kein-zielwechsel"), 503, "archive_unavailable")
+    assert len(state.puts) == 1 and not root.exists()
+    _set_config(monkeypatch, _config())
+    assert _download(client, token, invoice_id) == original
+
+
+def test_schluesselrotation_und_isolierte_wiederherstellung(
+    encrypted_s3, invoice, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    assert _select_encrypted(client, token).status_code == 200
+    first = _issue(client, token, invoice)
+    assert first.status_code == 200, first.text
+    first_id = first.json()["id"]
+    original = _download(client, token, first_id)
+
+    _set_config(monkeypatch, _encrypted_config("v2", v1="TEST_ARCHIVE_V1", v2="TEST_ARCHIVE_V2"))
+    second = _issue(client, token, invoice, "nach-rotation")
+    assert second.status_code == 200, second.text
+    second_id = second.json()["id"]
+    second_original = _download(client, token, second_id)
+    assert _download(client, token, first_id) == original
+    assert len(state.puts) == 2
+    next(iter(state.objects.values()))[0]["ObjectLockLegalHoldStatus"] = "ON"
+    backup = deepcopy(state.objects)
+
+    # A missing historical key must fail closed even when the new key works.
+    _set_config(monkeypatch, _encrypted_config("v2", v2="TEST_ARCHIVE_V2"))
+    _problem(
+        client.get(f"/v1/invoices/{first_id}/pdf", headers=_headers(token)),
+        503,
+        "archive_unavailable",
+    )
+    assert _download(client, token, second_id) == second_original
+
+    # Restore the object store and the historical key in a fresh application instance.
+    state.objects.clear()
+    _set_config(monkeypatch, _encrypted_config("v2", v1="TEST_ARCHIVE_V1", v2="TEST_ARCHIVE_V2"))
+    with TestClient(create_app(engine, archive_root=root)) as restored:
+        _problem(
+            restored.get(f"/v1/invoices/{first_id}/xml", headers=_headers(token)),
+            503,
+            "archive_unavailable",
+        )
+        state.objects.update(deepcopy(backup))
+        assert _download(restored, token, first_id) == original
+        assert _download(restored, token, second_id) == second_original
+    assert next(iter(state.objects.values()))[0]["ObjectLockLegalHoldStatus"] == "ON"
+    assert len(state.puts) == 2 and not root.exists()
+
+
+@pytest.mark.parametrize("damage", ["ciphertext", "wrapped_key", "other_invoice"])
+def test_manipulation_mit_passender_s3_pruefsumme_sperrt_ausgabe(
+    encrypted_s3, invoice, damage: str
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    assert _select_encrypted(client, token).status_code == 200
+    first = _issue(client, token, invoice)
+    second = _issue(client, token, invoice, "zweiter-beleg")
+    assert first.status_code == second.status_code == 200, (first.text, second.text)
+    entries = list(state.objects.values())
+    entry = entries[0][0]
+    original = entry["Body"]
+    if damage == "other_invoice":
+        entry["Body"] = entries[1][0]["Body"]
+    else:
+        body = bytearray(original)
+        body[-1 if damage == "ciphertext" else 10] ^= 1
+        entry["Body"] = bytes(body)
+    entry["ChecksumSHA256"] = base64.b64encode(hashlib.sha256(entry["Body"]).digest()).decode()
+    for suffix in ("/pdf", "/xml"):
+        response = client.get(
+            f"/v1/invoices/{first.json()['id']}" + suffix, headers=_headers(token)
+        )
+        _problem(response, 503, "archive_unavailable")
+        assert _KEY_V1 not in response.text
+    assert _download(client, token, second.json()["id"])[0]
+    entry["Body"] = original
+    entry["ChecksumSHA256"] = base64.b64encode(hashlib.sha256(original).digest()).decode()
+    assert _download(client, token, first.json()["id"])[0]
+    assert len(state.puts) == 2 and not root.exists()
+
+
+def test_verschluesselter_konto_override_ist_unabhaengig(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, issuer_id, state, root = encrypted_s3
+    monkeypatch.setenv("OTHER_ARCHIVE_KEY", _KEY_OTHER)
+    override = _encrypted_config(v1="OTHER_ARCHIVE_KEY") | {
+        "endpoint": "https://other.example.org",
+        "bucket": "other-invoices",
+    }
+    _set_config(monkeypatch, _encrypted_config(), **{issuer_id: override})
+    for token in keys.values():
+        assert _select_encrypted(client, token).status_code == 200
+    first = _issue(client, keys["first"], invoice)
+    second = _issue(client, keys["second"], invoice)
+    assert first.status_code == second.status_code == 200, (first.text, second.text)
+    first_original = _download(client, keys["first"], first.json()["id"])
+    second_original = _download(client, keys["second"], second.json()["id"])
+    assert [put["Bucket"] for put in state.puts] == ["other-invoices", "invoice-test"]
+    monkeypatch.delenv("OTHER_ARCHIVE_KEY")
+    _problem(
+        client.get(f"/v1/invoices/{first.json()['id']}/pdf", headers=_headers(keys["first"])),
+        503,
+        "archive_unavailable",
+    )
+    assert _download(client, keys["second"], second.json()["id"]) == second_original
+    monkeypatch.setenv("OTHER_ARCHIVE_KEY", _KEY_OTHER)
+    assert _download(client, keys["first"], first.json()["id"]) == first_original
+    _problem(
+        client.get(f"/v1/invoices/{first.json()['id']}/xml", headers=_headers(keys["second"])),
+        404,
+        "invoice_missing",
+    )
+    assert len(state.puts) == 2 and not root.exists()
+
+
+@pytest.mark.parametrize("loss", ["configuration", "key", "wrong_key"])
+def test_verlust_und_wiederherstellung_sperren_abruf_und_weitere_ausgabe(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch, loss: str
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    assert _select_encrypted(client, token).status_code == 200
+    issued = _issue(client, token, invoice)
+    assert issued.status_code == 200, issued.text
+    invoice_id = issued.json()["id"]
+    original = _download(client, token, invoice_id)
+    if loss == "configuration":
+        monkeypatch.delenv("ARCHIVE_S3_CONFIG")
+    elif loss == "key":
+        monkeypatch.delenv("TEST_ARCHIVE_V1")
+    else:
+        monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_OTHER)
+    for suffix in ("/pdf", "/xml"):
+        response = client.get(f"/v1/invoices/{invoice_id}" + suffix, headers=_headers(token))
+        _problem(response, 503, "archive_unavailable")
+        for secret in (_KEY_V1, _KEY_OTHER, "synthetic-secret"):
+            assert secret not in response.text
+    _problem(_issue(client, token, invoice, "ohne-schluessel"), 503, "archive_unavailable")
+    assert len(state.puts) == 1 and not root.exists()
+    monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_V1)
+    _set_config(monkeypatch, _encrypted_config())
+    assert _download(client, token, invoice_id) == original
+
+
+def test_s3_schutz_bleibt_vor_der_ersten_ausstellung_erhalten(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _, state, _ = encrypted_s3
+    token = keys["first"]
+    assert _select_encrypted(client, token).status_code == 200
+    _set_config(monkeypatch, _config())
+    settings = _settings(client, token)
+    assert settings["s3_encrypted"] and not settings["s3_available"] and not settings["locked"]
+    _problem(_issue(client, token, invoice), 503, "archive_unavailable")
+    _problem(_select(client, token, "s3", 2), 409, "archive_changed")
+    assert not state.puts and _settings(client, token) == settings
+    _set_config(monkeypatch, _encrypted_config())
+    assert _issue(client, token, invoice).status_code == 200
+    assert len(state.puts) == 1 and state.puts[0]["Key"].endswith(".enc")
+
+
+def test_s3_quittung_bindet_beide_pruefsummen(encrypted_s3, engine, invoice) -> None:
+    client, keys, _, state, _ = encrypted_s3
+    token = keys["first"]
+    assert _select_encrypted(client, token).status_code == 200
+    issued = _issue(client, token, invoice).json()
+    with Session(engine) as session:
+        receipt = session.query(ArchiveReceipt).one()
+        assert receipt.digest == issued["sha256"]
+        assert receipt.ciphertext_digest == hashlib.sha256(state.puts[0]["Body"]).hexdigest()
+    for digest in (None, "0" * 64):
+        with Session(engine) as session, session.begin():
+            session.query(ArchiveReceipt).one().ciphertext_digest = digest
+        response = client.get(f"/v1/invoices/{issued['id']}/pdf", headers=_headers(token))
+        _problem(response, 503, "archive_unavailable")

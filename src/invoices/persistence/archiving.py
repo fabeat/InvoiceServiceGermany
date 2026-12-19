@@ -16,6 +16,7 @@ class ArchiveSetting(Base):
     issuer_id: Mapped[UUID] = mapped_column(ForeignKey("issuers.id"), primary_key=True)
     mode: Mapped[str] = mapped_column(String(8), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
+    s3_key_checks: Mapped[str | None] = mapped_column(Text)
     target: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 

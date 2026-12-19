@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 from typing import Literal
@@ -16,6 +17,7 @@ from invoices.persistence.archiving import (
     ArchiveSetting,
     change_setting,
     freeze_setting,
+    lock_issuer,
     read_setting,
 )
 from invoices.s3_config import S3Target, s3_target
@@ -23,7 +25,7 @@ from invoices.s3_config import S3Target, s3_target
 type ArchiveMode = Literal["local", "disabled", "s3"]
 
 
-class ArchiveChange(Record):
+class ArchiveParameters(Record):
     mode: ArchiveMode = Field(
         description="Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher.",
         examples=["local"],
@@ -35,7 +37,21 @@ class ArchiveChange(Record):
     )
 
 
-class ArchiveView(ArchiveChange):
+class ArchiveChange(ArchiveParameters):
+    s3_encrypted: bool | None = Field(
+        default=None,
+        description="Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. Ohne Angabe gilt die Betreiberkonfiguration.",
+        examples=[True],
+    )
+
+
+class ArchiveView(ArchiveParameters):
+    s3_encrypted: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Nur bei s3_available ist ein Ziel verfügbar.",
+        examples=[True],
+    )
     locked: bool = Field(
         description="Zeigt an, ob Archivart und Ziel nach der ersten verbindlichen Ausstellung festgeschrieben sind.",
         examples=[False],
@@ -50,18 +66,37 @@ def local_archive(root: Path | None = None) -> LocalArchive:
     return LocalArchive((root or Path(os.environ.get("ARCHIVE_ROOT", "data/archive"))).absolute())
 
 
+def _key_checks(setting: ArchiveSetting, target: S3Target, *, writing: bool) -> str | None:
+    checks = target.cipher.key_checks(setting.issuer_id) if target.cipher else {}
+    if setting.s3_key_checks is not None:
+        try:
+            previous = json.loads(setting.s3_key_checks)
+        except ValueError:
+            raise ArchiveError("Invalid archive key binding") from None
+        if not checks or not isinstance(previous, dict) or not previous:
+            raise ArchiveError("Missing archive key binding")
+        for label, digest in previous.items():
+            if (writing or label in checks) and checks.get(label) != digest:
+                raise ArchiveError("Missing or changed archive key")
+    return json.dumps(checks, sort_keys=True) if checks else None
+
+
 def _view(setting: ArchiveSetting) -> ArchiveView:
     try:
         target = s3_target(setting.issuer_id)
+        if target:
+            _key_checks(setting, target, writing=True)
     except ArchiveError:
         target = None
+    bound = setting.mode == "s3" and setting.target is not None
+    configured = target is not None and target.encryption is not None
     return ArchiveView.model_validate(
         {
             "mode": setting.mode,
             "version": setting.version,
             "locked": setting.target is not None,
-            "s3_available": target is not None
-            and (setting.mode != "s3" or setting.target in (None, target.identity)),
+            "s3_encrypted": setting.s3_key_checks is not None or (configured and not bound),
+            "s3_available": target is not None and (not bound or setting.target == target.identity),
         }
     )
 
@@ -71,13 +106,17 @@ def get_settings(db: Engine, issuer_id: UUID) -> ArchiveView:
         return _view(read_setting(session, issuer_id))
 
 
-def _check_s3(issuer_id: UUID) -> None:
+def _check_s3(issuer_id: UUID, expected: bool | None) -> S3Target:
     try:
         target = s3_target(issuer_id)
         if target is None:
             raise ArchiveError("Missing S3 target")
+        encrypted = target.encryption is not None
+        if expected is not None and encrypted != expected:
+            raise ArchiveChanged
         with target.open() as storage:
             storage.check_bucket()
+        return target
     except ArchiveError:
         raise Problem(
             409,
@@ -88,15 +127,26 @@ def _check_s3(issuer_id: UUID) -> None:
 
 def update_settings(db: Engine, issuer_id: UUID, changes: ArchiveChange) -> ArchiveView:
     try:
+        target = None
         if changes.mode == "s3":
             current = get_settings(db, issuer_id)
             if current.locked:
                 raise ArchiveLocked
             if current.version != changes.version:
                 raise ArchiveChanged
-            _check_s3(issuer_id)
+            target = _check_s3(issuer_id, changes.s3_encrypted)
+        elif changes.s3_encrypted is not None:
+            raise Problem(422, "invalid_archive", "Die Verschlüsselungsangabe gilt nur für S3.")
         with Session(db) as session, session.begin():
-            return _view(change_setting(session, issuer_id, changes.mode, changes.version))
+            setting = change_setting(session, issuer_id, changes.mode, changes.version)
+            if target:
+                try:
+                    setting.s3_key_checks = _key_checks(setting, target, writing=True)
+                except ArchiveError:
+                    raise ArchiveChanged from None
+            else:
+                setting.s3_key_checks = None
+            return _view(setting)
     except ArchiveLocked:
         raise Problem(
             409, "archive_locked", "Die Archivwahl ist bereits festgeschrieben."
@@ -127,13 +177,24 @@ def freeze_archive(session: Session, issuer_id: UUID, archive: LocalArchive) -> 
     destination, target = _resolve(archive, setting)
     if setting.target is not None and setting.target != target:
         raise ArchiveError("Archive destination changed")
-    freeze_setting(session, issuer_id, target)
+    frozen = freeze_setting(session, issuer_id, target)
+    if isinstance(destination, S3Target):
+        frozen.s3_key_checks = _key_checks(frozen, destination, writing=True)
     return destination is not None
 
 
-def destination_for(session: Session, issuer_id: UUID, archive: LocalArchive) -> Destination:
+def destination_for(
+    session: Session, issuer_id: UUID, archive: LocalArchive, *, writing: bool = False
+) -> Destination:
+    if writing:
+        # A pending upload may be resumed with a newly rotated key.
+        lock_issuer(session, issuer_id)
     setting = read_setting(session, issuer_id)
     destination, target = _resolve(archive, setting)
     if setting.target != target:
         raise ArchiveError("Archive destination not bound")
+    if isinstance(destination, S3Target):
+        checks = _key_checks(setting, destination, writing=writing)
+        if writing:
+            setting.s3_key_checks = checks
     return destination

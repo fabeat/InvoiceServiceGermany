@@ -34,7 +34,7 @@ Schalter in dessen Umgebung setzen und den Prozess neu starten.
 
 | Adresse am direkten Backend | Zweck |
 | --- | --- |
-| [Swagger UI](http://127.0.0.1:8080/docs) | Endpunkte mit „Authorize“ und „Try it out“ ausprobieren |
+| [Swagger UI](http://127.0.0.1:8080/docs) | Endpunkte mit „Autorisieren“ und „Ausprobieren“ ausprobieren |
 | [ReDoc](http://127.0.0.1:8080/redoc) | Modelle und Beispiele lesen |
 | [OpenAPI](http://127.0.0.1:8080/openapi.json) | Vertrag, auch bei abgeschalteten HTML-Ansichten |
 
@@ -110,6 +110,15 @@ und Verlauf anlegen und mit `uv run invoices check-db` prüfen. Migration
 Einstellungen oder Versandaufträgen wird zum Schutz der Daten abgebrochen.
 Für eigene SMTP-Zugänge den [Schlüssel separat sichern](versand.md).
 
+## Migration der Archivverschlüsselung
+
+Beim Wechsel auf `0006` alle Instanzen anhalten, Datenbank sichern und die
+[Archivkonfiguration](archiv.md#clientseitige-verschlüsselung-für-s3) prüfen.
+`uv run invoices migrate` und `uv run invoices check-db` vor dem gemeinsamen
+Neustart ausführen. Alte und neue Versionen niemals parallel betreiben.
+Die zusätzlichen Felder sind für bestehende Belege leer. Ein Downgrade
+mit hinterlegten Schlüsselprüfwerten oder Quittungen für verschlüsselte Objekte bricht ab.
+
 ## Browserprüfung
 
 Die UI hat keinen Build-Schritt. Java, veraPDF, OpenSSL und die
@@ -137,6 +146,7 @@ und Testdatenbanken verwenden getrennte Umgebungsvariablen.
 | Variable | Verwendung |
 | --- | --- |
 | `DATABASE_URL` | Standard `sqlite:///data/invoices.db`, alternativ `mariadb+pymysql://…` oder `mysql+pymysql://…` |
+| `ARCHIVE_S3_CONFIG` | [S3-Ziele und optionale Verschlüsselung](archiv.md#s3-einrichten) mit Verweisen auf separate Umgebungsvariablen |
 | `ARCHIVE_ROOT` | Standard `data/archive`. Privates POSIX-Verzeichnis des Dienstkontos, Modus 0700, keine symbolischen Links. |
 | `TEST_DATABASE_URL` | Ohne Angabe temporäre SQLite-Datei. Für Servertests ausschließlich eine leere, entbehrliche Datenbank mit Namen `invoices_test` in einem isolierten Container verwenden. |
 

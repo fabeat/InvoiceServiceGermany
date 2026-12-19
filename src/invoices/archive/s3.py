@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from invoices.archive.envelope import Envelope
 from invoices.archive.local import ArchiveError
 
 
@@ -18,6 +19,7 @@ class S3Receipt:
     digest: str
     retain_until: datetime
     legal_hold: bool
+    ciphertext_digest: str | None = None
 
 
 @contextmanager
@@ -48,7 +50,9 @@ def _checksum(content: bytes) -> str:
 
 
 class S3Archive:
-    def __init__(self, client: Any, bucket: str, prefix: str) -> None:
+    def __init__(
+        self, client: Any, bucket: str, prefix: str, *, envelope: Envelope | None = None
+    ) -> None:
         if not isinstance(bucket, str) or not bucket:
             raise ArchiveError("Invalid archive bucket")
         if not isinstance(prefix, str) or (prefix and not prefix.endswith("/")):
@@ -56,11 +60,13 @@ class S3Archive:
         self.client = client
         self.bucket = bucket
         self.prefix = prefix
+        self.envelope = envelope
 
     def _key(self, issuer_id: UUID, invoice_id: UUID) -> str:
         if not isinstance(issuer_id, UUID) or not isinstance(invoice_id, UUID):
             raise ArchiveError("Invalid archive identifier")
-        return f"{self.prefix}{issuer_id.hex}/{invoice_id.hex}.pdf"
+        suffix = "enc" if self.envelope else "pdf"
+        return f"{self.prefix}{issuer_id.hex}/{invoice_id.hex}.{suffix}"
 
     def check_bucket(self) -> None:
         with _archive_errors():
@@ -92,7 +98,9 @@ class S3Archive:
             raise ArchiveError("Archive version listing is ambiguous")
         return _version_id(versions[0].get("VersionId"))
 
-    def _fetch(self, key: str, version_id: str, minimum: datetime) -> tuple[bytes, S3Receipt]:
+    def _fetch(
+        self, issuer_id: UUID, invoice_id: UUID, key: str, version_id: str, minimum: datetime
+    ) -> tuple[bytes, S3Receipt]:
         response = self.client.get_object(
             Bucket=self.bucket, Key=key, VersionId=version_id, ChecksumMode="ENABLED"
         )
@@ -120,7 +128,12 @@ class S3Archive:
         # A concurrent write or delete marker can appear while the version is read.
         if self._existing_version(key) != version_id:
             raise ArchiveError("Archive version does not match")
+        ciphertext_digest = None
+        if self.envelope:
+            ciphertext_digest = hashlib.sha256(content).hexdigest()
+            content = self.envelope.decrypt(issuer_id, invoice_id, content)
         return content, S3Receipt(
+            ciphertext_digest=ciphertext_digest,
             version_id=version_id,
             digest=hashlib.sha256(content).hexdigest(),
             retain_until=retained,
@@ -143,21 +156,22 @@ class S3Archive:
                 requested = minimum
                 if requested.microsecond:
                     requested = requested.replace(microsecond=0) + timedelta(seconds=1)
+                body = self.envelope.encrypt(issuer_id, invoice_id, pdf) if self.envelope else pdf
                 result = self.client.put_object(
                     Bucket=self.bucket,
                     Key=key,
-                    Body=pdf,
-                    ContentType="application/pdf",
+                    Body=body,
+                    ContentType="application/octet-stream" if self.envelope else "application/pdf",
                     IfNoneMatch="*",
                     ChecksumAlgorithm="SHA256",
-                    ChecksumSHA256=_checksum(pdf),
+                    ChecksumSHA256=_checksum(body),
                     ObjectLockMode="COMPLIANCE",
                     ObjectLockRetainUntilDate=requested,
                 )
                 version_id = _version_id(result.get("VersionId"))
                 if self._existing_version(key) != version_id:
                     raise ArchiveError("Archive version does not match")
-            content, receipt = self._fetch(key, version_id, minimum)
+            content, receipt = self._fetch(issuer_id, invoice_id, key, version_id, minimum)
             if not hmac.compare_digest(content, pdf):
                 raise ArchiveError("An existing original has different content")
             return receipt
@@ -175,9 +189,13 @@ class S3Archive:
                 raise ArchiveError("Invalid archive receipt")
             version_id = _version_id(receipt.version_id)
             minimum = _utc(receipt.retain_until)
+            if (self.envelope is not None) != (receipt.ciphertext_digest is not None):
+                raise ArchiveError("Archive encryption receipt mismatch")
             if self._existing_version(key) != version_id:
                 raise ArchiveError("Archive version does not match")
-            content, confirmed = self._fetch(key, version_id, minimum)
-            if not hmac.compare_digest(confirmed.digest, receipt.digest):
+            content, confirmed = self._fetch(issuer_id, invoice_id, key, version_id, minimum)
+            if confirmed.ciphertext_digest != receipt.ciphertext_digest or not hmac.compare_digest(
+                confirmed.digest, receipt.digest
+            ):
                 raise ArchiveError("Archive checksum does not match")
             return content

@@ -19,7 +19,7 @@ beschreibt die offenen Nachweise.
 | Terminal oder Agent verwenden | [CLI](docs/cli.md) und [LLM-Skill](.agents/skills/invoice-service-germany/SKILL.md) |
 | Rechnungen im Browser bearbeiten | [Anmeldung, Rechte und Bedienung](docs/oberflaeche.md) |
 | Belege ergänzen | [PDF- und Bildanlagen](docs/anlagen.md) |
-| Unternehmen konfigurieren | [Archivierung und S3 Object Lock](docs/archiv.md) und [SMTP-Versand](docs/versand.md) |
+| Unternehmen konfigurieren | [Archivierung, S3 Object Lock und Verschlüsselung](docs/archiv.md) und [SMTP-Versand](docs/versand.md) |
 | Entwickeln und aktualisieren | [Prüfungen, CI und Migrationen](docs/entwicklung.md) |
 
 ## Lokal ausprobieren
@@ -124,6 +124,8 @@ Berechtigung zur Steuerbefreiung und den Leistungszeitpunkt nicht selbst.
 
 [JSON-Schema für Aufträge](schemas/invoice.v1.json) ·
 [JSON-Schema für Aussteller](schemas/issuer.v1.json)
+
+[Offene Aufgaben und Buchhaltungsexport](docs/todo.md)
 
 ## Mitarbeit
 

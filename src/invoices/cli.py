@@ -44,6 +44,12 @@ def main() -> None:
         if action == "set-archive":
             command.add_argument("mode", choices=("local", "disabled", "s3"))
             command.add_argument("--version", type=int, required=True)
+            command.add_argument(
+                "--require-encryption",
+                action="store_true",
+                default=None,
+                help="S3 nur mit clientseitiger Verschlüsselung wählen",
+            )
     for action in ("get-smtp", "set-smtp"):
         subs.add_parser(action).add_argument("issuer_id", type=UUID)
     key = subs.add_parser("create-key")
@@ -115,7 +121,9 @@ def main() -> None:
             if args.action == "get-archive":
                 settings = get_settings(engine, args.issuer_id)
             else:
-                changes = ArchiveChange(mode=args.mode, version=args.version)
+                changes = ArchiveChange(
+                    mode=args.mode, version=args.version, s3_encrypted=args.require_encryption
+                )
                 settings = update_settings(engine, args.issuer_id, changes)
             print(settings.model_dump_json())
             return

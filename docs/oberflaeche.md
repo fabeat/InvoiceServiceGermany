@@ -233,5 +233,8 @@ Nur `editor` mit explizitem `"manage_archive": true` in `UI_ACCESS` erhält
 den Bereich **Archivierung** in den Einstellungen und Zugriff auf
 `/ui/archive`. Diese Berechtigung gilt unabhängig von der Profilpflege.
 Sie erlaubt das Ändern der Archivwahl bis zur ersten verbindlich gespeicherten
-Rechnung. Bei einem Konflikt die Seite neu laden und die
+Rechnung. **S3 · verschlüsselt** bestätigt, dass der Dienst die PDF vor dem
+Upload verschlüsselt. Schlüssel verwaltet der Betreiber gemäß der
+[Archivanleitung](archiv.md#clientseitige-verschlüsselung-für-s3).
+Bei einem Konflikt die Seite neu laden und die
 [Archivwahl](vertraege.md#archivwahl-je-unternehmenskonto) prüfen.

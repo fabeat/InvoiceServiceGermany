@@ -15,6 +15,21 @@
               "local"
             ]
           },
+          "s3_encrypted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. Ohne Angabe gilt die Betreiberkonfiguration.",
+            "examples": [
+              true
+            ],
+            "title": "S3 Encrypted"
+          },
           "version": {
             "description": "Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen.",
             "examples": [
@@ -64,6 +79,15 @@
               false
             ],
             "title": "S3 Available",
+            "type": "boolean"
+          },
+          "s3_encrypted": {
+            "default": false,
+            "description": "Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Nur bei s3_available ist ein Ziel verfügbar.",
+            "examples": [
+              true
+            ],
+            "title": "S3 Encrypted",
             "type": "boolean"
           },
           "version": {
@@ -1058,16 +1082,10 @@
       },
       "IssuerPatch": {
         "additionalProperties": false,
+        "minProperties": 1,
         "properties": {
           "city": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Label"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "$ref": "#/components/schemas/Label",
             "description": "Neuer Ort des Ausstellers.",
             "examples": [
               "Hamburg"
@@ -1087,101 +1105,64 @@
           "iban": {
             "anyOf": [
               {
+                "pattern": "^DE[0-9]{20}$",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen.",
+            "description": "Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. Die Prüfziffer wird geprüft.",
             "title": "Iban"
           },
           "name": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Label"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "$ref": "#/components/schemas/Label",
             "description": "Neuer Name oder neue Firma des Ausstellers.",
             "examples": [
               "Beispielstudio GmbH"
             ]
           },
           "payment_terms_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "Neues Standardzahlungsziel in Kalendertagen ab Rechnungsdatum.",
             "examples": [
               14
             ],
-            "title": "Payment Terms Days"
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Payment Terms Days",
+            "type": "integer"
           },
           "postal_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "description": "Neue fünfstellige deutsche Postleitzahl des Ausstellers.",
             "examples": [
               "20095"
             ],
-            "title": "Postal Code"
+            "pattern": "^[0-9]{5}$",
+            "title": "Postal Code",
+            "type": "string"
           },
           "street": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Label"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "$ref": "#/components/schemas/Label",
             "description": "Neue Straße und Hausnummer des Ausstellers.",
             "examples": [
               "Musterweg 1"
             ]
           },
           "tax_category": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TaxCategory"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "$ref": "#/components/schemas/TaxCategory",
             "description": "Neue steuerliche Einordnung des Ausstellers.",
             "examples": [
               "standard"
             ]
           },
           "tax_number": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Neue Steuernummer des Ausstellers.",
+            "description": "Neue Steuernummer des Ausstellers. Sie muss 10 bis 13 Ziffern enthalten.",
             "examples": [
               "22/123/45678"
             ],
-            "title": "Tax Number"
+            "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
+            "title": "Tax Number",
+            "type": "string"
           }
         },
         "title": "IssuerPatch",
@@ -1723,7 +1704,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1738,7 +1729,7 @@
         "x-required-scope": "invoice:read"
       },
       "post": {
-        "description": "Erforderliches Recht: `invoice:issue`.\n\nErzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.",
+        "description": "Erforderliches Recht: `invoice:issue`.\n\nErzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `IssueRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices/preview\"\n```\n\nDie Vorschau prüfen. Die folgende Ausstellung nur nach ausdrücklicher Freigabe\nausführen. `KEY` muss eine vorab gesicherte neue Idempotenzkennung enthalten.\nBei einer Wiederholung denselben Schlüssel und dieselben Daten verwenden.\n\n```sh\n: \"${KEY:?KEY setzen}\"\nFINGERPRINT=$(awk 'tolower($1) == \"x-preview-fingerprint:\" {gsub(/\\r/, \"\", $2); print $2}' preview.headers)\ntest -n \"$FINGERPRINT\" || exit 1\nprintf 'Nach Prüfung AUSSTELLEN eingeben: '\nread -r CONFIRM\ntest \"$CONFIRM\" = \"AUSSTELLEN\" || exit 1\ncurl --fail --config \"$AUTH\" \\\n  -H \"Idempotency-Key: $KEY\" \\\n  -H \"X-Preview-Fingerprint: $FINGERPRINT\" \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices\"\n```",
         "operationId": "issue_v1_invoices_post",
         "parameters": [
           {
@@ -1810,14 +1801,27 @@
               }
             },
             "multipart/form-data": {
+              "encoding": {
+                "invoice": {
+                  "contentType": "application/json"
+                }
+              },
               "schema": {
                 "additionalProperties": {
+                  "description": "Originaldatei mit dem in attachments angegebenen Dateinamen und Medientyp.",
                   "format": "binary",
                   "type": "string"
                 },
                 "properties": {
                   "invoice": {
-                    "description": "Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF.",
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/IssueRequest"
+                    },
+                    "description": "JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID.",
+                    "examples": [
+                      "{\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}"
+                    ],
                     "type": "string"
                   }
                 },
@@ -1866,7 +1870,8 @@
                 }
               },
               "Retry-After": {
-                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -1955,7 +1960,8 @@
             "description": "Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen.",
             "headers": {
               "Retry-After": {
-                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -1978,7 +1984,7 @@
     },
     "/v1/invoices/preview": {
       "post": {
-        "description": "Erforderliches Recht: `invoice:preview`.\n\nErzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
+        "description": "Erforderliches Recht: `invoice:preview`.\n\nErzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `InvoiceRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices/preview\"\n```",
         "operationId": "preview_v1_invoices_preview_post",
         "parameters": [
           {
@@ -2036,14 +2042,27 @@
               }
             },
             "multipart/form-data": {
+              "encoding": {
+                "invoice": {
+                  "contentType": "application/json"
+                }
+              },
               "schema": {
                 "additionalProperties": {
+                  "description": "Originaldatei mit dem in attachments angegebenen Dateinamen und Medientyp.",
                   "format": "binary",
                   "type": "string"
                 },
                 "properties": {
                   "invoice": {
-                    "description": "Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF.",
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/InvoiceRequest"
+                    },
+                    "description": "JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID.",
+                    "examples": [
+                      "{\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}"
+                    ],
                     "type": "string"
                   }
                 },
@@ -2068,8 +2087,22 @@
             },
             "description": "PDF-Entwurf mit Freigabefingerabdruck.",
             "headers": {
+              "Cache-Control": {
+                "description": "Die Antwort darf nicht zwischengespeichert werden.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
               "Content-Digest": {
                 "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Vorschau zur Anzeige im Browser mit festem Dateinamen.",
+                "example": "inline; filename=\"entwurf.pdf\"",
                 "schema": {
                   "type": "string"
                 }
@@ -2151,7 +2184,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2243,7 +2286,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2311,8 +2364,22 @@
             },
             "description": "Binärdaten der eingebetteten Anlage.",
             "headers": {
+              "Cache-Control": {
+                "description": "Die Antwort darf nicht zwischengespeichert werden.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
               "Content-Digest": {
                 "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Download mit filename* in UTF-8. Nach der Konvertierung kann die Dateiendung .jpg sein.",
+                "example": "attachment; filename*=UTF-8''Beleg.png",
                 "schema": {
                   "type": "string"
                 }
@@ -2377,7 +2444,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2473,7 +2550,8 @@
                 }
               },
               "Retry-After": {
-                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -2562,7 +2640,8 @@
             "description": "Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen.",
             "headers": {
               "Retry-After": {
-                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -2664,7 +2743,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2809,7 +2898,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2854,8 +2953,22 @@
             },
             "description": "Gespeichertes Original als PDF.",
             "headers": {
+              "Cache-Control": {
+                "description": "Die Antwort darf nicht zwischengespeichert werden.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
               "Content-Digest": {
                 "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Download mit Rechnungsnummer und der Endung .pdf.",
+                "example": "attachment; filename=\"RE-2026-000001.pdf\"",
                 "schema": {
                   "type": "string"
                 }
@@ -2920,7 +3033,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2965,8 +3088,22 @@
             },
             "description": "Gespeichertes Original als XML.",
             "headers": {
+              "Cache-Control": {
+                "description": "Die Antwort darf nicht zwischengespeichert werden.",
+                "schema": {
+                  "const": "no-store",
+                  "type": "string"
+                }
+              },
               "Content-Digest": {
                 "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Download mit Rechnungsnummer und der Endung .xml.",
+                "example": "attachment; filename=\"RE-2026-000001.xml\"",
                 "schema": {
                   "type": "string"
                 }
@@ -3031,7 +3168,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3099,7 +3246,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3216,7 +3373,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3284,7 +3451,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3384,7 +3561,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3500,7 +3687,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3568,7 +3765,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3668,7 +3875,17 @@
                 }
               }
             },
-            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [

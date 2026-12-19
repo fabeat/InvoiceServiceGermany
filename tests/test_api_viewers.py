@@ -21,6 +21,7 @@ def test_dokumentationsseiten_sind_optional_und_lokal(setting, monkeypatch, tmp_
         assert all(path.startswith("/v1/") for path in app.openapi()["paths"])
         assert client.get("/v1/issuer").status_code == 401
         assert client.get("/ui/").status_code == 404
+        assert client.get("/docs/locale.js").status_code == (200 if setting == "true" else 404)
         for path in ("/docs", "/redoc"):
             response = client.get(path)
             if setting != "true":
@@ -30,6 +31,8 @@ def test_dokumentationsseiten_sind_optional_und_lokal(setting, monkeypatch, tmp_
             assert response.headers["cache-control"] == "no-store"
             assert "connect-src 'self'" in response.headers["content-security-policy"]
             assert "https://" not in response.text
+            assert '<script src="./docs/locale.js" defer>' in response.text
+            assert '<html lang="de">' in response.text
             assert "./openapi.json" in response.text
             if path == "/docs":
                 assert '"validatorUrl": null' in response.text

@@ -734,26 +734,66 @@ async function checkFlow(page, origin, observations) {
 async function checkApiDocs(context, origin) {
   const page = await context.newPage();
   const errors = [];
+  let specification;
   page.on("pageerror", error => errors.push(error.message));
   await page.route(/^https?:/, async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== origin || route.request().headers()["x-ui-proxy-secret"]) {
+    if (url.origin !== origin || route.request().headers()["x-ui-proxy-secret"] ||
+        !["/docs", "/redoc", "/openapi.json"].includes(url.pathname) && !url.pathname.startsWith("/docs/")) {
       errors.push("Unexpected documentation request");
       await route.abort();
       return;
     }
     const response = await route.fetch({ maxRedirects: 0 });
     assert.equal(response.status(), 200);
+    if (url.pathname === "/openapi.json") specification = await response.json();
     await route.fulfill({ response });
   });
   try {
     await page.goto(`${origin}/docs`);
     await page.getByText("Rechnung verbindlich ausstellen", { exact: true }).filter({ visible: true }).first().waitFor();
     assert.equal(await page.locator(".opblock").count(), 17);
-    await page.getByText("PDF-Vorschau erstellen", { exact: true }).first().click();
-    await page.getByText("invoice:preview", { exact: true }).first().waitFor();
+    await page.getByPlaceholder("Nach Schlagwort filtern").waitFor();
+    await page.locator(".auth-wrapper").getByRole("button", { name: "Autorisieren" }).click();
+    const dialog = page.locator(".dialog-ux");
+    await dialog.getByText("Verfügbare Autorisierungen", { exact: true }).waitFor();
+    const key = dialog.locator("#api_key_value");
+    await key.fill("synthetisch-Authorize-Responses");
+    assert.equal(await key.inputValue(), "synthetisch-Authorize-Responses");
+    await dialog.getByRole("button", { name: "Schließen" }).click();
+    await dialog.waitFor({ state: "hidden" });
+
+    const operation = page.locator(".opblock").filter({ hasText: "PDF-Vorschau erstellen" });
+    await operation.getByText("PDF-Vorschau erstellen", { exact: true }).click();
+    await operation.getByText("invoice:preview", { exact: true }).first().waitFor();
+    await operation.getByRole("button", { name: "Ausprobieren" }).click();
+    await operation.getByRole("button", { name: "Ausführen" }).waitFor();
+    await operation.getByText("Antworten", { exact: true }).first().waitFor();
+    const example = specification.paths["/v1/invoices/preview"].post.requestBody.content["application/json"].example;
+    const body = operation.locator("textarea.body-param__text");
+    assert.deepEqual(JSON.parse(await body.inputValue()), example);
+    const edited = { ...example, external_reference: "Authorize Responses Search..." };
+    await body.fill(JSON.stringify(edited, null, 2));
+    assert.deepEqual(JSON.parse(await body.inputValue()), edited);
+    await operation.getByRole("button", { name: "Abbrechen" }).click();
+
     await page.goto(`${origin}/redoc`);
     await page.getByText("Rechnung verbindlich ausstellen", { exact: true }).filter({ visible: true }).first().waitFor();
+    const search = page.getByPlaceholder("Suchen …");
+    await search.waitFor();
+    assert.equal(await search.getAttribute("aria-label"), "Suchen");
+    await search.fill("PDF-Vorschau");
+    await page.getByRole("search").getByRole("menuitem", { name: "PDF-Vorschau erstellen" }).waitFor();
+    assert.equal(await search.inputValue(), "PDF-Vorschau");
+    await search.fill("");
+    await page.locator("a[download]").filter({ hasText: "Herunterladen" }).waitFor();
+    await page.waitForFunction(reference => Array.from(document.querySelectorAll(".redoc-json code"))
+      .some(code => code.textContent.includes(reference)), example.external_reference);
+    const samples = await page.locator(".redoc-json code").allTextContents();
+    const sample = samples.map(text => {
+      try { return JSON.parse(text); } catch { return null; }
+    }).find(value => value?.external_reference === example.external_reference);
+    assert.deepEqual(sample, example);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

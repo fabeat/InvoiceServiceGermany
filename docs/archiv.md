@@ -12,7 +12,8 @@ Ein Konto ist der Aussteller. Ein Rechnungsempfänger hat keinen Zugriff auf die
 | `disabled` | Der Client archiviert. Der Dienst behält Rechnungsdaten und PDF, prüft den Hash und extrahiert das XML beim Abruf. |
 | `s3` | Versionierter Bucket mit Object Lock. Der Dienst fordert für jedes Objekt explizit `COMPLIANCE` und ein absolutes Sperrende an und prüft das Ergebnis. |
 
-Nur die unveränderte ZUGFeRD-PDF liegt im Archiv. Ihr XML bleibt extrahierbar.
+Das Archiv enthält pro Beleg die vollständige ZUGFeRD-PDF, bei Bedarf
+[clientseitig verschlüsselt](#clientseitige-verschlüsselung-für-s3). Ihr XML bleibt extrahierbar.
 Darin enthaltene [PDF- und Bildanlagen](anlagen.md) teilen sich Aufbewahrung,
 Zugriff und Integritätsprüfung mit der Rechnung. Beim Wiederherstellungstest
 die ausgegebenen Anlagen aus dem XML abrufen und mit bekannten Prüfsummen der
@@ -73,6 +74,7 @@ Der Dienst verwendet HTTPS, S3-Pfadadressierung und Signature V4. Das optionale
 Präfix besteht aus mit `/` abgeschlossenen Segmenten mit Buchstaben, Ziffern,
 Unterstrich und Bindestrich. Der Schlüssel darunter lautet
 `<Aussteller-UUID ohne Bindestriche>/<Beleg-UUID ohne Bindestriche>.pdf`.
+Bei clientseitiger Verschlüsselung lautet die Endung `.enc`.
 Endpunkt, Region, Bucket, Präfix und Frist gehören zur festen Konfiguration.
 Auch eine Änderung der globalen Vorgabe darf bestehende Konten nicht umleiten.
 Deren bisheriges Ziel vor dem Wechsel als Konto-Override eintragen.
@@ -108,7 +110,8 @@ Fristablauf. Verlängerungen, laufende Verfahren und Legal Holds separat überwa
 * Ein [bedingtes PUT](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html)
   verwendet `If-None-Match: *`. Der Dienst liest die einzige Version zurück
   und prüft ID, Bytes, SHA-256, Modus und Frist. Die Quittung hält den
-  Zielhash, die Version, den Digest, die bestätigte Sperrfrist in UTC-Sekunden
+  Zielhash, die Version, den SHA-256-Wert des Originals, gegebenenfalls
+  den SHA-256-Wert des verschlüsselten Objekts, die bestätigte Sperrfrist in UTC-Sekunden
   und den gemeldeten aktiven Legal Hold fest. Fehlt der Hold-Header, ist
   kein aktiver Hold nachgewiesen. Ein Hold ersetzt keine Compliance-Sperre.
 * Bei HTTP 202 mit `archive_pending` den Status unter `Location` abfragen.
@@ -123,50 +126,120 @@ Fristablauf. Verlängerungen, laufende Verfahren und Legal Holds separat überwa
   Sperrfristen, Versionslisten und Wiederherstellung beim Anbieter prüfen.
   Es gibt keine GoBD-Freigabe.
 
-## Planung · Optionale clientseitige Verschlüsselung für S3
+## Clientseitige Verschlüsselung für S3
 
-**Vorschlag, heute nicht implementiert.** Optional soll der S3-Anbieter den
-Inhalt archivierter Rechnungen ohne Zugriff auf die Schlüssel nicht lesen
-können. Objektgröße, Zeitpunkte und Zugriffsmuster bleiben sichtbar. Die
-folgenden Schritte und Kriterien stehen zur Entscheidung an.
+Standardmäßig ist diese Funktion aus. Mit ihr verlässt die gesamte PDF
+einschließlich XML, Logo und Anlagen den Dienst in Richtung S3 nur verschlüsselt.
+Object Lock im Modus `COMPLIANCE` bleibt erforderlich. S3 sieht weiterhin
+Bucket, Präfix, Aussteller- und Beleg-UUID, Schlüsselkennung, Größe, Zeitpunkte
+und Sperrdaten. Der Dienst und seine Datenbank haben Zugriff auf das Original.
+Datenbanksicherungen, Downloads, E-Mails und Exporte separat schützen.
 
-- Die vollständige PDF einschließlich XML und Anlagen vor dem Upload lokal
-  authentifiziert verschlüsseln. Eine etablierte Bibliothek für
-  Envelope-Verschlüsselung verwenden. Jedes Objekt erhält einen zufälligen
-  Datenschlüssel, der mit einem getrennt verwalteten, unternehmensbezogenen
-  Schlüssel geschützt wird. Schlüsselverwaltung und Zugriffsrechte liegen
-  außerhalb des S3-Anbieters. Kein Klartext-Fallback bei Fehlern.
-- Formatversion und stabilen Konto-, Beleg- und Objektkontext authentifizieren.
-  Die erst nach dem Upload bekannte S3-Version in der geschützten Quittung an
-  diesen Kontext binden und beim Lesen prüfen. S3-Metadaten und Objektnamen auf
-  das technisch Nötige begrenzen. `COMPLIANCE` und Sperrende bleiben unverändert
-  wirksam und werden für die konkrete Version geprüft.
-- Klartext- und Geheimtext-Prüfsummen getrennt führen. Nach einem Timeout die
-  vorhandene Version abrufen, authentifizieren, entschlüsseln und mit dem
-  gespeicherten Original vergleichen. Zufällige Verschlüsselung erzeugt bei
-  erneutem Verschlüsseln andere Bytes. Nur bei sicher festgestellter Abwesenheit
-  erneut bedingt schreiben. Unklare Zustände bleiben gesperrt.
-- Die Datenbank enthält heute eine Originalkopie. Ihren Schutz sowie den von
-  Sicherungen, Exporten und Schlüsselmaterial gesondert planen. Rotation und
-  Wiederherstellung müssen alte Schlüsselversionen berücksichtigen. Solange
-  Sperrfristen oder Legal Holds gelten, müssen Belege entschlüsselbar bleiben.
-  Gesperrte Objekte lassen sich zur Rotation nicht einfach ersetzen.
+### Einrichtung
 
-**Abnahme bei Umsetzung** — Synthetische Belege lassen sich samt XML und Anlagen
-bytegenau wiederherstellen. Falscher Kontokontext, manipulierte Daten, fehlende
-Schlüssel und unklare Versionen scheitern ohne Klartext-Upload oder Ausgabe.
-Timeouts erzeugen keine zweite Version. Rotation und isolierter Restore mit
-alten Schlüsselversionen und Legal Hold werden geprüft. Der Anbieter erhält
-keinen Entschlüsselungsschlüssel; Klartext und Schlüssel erscheinen nicht in
-Objektmetadaten oder Protokollen.
+1. Einen zufälligen 32-Byte-Schlüssel außerhalb des S3-Anbieters erzeugen und
+   getrennt sichern. In einer geschützten Umgebung liefert etwa
+   `openssl rand -base64 32` die nötige Standard-Base64-Darstellung mit Padding.
+   Den Wert ohne Zeilenumbruch ausschließlich über die Geheimnisverwaltung an
+   alle Instanzen liefern. Keine Passwörter, S3-Zugangsdaten oder SMTP-Schlüssel
+   wiederverwenden. Pro Unternehmen sind separate Schlüssel möglich.
+2. In `ARCHIVE_S3_CONFIG` das folgende Feld dem vollständigen Ziel unter
+   `default` oder `accounts` hinzufügen. Ein Kontoeintrag ersetzt die gesamte
+   Vorgabe einschließlich der Verschlüsselung. Die Werte unter `keys` sind
+   Namen von Umgebungsvariablen. Als öffentliche Kennung 1 bis 32 ASCII-Zeichen
+   aus Buchstaben, Ziffern, Unterstrich und Bindestrich wählen.
 
-**Offen** bleiben Aktivierung und Bindung je Konto, Umgang mit bestehenden
-Konten und bereits gesperrten Klartextobjekten, Schlüsseldienst und Zuständigkeit
-für Wiederherstellung sowie das Format für Schlüsselrotation. Bestehende
-Objekte können während ihrer Sperre nicht ersetzt werden. Vor einer Umsetzung
-auch den Schutz der Datenbankkopie und der Sicherungen entscheiden.
+```json
+{
+  "encryption": {
+    "active_key": "v1",
+    "keys": {"v1": "INVOICE_ARCHIVE_V1"}
+  }
+}
+```
 
-Technische Grundlagen bieten die [S3-Dokumentation zur clientseitigen
-Verschlüsselung](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingClientSideEncryption.html)
-und die [Dokumentation zur Verwaltung von Object
-Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html).
+3. Alle Instanzen einheitlich konfigurieren und neu starten. Vor der ersten
+   Ausstellung das Ziel kontrollieren und mit der gelesenen Version auswählen.
+   Beispiel für Version 1 mit verpflichtender Verschlüsselung aus Sicht des Clients.
+
+```bash
+uv run invoices get-archive "$ISSUER_ID"
+uv run invoices set-archive "$ISSUER_ID" s3 --version 1 --require-encryption
+```
+
+Die [API](vertraege.md#archivwahl-je-unternehmenskonto) erlaubt dieselbe
+Prüfung mit `s3_encrypted: true`. Die UI übermittelt die angezeigte Erwartung.
+Bereits die Auswahl merkt sich Prüfwerte der Schlüssel. Ein versehentlich
+entferntes Verschlüsselungsfeld kann dann keine Klartextausstellung auslösen.
+Bis zur ersten Speicherung lässt sich die Archivwahl explizit ändern.
+
+**Bestandsschutz.** Die Verschlüsselungsart gehört zum festen Archivziel.
+Bestehende gebundene Konten behalten ihre bisherige Konfiguration. Vor einer
+globalen Umstellung für sie vollständige Ausnahmen unter `accounts` einrichten.
+Ein Wechsel nach der ersten Speicherung erfordert ein neues Unternehmenskonto.
+Migration `0006` schreibt keine alten Objekte um. Die
+[Upgrade-Anleitung](entwicklung.md#migration-der-archivverschlüsselung) beachten.
+
+### Schlüsselwechsel und Wiederherstellung
+
+Einen neuen Schlüssel unter einer neuen Kennung hinzufügen. Zuerst alle
+Instanzen mit beiden Versionen ausstatten, anschließend `active_key` wechseln.
+Eine vorhandene Kennung darf nie mit einem anderen Schlüssel belegt werden.
+
+```json
+{
+  "encryption": {
+    "active_key": "v2",
+    "keys": {"v1": "INVOICE_ARCHIVE_V1", "v2": "INVOICE_ARCHIVE_V2"}
+  }
+}
+```
+
+Neue Uploads nutzen die aktive Version. Bereits abgelegte Objekte behalten
+ihre Version. Der Dienst prüft je Konto die gespeicherten SHA-256-Werte der
+abgeleiteten Schlüssel. Fehlende oder geänderte registrierte Schlüssel
+blockieren weitere Schreibvorgänge. Eine fehlende Umgebungsvariable für eine
+konfigurierte Kennung macht das Ziel unbenutzbar. Bei einem Fehler die
+ursprüngliche Konfiguration und die richtigen Schlüssel wiederherstellen.
+Es gibt keinen Rückfall auf unverschlüsselte Speicherung.
+
+Schlüssel aller Versionen so lange getrennt und wiederherstellbar halten,
+wie Originale oder Sicherungen benötigt werden, auch bei verlängerten Sperren.
+Die Wiederherstellung von Datenbank, Zielkonfiguration, Schlüsseln und Objekten
+in einer isolierten Umgebung testen. Für jede Schlüsselversion PDF, XML und
+Anlagen abrufen und die Prüfsummen abgleichen. Ohne zugehörige Schlüssel
+lässt sich der verschlüsselte S3-Bestand allein nicht wiederherstellen.
+
+### Speicherformat und Prüfung
+
+Der Dienst verwendet [PyNaCl Aead](https://pynacl.readthedocs.io/en/latest/secret/)
+mit [XChaCha20-Poly1305](https://doc.libsodium.org/secret-key_cryptography/aead/chacha20-poly1305/xchacha20-poly1305_construction).
+Für jede PDF erzeugt er einen zufälligen 256-Bit-Datenschlüssel. Diesen schützt
+ein pro Konto abgeleiteter Schlüssel. Beide Operationen erhalten jeweils eine
+frische zufällige 192-Bit-Nonce. Der Betreiber behält die Schlüssel außerhalb
+des Speicherdienstes, wie bei [clientseitiger S3-Verschlüsselung](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingClientSideEncryption.html)
+üblich. Das Dateiformat ist projektspezifisch.
+
+* Der Kopf besteht aus ASCII `ISGE`, Versionsbyte `0x01`, einem Byte für die
+  Kennungslänge und der ASCII-Kennung. Es folgen der geschützte Datenschlüssel
+  (72 Byte) und die verschlüsselte PDF. Jeder Block enthält in dieser Reihenfolge
+  Nonce (24 Byte), verschlüsselte Nutzdaten und Authentifizierungstag (16 Byte).
+  S3 erhält `application/octet-stream`.
+* Die Schlüsselableitung verwendet HKDF-SHA256 mit dem Schlüssel der Kennung,
+  32 Byte Ausgabe, Salt `invoice-service-germany/archive/envelope/v1` und Info
+  `issuer-kek`, Nullbyte und 16 binären Bytes der Aussteller-UUID.
+* Der authentifizierte Kontext besteht aus Kopf, Länge der Zielkennung
+  (4 Byte, Big Endian), Zielkennung in UTF-8 und den jeweils 16 binären Bytes
+  der Aussteller- und Beleg-UUID in Netzwerkreihenfolge. Die exakte Zielkennung
+  aus der Datenbank beginnt mit `xchacha20-poly1305-v1:` vor dem kompakten JSON
+  aus `endpoint`, `region`, `bucket`, `prefix` und `retention_years` in dieser
+  Reihenfolge. Vor dem Kontext stehen als zusätzliche authentifizierte Daten
+  jeweils `wrap` oder `payload` und ein Nullbyte.
+* Nach einem unklaren Upload prüft der Dienst die vorhandene Objektversion
+  und vergleicht das entschlüsselte Original bytegenau. Er erzeugt zum Vergleich
+  keine zweite verschlüsselte Fassung. Bei jedem Abruf prüft er die Quittung
+  einschließlich Version, Ziel und beider SHA-256-Werte. Bei Abweichungen
+  bleibt die Ausgabe gesperrt.
+
+Der [Interoperabilitätstest](../tests/archive/test_envelope.py) liest das
+Format unabhängig über die Bibliotheksfunktionen von libsodium.

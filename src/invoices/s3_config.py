@@ -1,7 +1,9 @@
+import base64
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
+from functools import cached_property
 from typing import Annotated
 from uuid import UUID
 
@@ -11,10 +13,29 @@ from botocore.session import Session
 from pydantic import Field, ValidationError
 
 from invoices.archive import ArchiveError
+from invoices.archive.envelope import Envelope
 from invoices.archive.s3 import S3Archive
 from invoices.contracts import Record
 
 type SecretReference = Annotated[str, Field(pattern=r"^[A-Z_][A-Z_0-9]{0,127}$")]
+
+
+class Encryption(Record):
+    active_key: str
+    keys: dict[str, SecretReference] = Field(min_length=1)
+
+    def envelope(self, target: str) -> Envelope:
+        keys = {}
+        for label, variable in self.keys.items():
+            value = os.getenv(variable, "")
+            try:
+                raw = base64.b64decode(value, validate=True)
+            except ValueError:
+                raise ArchiveError("Invalid archive encryption key") from None
+            if len(raw) != 32 or base64.b64encode(raw).decode() != value:
+                raise ArchiveError("Invalid archive encryption key")
+            keys[label] = raw
+        return Envelope(self.active_key, keys, target)
 
 
 class S3Target(Record):
@@ -27,16 +48,26 @@ class S3Target(Record):
     retention_years: int = Field(ge=8, le=99)
     access_key_env: SecretReference
     secret_key_env: SecretReference
+    encryption: Encryption | None = None
 
     @property
     def identity(self) -> str:
-        return self.model_dump_json(exclude={"access_key_env", "secret_key_env"})
+        # Keep the byte representation of existing, unencrypted archive bindings.
+        destination = self.model_dump_json(
+            exclude={"access_key_env", "secret_key_env", "encryption"}
+        )
+        return "xchacha20-poly1305-v1:" + destination if self.encryption else destination
+
+    @cached_property
+    def cipher(self) -> Envelope | None:
+        return self.encryption.envelope(self.identity) if self.encryption else None
 
     def retention(self, issued: date) -> datetime:
         return datetime(issued.year + self.retention_years + 1, 1, 1, tzinfo=UTC)
 
     @contextmanager
     def open(self) -> Iterator[S3Archive]:
+        envelope = self.cipher
         key = os.getenv(self.access_key_env)
         secret = os.getenv(self.secret_key_env)
         if not key or not secret:
@@ -59,7 +90,7 @@ class S3Target(Record):
         except BotoCoreError, ValueError, OSError:
             raise ArchiveError("S3 client unavailable") from None
         try:
-            yield S3Archive(client, self.bucket, self.prefix)
+            yield S3Archive(client, self.bucket, self.prefix, envelope=envelope)
         finally:
             client.close()
 
@@ -77,4 +108,13 @@ def s3_target(issuer_id: UUID) -> S3Target | None:
         config = S3Config.model_validate_json(raw)
     except ValidationError:
         raise ArchiveError("Invalid S3 configuration") from None
-    return config.accounts.get(issuer_id, config.default)
+    targets = list(config.accounts.values())
+    if config.default:
+        targets.append(config.default)
+    credentials = {name for t in targets for name in (t.access_key_env, t.secret_key_env)}
+    if any(t.encryption and credentials.intersection(t.encryption.keys.values()) for t in targets):
+        raise ArchiveError("Archive keys must be separate from S3 credentials")
+    target = config.accounts.get(issuer_id, config.default)
+    if target and target.encryption:
+        _ = target.cipher
+    return target

@@ -33,6 +33,7 @@ form.addEventListener("submit", async (event) => {
   try {
     const response = await postJson(form.action, {
       mode: mode.value,
+      ...(mode.value === "s3" ? { s3_encrypted: form.dataset.encrypted === "true" } : {}),
       version: Number(form.dataset.version)
     });
     const settings = await response.json();

@@ -145,6 +145,15 @@ Versionskonflikt, `archive_locked` die endgültige Sperre und
 Bucket-Prüfung. Die [S3-Anleitung](archiv.md) beschreibt `s3_available`,
 Sperrfrist und Wiederanlauf.
 
+Bei GET zeigt `s3_encrypted: true` den Schutz des angebotenen oder gebundenen
+S3-Ziels an. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen.
+`s3_available` beschreibt die Konfiguration. Die Bucket-Prüfung erfolgt bei der Wahl.
+Bei PUT mit `mode: "s3"` kann der Client `s3_encrypted: true` verlangen oder
+mit `false` ausdrücklich ein unverschlüsseltes Ziel erwarten. Eine Abweichung
+ergibt HTTP 409 mit `archive_changed`. Ohne Angabe gilt die Betreiberkonfiguration.
+Die Angabe prüft die Erwartung und ändert keinen Schlüssel. Bei anderen Modi
+führt ein boolescher Wert zu HTTP 422.
+
 Die erste erfolgreich gespeicherte Rechnung bindet Modus und Ziel atomar,
 auch während `archive_pending`. Vorschauen und fehlgeschlagene Prüfungen
 ändern die Einstellung nicht. Bei `disabled` bleibt die Archivierung beim

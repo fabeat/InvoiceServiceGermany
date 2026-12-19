@@ -42,7 +42,7 @@ from invoices.errors import Error, Problem
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
-from invoices.routes import DIGEST_HEADER, Digest, billing_routes, preview_response
+from invoices.routes import Digest, billing_routes, binary_headers, preview_response
 from invoices.ui import ui_routes
 from invoices.ui.access import ui_access
 from invoices.uploads import MAX_UPLOAD_BYTES, UPLOAD_PATHS, bind, invalid_upload, unpack
@@ -433,7 +433,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
             "PDF-Vorschau erstellen",
             "Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
             example=INVOICE_EXAMPLE,
-            multipart=True,
+            multipart_model=InvoiceRequest,
         ),
         response_class=Response,
         responses={
@@ -442,7 +442,10 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
                 "description": "PDF-Entwurf mit Freigabefingerabdruck.",
                 "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
                 "headers": {
-                    **DIGEST_HEADER,
+                    **binary_headers(
+                        "Vorschau zur Anzeige im Browser mit festem Dateinamen.",
+                        'inline; filename="entwurf.pdf"',
+                    ),
                     "X-Preview-Fingerprint": {
                         "description": "Prüfwert für die unveränderte Freigabe dieser Vorschau.",
                         "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"},

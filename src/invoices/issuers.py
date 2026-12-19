@@ -1,4 +1,6 @@
-from pydantic import Field, ValidationError
+from typing import Any
+
+from pydantic import ConfigDict, Field, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -8,7 +10,30 @@ from invoices.persistence import Conflict, update_issuer
 from invoices.service import normalize_logo
 
 
+def _patch_schema(schema: dict[str, Any]) -> None:
+    # Keep patch validation at the profile boundary while documenting its constraints.
+    profile_fields = Issuer.model_json_schema()["properties"]
+    schema["minProperties"] = 1
+    for name, field in schema["properties"].items():
+        field.pop("default", None)
+        branches = field["anyOf"]
+        source = profile_fields[name]
+        source = source.get("anyOf", [source])[0]
+        branches[0].update(
+            {
+                key: source[key]
+                for key in ("pattern", "minLength", "maxLength", "minimum", "maximum")
+                if key in source
+            }
+        )
+        if name not in {"iban", "default_template"}:
+            field.pop("anyOf")
+            field.update(branches[0])
+
+
 class IssuerPatch(Record):
+    model_config = ConfigDict(json_schema_extra=_patch_schema)
+
     name: Label | None = Field(
         default=None,
         description="Neuer Name oder neue Firma des Ausstellers.",
@@ -28,7 +53,9 @@ class IssuerPatch(Record):
         default=None, description="Neuer Ort des Ausstellers.", examples=["Hamburg"]
     )
     tax_number: str | None = Field(
-        default=None, description="Neue Steuernummer des Ausstellers.", examples=["22/123/45678"]
+        default=None,
+        description="Neue Steuernummer des Ausstellers. Sie muss 10 bis 13 Ziffern enthalten.",
+        examples=["22/123/45678"],
     )
     tax_category: TaxCategory | None = Field(
         default=None,
@@ -41,7 +68,8 @@ class IssuerPatch(Record):
         examples=[14],
     )
     iban: str | None = Field(
-        default=None, description="Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen."
+        default=None,
+        description="Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. Die Prüfziffer wird geprüft.",
     )
     default_template: Template | None = Field(
         default=None,

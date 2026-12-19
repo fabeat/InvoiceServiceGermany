@@ -128,3 +128,33 @@ def test_upgrade_ohne_originale_braucht_kein_gueltiges_archivziel(
         statuses = session.scalars(select(Invoice.status).order_by(Invoice.sequence)).all()
         assert statuses == (["reserved", "failed"] if mit_reservierungen else [])
     db.dispose()
+
+
+def test_encryption_upgrade_retains_old_target_and_blocks_unsafe_downgrade(tmp_path, examples):
+    from sqlalchemy import text
+
+    db = engine_for(f"sqlite:///{tmp_path / 'legacy.db'}")
+    config = migration_config()
+    with db.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0005")
+    with Session(db) as session, session.begin():
+        current = create_issuer(
+            session, Issuer.model_validate_json((examples / "issuer.json").read_bytes())
+        )
+        session.execute(
+            text(
+                "INSERT INTO archive_settings (issuer_id,mode,version,target) VALUES (:id,'s3',3,'legacy')"
+            ),
+            {"id": current.issuer_id.hex},
+        )
+    migrate(db)
+    migrate(db, check=True)
+    with Session(db) as session, session.begin():
+        old = session.get_one(ArchiveSetting, current.issuer_id)
+        assert (old.s3_key_checks, old.target, old.version) == (None, "legacy", 3)
+        old.s3_key_checks = '{"v1":"synthetic"}'
+    with pytest.raises(RuntimeError, match="Cannot discard encrypted"), db.begin() as conn:
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0005")
+    db.dispose()

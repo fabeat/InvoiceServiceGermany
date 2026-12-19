@@ -1,5 +1,7 @@
 """Decode the optional multipart transport without persisting draft documents."""
 
+from typing import Any
+
 from fastapi import Request
 from starlette.datastructures import Headers, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -17,25 +19,33 @@ from invoices.errors import Problem
 
 MAX_UPLOAD_BYTES = MAX_BODY_BYTES + MAX_ATTACHMENT_BYTES + 32 * 1024
 UPLOAD_PATHS = {"/v1/invoices", "/v1/invoices/preview", "/ui/preview", "/ui/issue"}
-MULTIPART = {
-    "requestBody": {
-        "content": {
-            "multipart/form-data": {
-                "schema": {
-                    "type": "object",
-                    "required": ["invoice"],
-                    "properties": {
-                        "invoice": {
-                            "type": "string",
-                            "description": "Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF.",
-                        }
-                    },
-                    "additionalProperties": {"type": "string", "format": "binary"},
-                }
-            }
+
+
+def multipart_content(model: type[InvoiceRequest], example: str) -> dict[str, Any]:
+    """Describe the JSON text part and the files keyed by attachment ID."""
+    return {
+        "multipart/form-data": {
+            "schema": {
+                "type": "object",
+                "required": ["invoice"],
+                "properties": {
+                    "invoice": {
+                        "type": "string",
+                        "description": "JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID.",
+                        "contentMediaType": "application/json",
+                        "contentSchema": {"$ref": f"#/components/schemas/{model.__name__}"},
+                        "examples": [example],
+                    }
+                },
+                "additionalProperties": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Originaldatei mit dem in attachments angegebenen Dateinamen und Medientyp.",
+                },
+            },
+            "encoding": {"invoice": {"contentType": "application/json"}},
         }
     }
-}
 
 
 class _MemoryForm(MultiPartParser):

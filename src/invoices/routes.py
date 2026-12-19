@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from sqlalchemy import Engine
 
 from invoices import issuance, jobs, ledger, mailing
-from invoices.api_docs import INVOICE_EXAMPLE, errors, operation
+from invoices.api_docs import INVOICE_EXAMPLE, RETRY_HEADER, errors, operation
 from invoices.archive import LocalArchive
 from invoices.checksum import content_digest
 from invoices.contracts import (
@@ -38,6 +38,24 @@ DIGEST_HEADER = {
     }
 }
 BINARY = {"schema": {"type": "string", "format": "binary"}}
+
+
+def binary_headers(disposition: str, example: str) -> dict[str, Any]:
+    """Describe the headers shared by binary responses."""
+    return {
+        **DIGEST_HEADER,
+        "Content-Disposition": {
+            "description": disposition,
+            "schema": {"type": "string"},
+            "example": example,
+        },
+        "Cache-Control": {
+            "description": "Die Antwort darf nicht zwischengespeichert werden.",
+            "schema": {"type": "string", "const": "no-store"},
+        },
+    }
+
+
 type InvoiceId = Annotated[
     UUID, Path(description="ID des Belegs im Unternehmen des API-Schlüssels.")
 ]
@@ -166,10 +184,6 @@ def billing_routes(
     reader = Depends(authorize("invoice:read"))
 
     location = {"description": "Relative URL für die Statusabfrage.", "schema": {"type": "string"}}
-    retry = {
-        "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
-        "schema": {"type": "integer", "minimum": 1},
-    }
     submission_responses: dict[int | str, dict[str, Any]] = {
         **errors(404, 409, 413, 500),
         200: {
@@ -180,12 +194,12 @@ def billing_routes(
         202: {
             "description": "Auftrag angenommen. Bearbeitung oder Archivierung läuft noch.",
             "model": InvoiceView,
-            "headers": {"Location": location, "Retry-After": retry},
+            "headers": {"Location": location, "Retry-After": RETRY_HEADER},
         },
         503: {
             "description": "Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen.",
             "model": Error,
-            "headers": {"Retry-After": retry},
+            "headers": {"Retry-After": RETRY_HEADER},
         },
     }
 
@@ -198,7 +212,7 @@ def billing_routes(
             "Rechnung verbindlich ausstellen",
             "Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.",
             example=INVOICE_EXAMPLE,
-            multipart=True,
+            multipart_model=IssueRequest,
         ),
     )
     def issue(
@@ -376,7 +390,10 @@ def billing_routes(
             **errors(404, 409),
             200: {
                 "description": "Binärdaten der eingebetteten Anlage.",
-                "headers": DIGEST_HEADER,
+                "headers": binary_headers(
+                    "Download mit filename* in UTF-8. Nach der Konvertierung kann die Dateiendung .jpg sein.",
+                    "attachment; filename*=UTF-8''Beleg.png",
+                ),
                 "content": {"application/pdf": BINARY, "image/jpeg": BINARY, "image/png": BINARY},
             },
         },
@@ -403,7 +420,10 @@ def billing_routes(
             **errors(404, 409),
             200: {
                 "description": "Gespeichertes Original als PDF.",
-                "headers": DIGEST_HEADER,
+                "headers": binary_headers(
+                    "Download mit Rechnungsnummer und der Endung .pdf.",
+                    'attachment; filename="RE-2026-000001.pdf"',
+                ),
                 "content": {"application/pdf": BINARY},
             },
         },
@@ -424,7 +444,10 @@ def billing_routes(
             **errors(404, 409),
             200: {
                 "description": "Gespeichertes Original als XML.",
-                "headers": DIGEST_HEADER,
+                "headers": binary_headers(
+                    "Download mit Rechnungsnummer und der Endung .xml.",
+                    'attachment; filename="RE-2026-000001.xml"',
+                ),
                 "content": {"application/xml": BINARY},
             },
         },
