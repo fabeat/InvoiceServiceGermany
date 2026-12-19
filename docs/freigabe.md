@@ -25,7 +25,8 @@ Dokumentvalidierung allein belegt keine GoBD-Konformität.
 
 ## Export und Wiederherstellung
 
-- [ ] Den noch ausstehenden Export je Konto bereitstellen und prüfen. Er umfasst
+- [ ] Den [Prüfungsexport je Unternehmen](pruefungsexport.md) bereitstellen
+  und prüfen. Er umfasst
   Original-PDF, extrahiertes Original-XML, Belegdaten, Korrekturkette, Manifest,
   Prüfsummen und Feldbeschreibung. Export und
   Beschreibung müssen ohne laufenden Dienst auswertbar sein. Kontogrenzen

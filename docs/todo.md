@@ -30,12 +30,12 @@ ZIP-Verschlüsselung und automatische Erstellung oder Zustellung.
 
 ## 2. Betriebs- und Prüfungsnachweise
 
+- [ ] P6.1 – [Prüfungsexport für Ausgangsrechnungen](pruefungsexport.md)
+  nach Klärung von Zugriff, Auswahl, Nachweisen und Übergabe umsetzen.
+
 - [x] Lokalen Dateizugriff härten und [Bestandsprüfung](archiv.md#lokalen-bestand-prüfen)
   mit Ereigniskette und Vergleich zu einem früheren Bericht bereitstellen.
 
-- [ ] Den periodischen Buchhaltungsexport und den umfassenderen
-  [Prüfungsexport](freigabe.md#export-und-wiederherstellung) auf eine
-  gemeinsame, kontogebundene Belegauswahl und Integritätsprüfung stützen.
 - [ ] Geschützte Ereignisnachweise, Verfahrensdokumentation, Aufbewahrung
   und unabhängige Bestandsprüfung gemäß [Freigabecheckliste](freigabe.md) abschließen.
 - [ ] Wiederherstellung einschließlich Schlüsselversionen und Altbeständen
