@@ -97,6 +97,25 @@ def test_operator_lifecycle(
         assert key not in capsys.readouterr().err
 
 
+def test_archive_cli_requires_explicit_plaintext_confirmation(monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setattr("invoices.cli.update_settings", lambda db, issuer_id, changes: changes)
+    base = ["invoices", "set-archive", str(uuid4()), "s3", "--version", "2"]
+    for flags, expected in (
+        ([], None),
+        (["--require-encryption"], True),
+        (["--confirm-unencrypted"], False),
+    ):
+        monkeypatch.setattr(sys, "argv", base + flags)
+        main()
+        assert json.loads(capsys.readouterr().out)["s3_encrypted"] is expected
+    for flags in (["--confirm"], ["--require-encryption", "--confirm-unencrypted"]):
+        monkeypatch.setattr(sys, "argv", base + flags)
+        with pytest.raises(SystemExit) as exc:
+            main()
+        assert exc.value.code == 2
+
+
 def test_argument_errors_hide_secrets(monkeypatch, capsys):
     secret = "isg_SENSITIVE"
     monkeypatch.setattr(sys, "argv", ["invoices", "create-key", secret, "--scope", "issuer:read"])

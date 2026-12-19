@@ -39,16 +39,25 @@ def main() -> None:
     subs.add_parser("check-db")
     subs.add_parser("create-issuer").add_argument("profile", type=Path)
     for action in ("get-archive", "set-archive"):
-        command = subs.add_parser(action)
+        command = subs.add_parser(action, allow_abbrev=False)
         command.add_argument("issuer_id", type=UUID)
         if action == "set-archive":
             command.add_argument("mode", choices=("local", "disabled", "s3"))
             command.add_argument("--version", type=int, required=True)
-            command.add_argument(
+            protection = command.add_mutually_exclusive_group()
+            protection.add_argument(
                 "--require-encryption",
-                action="store_true",
-                default=None,
+                dest="s3_encrypted",
+                action="store_const",
+                const=True,
                 help="S3 nur mit clientseitiger Verschlüsselung wählen",
+            )
+            protection.add_argument(
+                "--confirm-unencrypted",
+                dest="s3_encrypted",
+                action="store_const",
+                const=False,
+                help="Die Wahl von S3 ohne clientseitige Verschlüsselung ausdrücklich bestätigen",
             )
     for action in ("get-smtp", "set-smtp"):
         subs.add_parser(action).add_argument("issuer_id", type=UUID)
@@ -122,7 +131,7 @@ def main() -> None:
                 settings = get_settings(engine, args.issuer_id)
             else:
                 changes = ArchiveChange(
-                    mode=args.mode, version=args.version, s3_encrypted=args.require_encryption
+                    mode=args.mode, version=args.version, s3_encrypted=args.s3_encrypted
                 )
                 settings = update_settings(engine, args.issuer_id, changes)
             print(settings.model_dump_json())

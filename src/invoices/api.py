@@ -351,7 +351,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
             "archive:manage",
             "Archivierung",
             "Archiv für das Unternehmen auswählen",
-            "Die aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Bei disabled übernimmt der Client die Archivierung.",
+            "Die aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Ein Wechsel von verschlüsseltem S3 auf S3 ohne clientseitige Verschlüsselung erfordert vor der ersten Rechnung ausdrücklich s3_encrypted: false. Bei disabled übernimmt der Client die Archivierung.",
             example={"version": 1, "mode": "local"},
         ),
     )
@@ -383,7 +383,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
             "issuer:write",
             "Aussteller",
             "Ausstellerprofil ändern",
-            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
             example={
                 "payment_terms_days": 14,
                 "default_template": {"id": "modern", "accent": "#203C68"},

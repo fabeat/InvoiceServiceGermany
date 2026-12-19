@@ -40,7 +40,7 @@ class ArchiveParameters(Record):
 class ArchiveChange(ArchiveParameters):
     s3_encrypted: bool | None = Field(
         default=None,
-        description="Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. Ohne Angabe gilt die Betreiberkonfiguration.",
+        description="Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. false erlaubt vor der ersten Speicherung die ausdrückliche Neuauswahl eines vom Betreiber auf Klartext umgestellten Ziels. Ohne Angabe gilt die Betreiberkonfiguration. Eine bestehende Schlüsselbindung bleibt geschützt.",
         examples=[True],
     )
 
@@ -49,7 +49,7 @@ class ArchiveView(ArchiveParameters):
     s3_encrypted: bool = Field(
         default=False,
         exclude_if=lambda value: not value,
-        description="Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Nur bei s3_available ist ein Ziel verfügbar.",
+        description="Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Bei s3_plaintext_available kann S3 ausdrücklich ohne clientseitige Verschlüsselung neu gewählt werden.",
         examples=[True],
     )
     locked: bool = Field(
@@ -59,6 +59,12 @@ class ArchiveView(ArchiveParameters):
     s3_available: bool = Field(
         description="Zeigt an, ob ein S3-Ziel konfiguriert ist und zu einem bereits festgeschriebenen Ziel passt.",
         examples=[False],
+    )
+    s3_plaintext_available: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Bei true ist ein Wechsel von verschlüsseltem S3 zu S3 ohne clientseitige Verschlüsselung möglich. Der Wechsel erfordert die ausdrückliche Bestätigung mit s3_encrypted: false.",
+        examples=[True],
     )
 
 
@@ -84,12 +90,22 @@ def _key_checks(setting: ArchiveSetting, target: S3Target, *, writing: bool) -> 
 def _view(setting: ArchiveSetting) -> ArchiveView:
     try:
         target = s3_target(setting.issuer_id)
-        if target:
-            _key_checks(setting, target, writing=True)
     except ArchiveError:
         target = None
     bound = setting.mode == "s3" and setting.target is not None
     configured = target is not None and target.encryption is not None
+    plaintext_available = (
+        setting.mode == "s3"
+        and setting.target is None
+        and setting.s3_key_checks is not None
+        and target is not None
+        and target.encryption is None
+    )
+    if target:
+        try:
+            _key_checks(setting, target, writing=True)
+        except ArchiveError:
+            target = None
     return ArchiveView.model_validate(
         {
             "mode": setting.mode,
@@ -97,6 +113,7 @@ def _view(setting: ArchiveSetting) -> ArchiveView:
             "locked": setting.target is not None,
             "s3_encrypted": setting.s3_key_checks is not None or (configured and not bound),
             "s3_available": target is not None and (not bound or setting.target == target.identity),
+            "s3_plaintext_available": plaintext_available,
         }
     )
 
@@ -139,13 +156,14 @@ def update_settings(db: Engine, issuer_id: UUID, changes: ArchiveChange) -> Arch
             raise Problem(422, "invalid_archive", "Die Verschlüsselungsangabe gilt nur für S3.")
         with Session(db) as session, session.begin():
             setting = change_setting(session, issuer_id, changes.mode, changes.version)
-            if target:
+            if target is None or changes.s3_encrypted is False:
+                # The checked plaintext target explicitly releases the key binding.
+                setting.s3_key_checks = None
+            else:
                 try:
                     setting.s3_key_checks = _key_checks(setting, target, writing=True)
                 except ArchiveError:
                     raise ArchiveChanged from None
-            else:
-                setting.s3_key_checks = None
             return _view(setting)
     except ArchiveLocked:
         raise Problem(

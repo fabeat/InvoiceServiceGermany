@@ -26,17 +26,28 @@ mode.addEventListener("change", updateButton);
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!button || button.disabled || form.dataset.locked === "true") return;
+  const selection = mode.value;
+  if (selection === "s3-plaintext") {
+    if (form.dataset.s3PlaintextAvailable !== "true") return;
+    if (!window.confirm("Möchten Sie zu S3 ohne clientseitige Verschlüsselung wechseln? "
+      + "Der S3-Anbieter kann die Rechnung einschließlich XML und Anlagen lesen.")) return;
+  }
   pending = true;
   updateButton();
   showMessage(error, "");
   showMessage(status, "");
   try {
     const response = await postJson(form.action, {
-      mode: mode.value,
-      ...(mode.value === "s3" ? { s3_encrypted: form.dataset.encrypted === "true" } : {}),
+      mode: selection === "s3-plaintext" ? "s3" : selection,
+      ...(selection === "s3-plaintext" ? { s3_encrypted: false }
+        : selection === "s3" ? { s3_encrypted: form.dataset.encrypted === "true" } : {}),
       version: Number(form.dataset.version)
     });
     const settings = await response.json();
+    if (form.dataset.s3PlaintextAvailable === "true") {
+      window.location.reload();
+      return;
+    }
     form.dataset.version = String(settings.version);
     version.textContent = String(settings.version);
     mode.value = settings.mode;

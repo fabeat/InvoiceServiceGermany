@@ -117,3 +117,60 @@ def test_fachliche_pruefung_erfolgt_nach_schema(patch_api, changes) -> None:
     response = _patch(client, token, changes)
     assert response.status_code == 422
     assert response.json()["code"] == "invalid_issuer"
+
+
+@pytest.mark.parametrize(
+    ("changes", "normalized"),
+    [
+        ({"postal_code": " 20095 "}, {"postal_code": "20095"}),
+        ({"tax_number": " 22/123/45678 "}, {"tax_number": "22/123/45678"}),
+        ({"iban": "\u00a0DE36" + "0" * 18 + "\t"}, {"iban": "DE36" + "0" * 18}),
+        ({"name": "\t " + "Ä" * 160 + "\n\u00a0"}, {"name": "Ä" * 160}),
+        ({"street": "\u2003Musterweg 1\u3000"}, {"street": "Musterweg 1"}),
+        ({"city": "\u0085Hamburg\u202f"}, {"city": "Hamburg"}),
+        ({"name": "A\u00a0B"}, {"name": "A\u00a0B"}),
+        ({"name": " " + "😀" * 160 + " "}, {"name": "😀" * 160}),
+    ],
+)
+def test_rand_leerraum_wird_nach_der_eingabe_normalisiert(patch_api, changes, normalized) -> None:
+    client, token, validator = patch_api
+    validator.validate(changes)
+    response = _patch(client, token, changes)
+    assert response.status_code == 200, response.text
+    for field, value in normalized.items():
+        assert response.json()["profile"][field] == value
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"name": "\u00a0"},
+        {"street": " \t\n\u2003"},
+        {"city": "\u00a0\u202f\u3000"},
+        {"name": " " + "Ä" * 161 + " "},
+        {"name": "😀" * 161},
+        {"city": "A\tB"},
+        {"street": "A\u0085B"},
+        {"name": "A\u202eB"},
+        {"postal_code": " 200 95 "},
+        {"tax_number": " 22/123/45678x "},
+        {"iban": " DE36 000000000000000000 "},
+    ],
+)
+def test_ungueltiger_leerraum_und_zeichen_werden_abgelehnt(patch_api, changes) -> None:
+    client, token, validator = patch_api
+    assert not validator.is_valid(changes)
+    response = _patch(client, token, changes)
+    assert response.status_code == 422, response.text
+
+
+def test_feldbeschreibungen_nennen_normalisierte_laengengrenzen(patch_api) -> None:
+    _, _, validator = patch_api
+    profile_label = Issuer.model_json_schema()["$defs"]["Label"]
+    patch_schema = validator.schema["components"]["schemas"]["IssuerPatch"]
+    for field in ("name", "street", "city"):
+        description = patch_schema["properties"][field]["description"]
+        assert "Leerraum" in description
+        assert (
+            f"{profile_label['minLength']} bis {profile_label['maxLength']} Zeichen" in description
+        )

@@ -173,6 +173,21 @@ Bereits die Auswahl merkt sich Prüfwerte der Schlüssel. Ein versehentlich
 entferntes Verschlüsselungsfeld kann dann keine Klartextausstellung auslösen.
 Bis zur ersten Speicherung lässt sich die Archivwahl explizit ändern.
 
+Soll S3 nach einer bewussten Umstellung durch den Betreiber ohne clientseitige
+Verschlüsselung verwendet werden, zuerst `get-archive` prüfen. Nur wenn
+`s3_plaintext_available` den Wert `true` hat, ist dieser
+[direkte Wechsel](vertraege.md#archivwahl-je-unternehmenskonto) aus einer
+bestehenden verschlüsselten Auswahl möglich. Die CLI verlangt dafür eine
+ausdrückliche Bestätigung. Beispiel für die gelesene Version 2.
+
+```bash
+uv run invoices set-archive "$ISSUER_ID" s3 --version 2 --confirm-unencrypted
+```
+
+Das S3-Ziel erhält dann die PDF einschließlich XML und Anlagen im Klartext
+über HTTPS. Bei einem unbeabsichtigten Konfigurationsfehler stattdessen die
+ursprüngliche Konfiguration wiederherstellen.
+
 **Bestandsschutz.** Die Verschlüsselungsart gehört zum festen Archivziel.
 Bestehende gebundene Konten behalten ihre bisherige Konfiguration. Vor einer
 globalen Umstellung für sie vollständige Ausnahmen unter `accounts` einrichten.

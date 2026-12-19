@@ -150,9 +150,23 @@ S3-Ziels an. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiese
 `s3_available` beschreibt die Konfiguration. Die Bucket-Prüfung erfolgt bei der Wahl.
 Bei PUT mit `mode: "s3"` kann der Client `s3_encrypted: true` verlangen oder
 mit `false` ausdrücklich ein unverschlüsseltes Ziel erwarten. Eine Abweichung
-ergibt HTTP 409 mit `archive_changed`. Ohne Angabe gilt die Betreiberkonfiguration.
-Die Angabe prüft die Erwartung und ändert keinen Schlüssel. Bei anderen Modi
-führt ein boolescher Wert zu HTTP 422.
+ergibt HTTP 409 mit `archive_changed`. Bei der ersten Auswahl gilt ohne Angabe
+die Betreiberkonfiguration. Bei anderen Modi führt ein boolescher Wert zu HTTP 422.
+
+**Direkter Wechsel vor der ersten Rechnung.** Hat der Betreiber für ein
+bislang verschlüsseltes S3-Ziel die clientseitige Verschlüsselung entfernt,
+bleibt die bisherige Auswahl geschützt. GET meldet `s3_encrypted: true`,
+`s3_available: false` und `s3_plaintext_available: true`. Die Ausstellung
+bleibt blockiert. Für einen gewollten Wechsel sendet der Client ausdrücklich
+`false` zusammen mit der aktuellen Version, beispielsweise bei Version 2.
+
+```json
+{"mode": "s3", "version": 2, "s3_encrypted": false}
+```
+
+Eine fehlende Angabe, `null` oder `true` gibt diesen Wechsel nicht frei.
+Fehlende oder ausgetauschte Schlüssel bei aktivierter Verschlüsselung bieten
+keine solche Wechselmöglichkeit. Die Bucket-Prüfung bleibt verpflichtend.
 
 Die erste erfolgreich gespeicherte Rechnung bindet Modus und Ziel atomar,
 auch während `archive_pending`. Vorschauen und fehlgeschlagene Prüfungen

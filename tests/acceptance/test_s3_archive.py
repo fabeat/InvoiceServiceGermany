@@ -809,6 +809,135 @@ def test_s3_schutz_bleibt_vor_der_ersten_ausstellung_erhalten(
     assert len(state.puts) == 1 and state.puts[0]["Key"].endswith(".enc")
 
 
+def _reselect_s3(client: TestClient, token: str, version: int, **confirmation: Any):
+    return client.put(
+        "/v1/issuer/archive",
+        headers=_headers(token),
+        json={"mode": "s3", "version": version} | confirmation,
+    )
+
+
+def test_klartext_neuauswahl_braucht_bestaetigung_und_bestaetigte_version(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    initial = _settings(client, token)
+    assert initial["s3_encrypted"] and initial["s3_available"]
+    assert "s3_plaintext_available" not in initial
+    selected = _select_encrypted(client, token)
+    assert selected.status_code == 200, selected.text
+    version = selected.json()["version"]
+    assert "s3_plaintext_available" not in selected.json()
+
+    _set_config(monkeypatch, _config())
+    settings = _settings(client, token)
+    assert settings == {
+        "mode": "s3",
+        "version": version,
+        "locked": False,
+        "s3_encrypted": True,
+        "s3_available": False,
+        "s3_plaintext_available": True,
+    }
+    other = _settings(client, keys["second"])
+    assert other["s3_available"] and "s3_plaintext_available" not in other
+    for confirmation in ({}, {"s3_encrypted": None}, {"s3_encrypted": True}):
+        _problem(_reselect_s3(client, token, version, **confirmation), 409, "archive_changed")
+        assert _settings(client, token) == settings
+    _problem(_reselect_s3(client, token, version - 1, s3_encrypted=False), 409, "archive_changed")
+    _problem(_issue(client, token, invoice), 503, "archive_unavailable")
+    assert _settings(client, token) == settings and not state.puts
+
+    selected = _reselect_s3(client, token, version, s3_encrypted=False)
+    assert selected.status_code == 200, selected.text
+    assert selected.json() == {
+        "mode": "s3",
+        "version": version + 1,
+        "locked": False,
+        "s3_available": True,
+    }
+    issued = _issue(client, token, invoice)
+    assert issued.status_code == 200, issued.text
+    pdf, _ = _download(client, token, issued.json()["id"])
+    assert len(state.puts) == 1 and state.puts[0]["Key"].endswith(".pdf")
+    assert state.puts[0]["Body"] == pdf and not root.exists()
+    locked = _settings(client, token)
+    assert locked["locked"] and "s3_plaintext_available" not in locked
+    _problem(
+        _reselect_s3(client, token, locked["version"], s3_encrypted=False), 409, "archive_locked"
+    )
+
+
+@pytest.mark.parametrize(
+    ("versioning", "lock"), [("Suspended", "Enabled"), ("Enabled", "Disabled")]
+)
+def test_klartext_neuauswahl_prueft_objektsperre(
+    encrypted_s3, monkeypatch: pytest.MonkeyPatch, versioning: str, lock: str
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    selected = _select_encrypted(client, token)
+    assert selected.status_code == 200
+    version = selected.json()["version"]
+    _set_config(monkeypatch, _config())
+    settings = _settings(client, token)
+    state.versioning, state.lock = versioning, lock
+    _problem(_reselect_s3(client, token, version, s3_encrypted=False), 409, "archive_unavailable")
+    assert _settings(client, token) == settings
+    assert not state.puts and not root.exists()
+
+
+@pytest.mark.parametrize("loss", ["missing", "changed", "removed_from_config"])
+def test_neuauswahl_entsperrt_keine_fehlenden_oder_geaenderten_schluessel(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch, loss: str
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    selected = _select_encrypted(client, token)
+    assert selected.status_code == 200
+    version = selected.json()["version"]
+    if loss == "missing":
+        monkeypatch.delenv("TEST_ARCHIVE_V1")
+    elif loss == "changed":
+        monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_OTHER)
+    else:
+        _set_config(monkeypatch, _encrypted_config("v2", v2="TEST_ARCHIVE_V2"))
+    settings = _settings(client, token)
+    assert settings["s3_encrypted"] and not settings["s3_available"]
+    assert "s3_plaintext_available" not in settings
+    expected = "archive_unavailable" if loss == "missing" else "archive_changed"
+    _problem(_reselect_s3(client, token, version, s3_encrypted=True), 409, expected)
+    _problem(_reselect_s3(client, token, version, s3_encrypted=False), 409, expected)
+    assert _settings(client, token) == settings
+    _problem(_issue(client, token, invoice), 503, "archive_unavailable")
+    assert not state.puts and not root.exists()
+    monkeypatch.setenv("TEST_ARCHIVE_V1", _KEY_V1)
+    _set_config(monkeypatch, _encrypted_config())
+    issued = _issue(client, token, invoice)
+    assert issued.status_code == 200, issued.text
+    assert state.puts[0]["Key"].endswith(".enc")
+
+
+def test_gebundenes_verschluesseltes_ziel_bietet_keinen_klartextwechsel(
+    encrypted_s3, invoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, keys, _, state, root = encrypted_s3
+    token = keys["first"]
+    assert _select_encrypted(client, token).status_code == 200
+    issued = _issue(client, token, invoice)
+    assert issued.status_code == 200, issued.text
+    _set_config(monkeypatch, _config())
+    settings = _settings(client, token)
+    assert settings["locked"] and settings["s3_encrypted"] and not settings["s3_available"]
+    assert "s3_plaintext_available" not in settings
+    _problem(
+        _reselect_s3(client, token, settings["version"], s3_encrypted=False), 409, "archive_locked"
+    )
+    assert _settings(client, token) == settings
+    assert len(state.puts) == 1 and not root.exists()
+
+
 def test_s3_quittung_bindet_beide_pruefsummen(encrypted_s3, engine, invoice) -> None:
     client, keys, _, state, _ = encrypted_s3
     token = keys["first"]

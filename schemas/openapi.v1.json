@@ -24,7 +24,7 @@
                 "type": "null"
               }
             ],
-            "description": "Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. Ohne Angabe gilt die Betreiberkonfiguration.",
+            "description": "Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. false erlaubt vor der ersten Speicherung die ausdrückliche Neuauswahl eines vom Betreiber auf Klartext umgestellten Ziels. Ohne Angabe gilt die Betreiberkonfiguration. Eine bestehende Schlüsselbindung bleibt geschützt.",
             "examples": [
               true
             ],
@@ -83,11 +83,20 @@
           },
           "s3_encrypted": {
             "default": false,
-            "description": "Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Nur bei s3_available ist ein Ziel verfügbar.",
+            "description": "Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Bei s3_plaintext_available kann S3 ausdrücklich ohne clientseitige Verschlüsselung neu gewählt werden.",
             "examples": [
               true
             ],
             "title": "S3 Encrypted",
+            "type": "boolean"
+          },
+          "s3_plaintext_available": {
+            "default": false,
+            "description": "Bei true ist ein Wechsel von verschlüsseltem S3 zu S3 ohne clientseitige Verschlüsselung möglich. Der Wechsel erfordert die ausdrückliche Bestätigung mit s3_encrypted: false.",
+            "examples": [
+              true
+            ],
+            "title": "S3 Plaintext Available",
             "type": "boolean"
           },
           "version": {
@@ -1085,11 +1094,13 @@
         "minProperties": 1,
         "properties": {
           "city": {
-            "$ref": "#/components/schemas/Label",
-            "description": "Neuer Ort des Ausstellers.",
+            "description": "Neuer Ort des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt.",
             "examples": [
               "Hamburg"
-            ]
+            ],
+            "minLength": 1,
+            "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]{0,158}(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069])?[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
+            "type": "string"
           },
           "default_template": {
             "anyOf": [
@@ -1105,7 +1116,7 @@
           "iban": {
             "anyOf": [
               {
-                "pattern": "^DE[0-9]{20}$",
+                "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*DE[0-9]{20}[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
                 "type": "string"
               },
               {
@@ -1116,11 +1127,13 @@
             "title": "Iban"
           },
           "name": {
-            "$ref": "#/components/schemas/Label",
-            "description": "Neuer Name oder neue Firma des Ausstellers.",
+            "description": "Neuer Name oder neue Firma des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt.",
             "examples": [
               "Beispielstudio GmbH"
-            ]
+            ],
+            "minLength": 1,
+            "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]{0,158}(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069])?[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
+            "type": "string"
           },
           "payment_terms_days": {
             "description": "Neues Standardzahlungsziel in Kalendertagen ab Rechnungsdatum.",
@@ -1137,16 +1150,18 @@
             "examples": [
               "20095"
             ],
-            "pattern": "^[0-9]{5}$",
+            "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[0-9]{5}[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
             "title": "Postal Code",
             "type": "string"
           },
           "street": {
-            "$ref": "#/components/schemas/Label",
-            "description": "Neue Straße und Hausnummer des Ausstellers.",
+            "description": "Neue Straße und Hausnummer des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt.",
             "examples": [
               "Musterweg 1"
-            ]
+            ],
+            "minLength": 1,
+            "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]{0,158}(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069])?[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
+            "type": "string"
           },
           "tax_category": {
             "$ref": "#/components/schemas/TaxCategory",
@@ -1160,7 +1175,7 @@
             "examples": [
               "22/123/45678"
             ],
-            "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
+            "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[0-9][0-9/ ]{8,16}[0-9][\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
             "title": "Tax Number",
             "type": "string"
           }
@@ -3271,7 +3286,7 @@
         "x-required-scope": "issuer:read"
       },
       "patch": {
-        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
         "operationId": "patch_v1_issuer_patch",
         "parameters": [
           {
@@ -3476,7 +3491,7 @@
         "x-required-scope": "archive:manage"
       },
       "put": {
-        "description": "Erforderliches Recht: `archive:manage`.\n\nDie aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Bei disabled übernimmt der Client die Archivierung.",
+        "description": "Erforderliches Recht: `archive:manage`.\n\nDie aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Ein Wechsel von verschlüsseltem S3 auf S3 ohne clientseitige Verschlüsselung erfordert vor der ersten Rechnung ausdrücklich s3_encrypted: false. Bei disabled übernimmt der Client die Archivierung.",
         "operationId": "set_archive_v1_issuer_archive_put",
         "requestBody": {
           "content": {

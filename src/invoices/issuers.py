@@ -9,10 +9,32 @@ from invoices.errors import Problem
 from invoices.persistence import Conflict, update_issuer
 from invoices.service import normalize_logo
 
+_STRIP_SPACE = r"[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+_END = r"(?![\s\S])"
+
+
+def _trimmed_pattern(pattern: str) -> str:
+    # Pydantic strips Unicode whitespace before applying these field constraints.
+    return rf"^{_STRIP_SPACE}*{pattern}{_STRIP_SPACE}*{_END}"
+
+
+def _label_pattern(label: dict[str, Any]) -> str:
+    # Label is a single repeated character class. Derive the raw-input pattern
+    # from it so that profile and patch constraints cannot drift independently.
+    pattern = label["pattern"]
+    if not pattern.startswith("^[") or not pattern.endswith("]+$") or label["minLength"] != 1:
+        raise ValueError("Unsupported label schema")
+    char = pattern[1:-2]
+    nonspace = rf"(?!{_STRIP_SPACE}){char}"
+    interior = label["maxLength"] - 2
+    return _trimmed_pattern(rf"{nonspace}(?:{char}{{0,{interior}}}{nonspace})?")
+
 
 def _patch_schema(schema: dict[str, Any]) -> None:
     # Keep patch validation at the profile boundary while documenting its constraints.
-    profile_fields = Issuer.model_json_schema()["properties"]
+    profile_schema = Issuer.model_json_schema()
+    profile_fields = profile_schema["properties"]
+    label = profile_schema["$defs"]["Label"]
     schema["minProperties"] = 1
     for name, field in schema["properties"].items():
         field.pop("default", None)
@@ -26,6 +48,20 @@ def _patch_schema(schema: dict[str, Any]) -> None:
                 if key in source
             }
         )
+        if name in {"name", "street", "city"}:
+            # The profile's length limit applies after stripping, so it cannot
+            # be represented by the raw input's maxLength.
+            branches[0].pop("$ref", None)
+            branches[0].update(
+                type="string", minLength=label["minLength"], pattern=_label_pattern(label)
+            )
+            field["description"] += (
+                f" Nach Entfernen von Leerraum an den Rändern sind {label['minLength']} bis "
+                f"{label['maxLength']} Zeichen erlaubt."
+            )
+        elif name in {"postal_code", "tax_number", "iban"}:
+            pattern = source["pattern"]
+            branches[0]["pattern"] = _trimmed_pattern(pattern[1:-1])
         if name not in {"iban", "default_template"}:
             field.pop("anyOf")
             field.update(branches[0])

@@ -94,7 +94,7 @@ Liefert den Archivmodus, seine eigene Versionsnummer und die Sperre des Unterneh
 
 **Berechtigung** `archive:manage`
 
-Die aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Bei disabled übernimmt der Client die Archivierung.
+Die aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Ein Wechsel von verschlüsseltem S3 auf S3 ohne clientseitige Verschlüsselung erfordert vor der ersten Rechnung ausdrücklich s3_encrypted: false. Bei disabled übernimmt der Client die Archivierung.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -159,7 +159,7 @@ Liefert das Profil des zum Schlüssel gehörenden Unternehmens, die Versionsnumm
 
 **Berechtigung** `issuer:write`
 
-Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
+Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -932,7 +932,7 @@ Vorgaben Muster `^(?:teal|navy|berry|#[0-9a-fA-F]{6})(?![\s\S])`
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `mode` | [`ArchiveMode`](#modell-ArchiveMode) | Ja | Nein | Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher. | Beispiel `"local"` |
-| `s3_encrypted` | `boolean` | Nein | Ja | Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. Ohne Angabe gilt die Betreiberkonfiguration. | Beispiel `true` |
+| `s3_encrypted` | `boolean` | Nein | Ja | Bei S3 optional die erwartete clientseitige Verschlüsselung bestätigen. true verlangt ein verschlüsseltes Ziel. false erlaubt vor der ersten Speicherung die ausdrückliche Neuauswahl eines vom Betreiber auf Klartext umgestellten Ziels. Ohne Angabe gilt die Betreiberkonfiguration. Eine bestehende Schlüsselbindung bleibt geschützt. | Beispiel `true` |
 | `version` | `integer` | Ja | Nein | Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen. | Minimum `1.0` · Beispiel `1` |
 
 Weitere Felder sind nicht erlaubt.
@@ -954,7 +954,8 @@ Vorgaben Erlaubt `"local"`, `"disabled"`, `"s3"`
 | `locked` | `boolean` | Ja | Nein | Zeigt an, ob Archivart und Ziel nach der ersten verbindlichen Ausstellung festgeschrieben sind. | Beispiel `false` |
 | `mode` | [`ArchiveMode`](#modell-ArchiveMode) | Ja | Nein | Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher. | Beispiel `"local"` |
 | `s3_available` | `boolean` | Ja | Nein | Zeigt an, ob ein S3-Ziel konfiguriert ist und zu einem bereits festgeschriebenen Ziel passt. | Beispiel `false` |
-| `s3_encrypted` | `boolean` | Nein | Nein | Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Nur bei s3_available ist ein Ziel verfügbar. | Standard `false` · Beispiel `true` |
+| `s3_encrypted` | `boolean` | Nein | Nein | Bei true verschlüsselt der Dienst die PDF vor dem S3-Upload. Fehlt das Feld, ist keine clientseitige Verschlüsselung ausgewiesen. Bei s3_plaintext_available kann S3 ausdrücklich ohne clientseitige Verschlüsselung neu gewählt werden. | Standard `false` · Beispiel `true` |
+| `s3_plaintext_available` | `boolean` | Nein | Nein | Bei true ist ein Wechsel von verschlüsseltem S3 zu S3 ohne clientseitige Verschlüsselung möglich. Der Wechsel erfordert die ausdrückliche Bestätigung mit s3_encrypted: false. | Standard `false` · Beispiel `true` |
 | `version` | `integer` | Ja | Nein | Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen. | Minimum `1.0` · Beispiel `1` |
 
 Weitere Felder sind nicht erlaubt.
@@ -1161,15 +1162,15 @@ Weitere Felder sind nicht erlaubt.
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
-| `city` | [`Label`](#modell-Label) | Nein | Nein | Neuer Ort des Ausstellers. | Beispiel `"Hamburg"` |
+| `city` | `string` | Nein | Nein | Neuer Ort des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Hamburg"` |
 | `default_template` | [`Template`](#modell-Template) | Nein | Ja | Neue vollständige Gestaltungsvorgabe für Belege. null setzt die Vorgabe auf Klassisch mit Vorlagenfarben zurück. | – |
-| `iban` | `string` | Nein | Ja | Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. Die Prüfziffer wird geprüft. | Muster `^DE[0-9]{20}$` |
-| `name` | [`Label`](#modell-Label) | Nein | Nein | Neuer Name oder neue Firma des Ausstellers. | Beispiel `"Beispielstudio GmbH"` |
+| `iban` | `string` | Nein | Ja | Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. Die Prüfziffer wird geprüft. | Muster im OpenAPI-Vertrag |
+| `name` | `string` | Nein | Nein | Neuer Name oder neue Firma des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Beispielstudio GmbH"` |
 | `payment_terms_days` | `integer` | Nein | Nein | Neues Standardzahlungsziel in Kalendertagen ab Rechnungsdatum. | Minimum `0.0` · Maximum `365.0` · Beispiel `14` |
-| `postal_code` | `string` | Nein | Nein | Neue fünfstellige deutsche Postleitzahl des Ausstellers. | Muster `^[0-9]{5}$` · Beispiel `"20095"` |
-| `street` | [`Label`](#modell-Label) | Nein | Nein | Neue Straße und Hausnummer des Ausstellers. | Beispiel `"Musterweg 1"` |
+| `postal_code` | `string` | Nein | Nein | Neue fünfstellige deutsche Postleitzahl des Ausstellers. | Muster im OpenAPI-Vertrag · Beispiel `"20095"` |
+| `street` | `string` | Nein | Nein | Neue Straße und Hausnummer des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Musterweg 1"` |
 | `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Nein | Nein | Neue steuerliche Einordnung des Ausstellers. | Beispiel `"standard"` |
-| `tax_number` | `string` | Nein | Nein | Neue Steuernummer des Ausstellers. Sie muss 10 bis 13 Ziffern enthalten. | Muster `^[0-9][0-9/ ]{8,16}[0-9]$` · Beispiel `"22/123/45678"` |
+| `tax_number` | `string` | Nein | Nein | Neue Steuernummer des Ausstellers. Sie muss 10 bis 13 Ziffern enthalten. | Muster im OpenAPI-Vertrag · Beispiel `"22/123/45678"` |
 
 Vorgaben Min. Felder `1`
 

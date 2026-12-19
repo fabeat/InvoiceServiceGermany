@@ -236,5 +236,10 @@ Sie erlaubt das Ändern der Archivwahl bis zur ersten verbindlich gespeicherten
 Rechnung. **S3 · verschlüsselt** bestätigt, dass der Dienst die PDF vor dem
 Upload verschlüsselt. Schlüssel verwaltet der Betreiber gemäß der
 [Archivanleitung](archiv.md#clientseitige-verschlüsselung-für-s3).
-Bei einem Konflikt die Seite neu laden und die
+Entfernt der Betreiber vor der ersten Rechnung diese Verschlüsselung, bleibt
+die bisherige Auswahl gesperrt, bis Sie sich entscheiden. Um direkt zu S3
+ohne clientseitige Verschlüsselung zu wechseln, wählen Sie das unverschlüsselte
+Ziel aus, speichern Sie die Archivwahl und bestätigen Sie die Rückfrage.
+Wenn die Änderung unbeabsichtigt war, brechen Sie ab und informieren Sie den
+Betreiber. Bei einem Konflikt die Seite neu laden und die
 [Archivwahl](vertraege.md#archivwahl-je-unternehmenskonto) prüfen.

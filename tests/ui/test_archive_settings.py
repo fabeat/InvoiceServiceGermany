@@ -15,12 +15,27 @@ from sqlalchemy.orm import Session
 from invoices.api import create_app
 from invoices.contracts import Issuer
 from invoices.persistence import create_issuer
-from invoices.persistence.archiving import change_setting, freeze_setting, lock_issuer
+from invoices.persistence.archiving import change_setting, freeze_setting, lock_issuer, read_setting
 from invoices.ui.access import ui_access
 
 ORIGIN = "https://office.example.org"
 SECRET = "a" * 64
 PROVIDER = "https://identity.example.org"
+
+
+@pytest.fixture
+def s3_configuration(monkeypatch: pytest.MonkeyPatch):
+    config = {
+        "endpoint": "https://storage.example.org",
+        "region": "eu-central-1",
+        "bucket": "invoice-test",
+        "retention_years": 8,
+        "access_key_env": "ACCESS_KEY",
+        "secret_key_env": "SECRET_KEY",
+    }
+    encrypted = config | {"encryption": {"active_key": "a", "keys": {"a": "TEST_MASTER_KEY"}}}
+    monkeypatch.setenv("TEST_MASTER_KEY", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+    return config, encrypted
 
 
 @pytest.fixture
@@ -73,7 +88,7 @@ class ArchiveOptions(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
-        if tag == "option" and values.get("value") in {"local", "disabled", "s3"}:
+        if tag == "option" and values.get("value") in {"local", "disabled", "s3", "s3-plaintext"}:
             value = values["value"]
             assert value is not None
             self.options[value] = values
@@ -255,18 +270,9 @@ def test_konfiguriertes_s3_wird_angeboten(archive_ui, monkeypatch):
     assert "s3" in choices and "disabled" not in choices["s3"]
 
 
-def test_s3_schutzanzeige_und_veraltete_bestaetigung(archive_ui, monkeypatch):
+def test_s3_schutzanzeige_und_veraltete_bestaetigung(archive_ui, monkeypatch, s3_configuration):
     client, _, _ = archive_ui
-    config = {
-        "endpoint": "https://storage.example.org",
-        "region": "eu-central-1",
-        "bucket": "invoice-test",
-        "retention_years": 8,
-        "access_key_env": "ACCESS_KEY",
-        "secret_key_env": "SECRET_KEY",
-    }
-    encrypted = config | {"encryption": {"active_key": "a", "keys": {"a": "TEST_MASTER_KEY"}}}
-    monkeypatch.setenv("TEST_MASTER_KEY", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=")
+    config, encrypted = s3_configuration
     monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": encrypted}))
     page = client.get("/ui/archive", headers=proxy("owner")).text
     assert 'data-encrypted="true"' in page and "einschließlich XML und Anlagen" in page
@@ -283,3 +289,71 @@ def test_s3_schutzanzeige_und_veraltete_bestaetigung(archive_ui, monkeypatch):
     assert invalid.status_code == 422
     page = client.get("/ui/archive", headers=proxy("owner")).text
     assert 'data-encrypted="false"' in page and "ohne clientseitige Verschlüsselung" in page
+
+
+@pytest.mark.parametrize("selection", ["s3", "local", "disabled"])
+def test_s3_klartext_neu_waehlen_oder_anderes_archiv_speichern(
+    archive_ui, monkeypatch, s3_configuration, selection
+):
+    from invoices.s3_config import s3_target
+
+    client, _, _ = archive_ui
+    config, encrypted = s3_configuration
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": encrypted}))
+
+    def checked_target(issuer_id, expected):
+        target = s3_target(issuer_id)
+        assert target is not None
+        assert (target.encryption is not None) == expected
+        return target
+
+    monkeypatch.setattr("invoices.archive_settings._check_s3", checked_target)
+    headers = post_headers(client, "owner")
+    saved = client.post(
+        "/ui/archive", headers=headers, json={"mode": "s3", "version": 1, "s3_encrypted": True}
+    )
+    assert saved.status_code == 200
+    assert saved.json()["s3_available"] is True
+    assert not saved.json().get("s3_plaintext_available", False)
+
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": config}))
+    page = client.get("/ui/archive", headers=proxy("owner")).text
+    choices = options(page)
+    assert "selected" in choices["s3"] and "disabled" in choices["s3"]
+    assert "selected" not in choices["s3-plaintext"] and "disabled" not in choices["s3-plaintext"]
+    assert 'data-s3-plaintext-available="true"' in page
+    assert "Der Wechsel muss beim Speichern bestätigt werden." in page
+    other = client.get("/ui/archive", headers=proxy("other")).text
+    assert "s3-plaintext" not in options(other)
+
+    payload = {"mode": selection, "version": 2}
+    if selection == "s3":
+        payload["s3_encrypted"] = False
+    changed = client.post("/ui/archive", headers=headers, json=payload)
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["mode"] == selection
+    assert not changed.json().get("s3_plaintext_available", False)
+    current = client.get("/ui/archive", headers=proxy("owner")).text
+    assert "selected" in options(current)[selection]
+    assert "s3-plaintext" not in options(current)
+    assert 'data-s3-plaintext-available="false"' in current
+
+
+def test_gesperrtes_s3_bietet_keinen_klartextwechsel_an(
+    archive_ui, engine, monkeypatch, s3_configuration
+):
+    client, issuer_id, _ = archive_ui
+    config, encrypted = s3_configuration
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": encrypted}))
+    with Session(engine) as session, session.begin():
+        lock_issuer(session, issuer_id)
+        change_setting(session, issuer_id, "s3", 1)
+        freeze_setting(session, issuer_id, "synthetic-private-destination")
+        # A prior encrypted selection retains its key binding when the archive is locked.
+        setting = read_setting(session, issuer_id)
+        assert setting.mode == "s3"
+        setting.s3_key_checks = '{"a":"synthetic"}'
+    monkeypatch.setenv("ARCHIVE_S3_CONFIG", json.dumps({"default": config}))
+    page = client.get("/ui/archive", headers=proxy("owner")).text
+    assert "s3-plaintext" not in options(page)
+    assert 'data-s3-plaintext-available="false"' in page
