@@ -2,7 +2,7 @@ import base64
 import hashlib
 import hmac
 import re
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -23,7 +23,7 @@ class S3Receipt:
 
 
 @contextmanager
-def _archive_errors() -> Iterator[None]:
+def _archive_errors() -> Generator[None]:
     try:
         yield
     except ArchiveError:

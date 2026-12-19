@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -141,7 +141,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
                 continue
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         stop = asyncio.Event()
         tasks = [
             asyncio.create_task(retry_jobs(stop, fn))

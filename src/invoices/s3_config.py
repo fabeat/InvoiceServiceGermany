@@ -1,6 +1,6 @@
 import base64
 import os
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from functools import cached_property
@@ -66,7 +66,7 @@ class S3Target(Record):
         return datetime(issued.year + self.retention_years + 1, 1, 1, tzinfo=UTC)
 
     @contextmanager
-    def open(self) -> Iterator[S3Archive]:
+    def open(self) -> Generator[S3Archive]:
         envelope = self.cipher
         key = os.getenv(self.access_key_env)
         secret = os.getenv(self.secret_key_env)

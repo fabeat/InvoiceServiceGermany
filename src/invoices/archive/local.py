@@ -3,7 +3,7 @@ import hashlib
 import os
 import re
 import stat
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -46,7 +46,7 @@ def _open_child(parent: int, name: str, *, create: bool) -> int:
 
 
 @contextmanager
-def _issuer_directory(root: Path, issuer_id: UUID, *, create: bool) -> Iterator[int]:
+def _issuer_directory(root: Path, issuer_id: UUID, *, create: bool) -> Generator[int]:
     if not isinstance(issuer_id, UUID) or ".." in root.parts:
         raise ArchiveError("Invalid archive path")
     path = root.absolute()
