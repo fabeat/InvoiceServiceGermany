@@ -341,6 +341,79 @@ def _events(engine: Engine, invoice: UUID) -> list[tuple[str, str, str]]:
         ]
 
 
+@pytest.mark.parametrize("status", ["archive_pending", "reserved"])
+def test_erneute_pdf_ablage_aendert_das_original_und_den_auftrag_nicht(
+    engine: Engine, reserved: tuple[UUID, UUID], archive: LocalArchive, status: str
+) -> None:
+    issuer, invoice = reserved
+    claim = jobs._claim(engine, issuer, invoice)
+    assert claim is not None and jobs._finish(engine, claim, pdf=PDF, archive=archive)
+    with Session(engine) as session, session.begin():
+        row = session.query(Invoice).filter_by(id=invoice).one()
+        row.status = status
+        row.error = "archive_failed"
+    before = invoice_row(engine, invoice)
+    events = _events(engine, invoice)
+
+    assert not jobs._finish(engine, claim, pdf=b"replacement PDF", error="validation_failed")
+
+    after = invoice_row(engine, invoice)
+    assert (
+        after.status,
+        after.pdf,
+        after.digest,
+        after.error,
+        after.lease,
+        after.available_at,
+    ) == (
+        before.status,
+        PDF,
+        sha256(PDF).hexdigest(),
+        before.error,
+        before.lease,
+        before.available_at,
+    )
+    assert _events(engine, invoice) == events
+    assert not archive.root.exists()
+
+
+def test_pdf_ablage_aus_unzulaessigem_status_hat_keine_nebenwirkungen(
+    engine: Engine, reserved: tuple[UUID, UUID], archive: LocalArchive
+) -> None:
+    issuer, invoice = reserved
+    claim = jobs._claim(engine, issuer, invoice)
+    assert claim is not None
+    with Session(engine) as session, session.begin():
+        row = session.query(Invoice).filter_by(id=invoice).one()
+        row.status = "issued"
+        row.error = "archive_failed"
+    before = invoice_row(engine, invoice)
+    events = _events(engine, invoice)
+
+    assert not jobs._finish(engine, claim, pdf=PDF, error="validation_failed", archive=archive)
+
+    after = invoice_row(engine, invoice)
+    assert (
+        after.status,
+        after.pdf,
+        after.digest,
+        after.error,
+        after.lease,
+        after.available_at,
+    ) == (
+        "issued",
+        None,
+        None,
+        before.error,
+        before.lease,
+        before.available_at,
+    )
+    assert _events(engine, invoice) == events
+    assert not archive.root.exists()
+    with Session(engine) as session:
+        assert read_setting(session, issuer).target is None
+
+
 def test_p3_reservierung_uebersteht_umstellung_und_wird_fortgesetzt(
     engine: Engine, reserved: tuple[UUID, UUID], archive: LocalArchive, documents: Mock
 ) -> None:

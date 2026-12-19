@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.7"
@@ -39,6 +40,8 @@ jobs:
           echo "$RUNNER_TEMP/quality-bin" >> "$GITHUB_PATH"
           shellcheck --version
       - run: just quality-tools
+        env:
+          SECRETS_BASE: ${{ github.event.pull_request.base.sha || (!github.event.created && github.event.before) || 'all' }}
 
   lint:
     name: Python lint and format

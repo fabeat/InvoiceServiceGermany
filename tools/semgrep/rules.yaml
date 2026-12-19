@@ -47,6 +47,39 @@ rules:
       - pattern-not-inside: decimal.Decimal(...) * $FACTOR / $RIGHT
       - pattern-not-inside: $FACTOR * decimal.Decimal(...) / $RIGHT
 
+  - id: invoice-domain-composed-integer-division
+    languages: [python]
+    severity: ERROR
+    message: Division of integer monetary expressions produces a float. Use Decimal arithmetic.
+    paths:
+      include:
+        - '**/src/invoices/domain/**'
+    patterns:
+      - pattern-either:
+          - pattern: ($A * $B) / $D
+          - pattern: ($A + $B) / $D
+          - pattern: ($A - $B) / $D
+          - patterns:
+              - pattern-either:
+                  - pattern: ($A * $B + $C) / $D
+                  - pattern: ($A * $B - $C) / $D
+                  - pattern: ($C + $A * $B) / $D
+                  - pattern: ($C - $A * $B) / $D
+                  - pattern: ($A + $B + $C) / $D
+                  - pattern: ($A * ($B + $C)) / $D
+              - metavariable-type:
+                  metavariable: $C
+                  type: int
+      - metavariable-type:
+          metavariable: $A
+          type: int
+      - metavariable-type:
+          metavariable: $B
+          type: int
+      - metavariable-type:
+          metavariable: $D
+          type: int
+
   - id: invoice-log-dynamic-data
     languages: [python]
     severity: ERROR
@@ -121,9 +154,10 @@ rules:
     pattern-either:
       - pattern: $SESSION.get(Invoice, ...)
       - pattern: $SESSION.get_one(Invoice, ...)
-      - pattern: $SESSION.scalar(select(Invoice).where(Invoice.id == $ID))
-      - pattern: $SESSION.scalars(select(Invoice).where(Invoice.id == $ID))
-      - pattern: $SESSION.execute(select(Invoice).where(Invoice.id == $ID))
+      - patterns:
+          - pattern: select(Invoice, ...)
+          - pattern-not-inside: $QUERY.where(..., Invoice.issuer_id == $ISSUER, ...)
+          - pattern-not-inside: $QUERY.where(..., $ISSUER == Invoice.issuer_id, ...)
 
   - id: invoice-delete
     languages: [python]
@@ -142,10 +176,82 @@ rules:
     severity: ERROR
     message: Do not modify the stored fields of an issued original.
     patterns:
-      - pattern: $INVOICE.$FIELD = $VALUE
-      - metavariable-regex:
-          metavariable: $INVOICE
-          regex: '^(?:invoice|original_invoice|issued_invoice)$'
+      - pattern: $ROW.$FIELD = $VALUE
       - metavariable-regex:
           metavariable: $FIELD
-          regex: '^(?:id|issuer_id|number|issue_date|snapshot|logo|pdf|digest|rules|request_hash|original_id|replaces_id)$'
+          regex: '^(?:id|issuer_id|sequence|number|issue_date|reference|snapshot|logo|pdf|digest|rules|request_hash|operation_key|original_id|replaces_id)$'
+      - pattern-either:
+          - patterns:
+              - pattern: $ROW.$FIELD = $VALUE
+              - metavariable-regex:
+                  metavariable: $ROW
+                  regex: '^(?:invoice|original_invoice|issued_invoice)$'
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $ROW = $SESSION.scalar($QUERY)
+                      ...
+                  - pattern-inside: |
+                      $ROW = $SESSION.scalars($QUERY).one_or_none()
+                      ...
+                  - pattern-inside: |
+                      $ROW = $SESSION.execute($QUERY).scalar_one_or_none()
+                      ...
+                  - pattern-inside: |
+                      $ROW = $SESSION.execute($QUERY).scalar_one()
+                      ...
+                  - pattern-inside: |
+                      $ROW = $SESSION.scalars($QUERY).one()
+                      ...
+              - metavariable-pattern:
+                  metavariable: $QUERY
+                  pattern: select(Invoice, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $QUERY = $STATEMENT
+                      ...
+                      $ROW = $SESSION.scalar($QUERY)
+                      ...
+                  - pattern-inside: |
+                      $QUERY = $STATEMENT
+                      ...
+                      $ROW = $SESSION.execute($QUERY).scalar_one_or_none()
+                      ...
+              - metavariable-pattern:
+                  metavariable: $STATEMENT
+                  pattern: select(Invoice, ...)
+          - patterns:
+              - pattern-inside: |
+                  for $ROW in $SESSION.scalars($QUERY):
+                    ...
+              - metavariable-pattern:
+                  metavariable: $QUERY
+                  pattern: select(Invoice, ...)
+      - pattern-either:
+          - patterns:
+              - pattern: $ROW.$FIELD = $VALUE
+              - metavariable-regex:
+                  metavariable: $FIELD
+                  regex: '^(?:id|issuer_id|sequence|number|issue_date|reference|snapshot|logo|rules|request_hash|operation_key|original_id|replaces_id)$'
+          - patterns:
+              - pattern: $ROW.$FIELD = $VALUE
+              - metavariable-regex:
+                  metavariable: $FIELD
+                  regex: '^(?:pdf|digest)$'
+              - pattern-not-inside: |
+                  if $ROW.status == "reserved" and $ROW.pdf is None:
+                    ...
+
+  - id: invoice-original-update
+    languages: [python]
+    severity: ERROR
+    message: Do not update stored fields of an issued original.
+    patterns:
+      - pattern-either:
+          - pattern: update(Invoice).values(..., $FIELD=$VALUE, ...)
+          - pattern: update(Invoice).$METHOD(...).values(..., $FIELD=$VALUE, ...)
+          - pattern: update(Invoice).$FIRST(...).$SECOND(...).values(..., $FIELD=$VALUE, ...)
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: '^(?:id|issuer_id|sequence|number|issue_date|reference|snapshot|logo|pdf|digest|rules|request_hash|operation_key|original_id|replaces_id)$'

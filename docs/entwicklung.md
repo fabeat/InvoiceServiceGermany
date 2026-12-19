@@ -34,17 +34,44 @@ Es gibt keinen Veröffentlichungsschritt.
 | `just types` | Pyright erkennt auch unerreichbaren Code, unvollständige `match`-Fälle und überflüssige Typausnahmen. |
 | `just automation` | Actionlint für GitHub Actions und ShellCheck für die Bash-Skripte |
 | `just audit` | `uv audit --locked` prüft die gesperrten Python-Abhängigkeiten einschließlich der Entwicklungsgruppe. Die experimentelle uv-Funktion benötigt Netzwerkzugriff für den Abgleich von Paketnamen und Versionen. |
-| `just secrets` | Gitleaks prüft den Git-Index auf vorgemerkte Änderungen und eine temporäre Kopie des aktuellen Dateibestands einschließlich neuer, nicht ignorierter Dateien. Die Ausgabe maskiert Treffer. |
-| `just quality-tools` | Audit, Geheimnissuche, Automatisierungsprüfungen und [Gegenproben](../tools/test-quality.sh) mit einem temporären Git-Repository |
+| `just secrets` | Gitleaks prüft vorgemerkte Änderungen, den Arbeitsbaum und die neu hinzugekommenen Commits. Treffer werden maskiert. |
+| `just quality-tools` | Audit, Geheimnissuche, Automatisierungsprüfungen und isolierte Gegenproben für [Abdeckung](../tools/test-quality.sh) und [Git-Historie](../tools/test-secret-history.sh) |
 | `just semgrep-project` | [Projektspezifische Regeln](../tools/semgrep/rules.yaml) mit [positiven und negativen Beispielen](../tools/semgrep/rules.py.txt) |
 | `just coverage` | SQLite-Tests, Gesamtgrenze und [Vergleich der geänderten Zeilen](../tools/check-coverage.sh) mit diff-cover |
 
-Die Geheimnissuche erfasst reguläre Projektdateien. Ignorierte lokale
-Dateien und symbolische Links werden nicht übernommen. Die Versionshistorie
-ist eine separate Prüfung mit `gitleaks git --redact=100`. Die Historie
-enthält zwei synthetische Testwerte in `test_api.py` und
-`test_response_documentation.py`. Der aktuelle Testbestand verwendet
-eindeutigere Beispieldaten. Es gibt keine Ausnahmeliste für diese Treffer.
+### Geheimnisse in der Git-Historie
+
+`just secrets` benötigt die vollständige Git-Historie. Der Scan prüft
+Änderungen in den einzelnen Commits, auch wenn eine spätere Änderung
+den Wert wieder entfernt. Hinzu kommen der Git-Index und eine temporäre
+Kopie regulärer Dateien im Arbeitsbaum einschließlich neuer, nicht
+ignorierter Dateien. Symbolische Links werden dabei nicht verfolgt.
+
+- Bei Pull Requests beginnt die Prüfung nach dem Basis-Commit, bei Pushes
+  auf bestehende Zweige nach dem vorherigen Stand. Beim ersten Push und
+  beim manuellen Start prüft die CI die gesamte von HEAD erreichbare Historie.
+- Lokal dient der gemeinsame Vorfahr mit `origin/main` oder ersatzweise
+  `main` als Basis. Ohne abweichende Basis wird die gesamte erreichbare
+  Historie geprüft. `SECRETS_BASE=all just secrets` erzwingt diese Prüfung.
+  `SECRETS_BASE=<Commit> just secrets` prüft die Spanne nach diesem Commit
+  bis HEAD. Eine ungültige oder leere explizite Basis führt zum Abbruch.
+
+Die [zwei historischen Fingerabdrücke](../.gitleaksignore) betreffen
+ausschließlich synthetische Testwerte. In `78b4b9c` prüft
+`tests/acceptance/test_api.py` in Zeile 189 die Vertraulichkeit von
+Fehlerantworten. In `4ee6a2e` verwendet
+`tests/acceptance/test_response_documentation.py` in Zeile 167 einen
+Beispielwert für die Idempotenz. Die Freigaben gelten jeweils für den
+vollständigen Commit-Hash, Dateipfad, die Regel und Zeile. Derselbe Wert
+in einem neuen Commit wird erneut geprüft.
+
+### Testabdeckung
+
+Für die Gesamtquote vergleicht das Skript die ganzzahligen Zähler
+`lines-covered` und `lines-valid` aus `build/coverage.xml`. 179 von 200
+Zeilen verfehlen die Grenze, auch wenn die Anzeige auf 90 Prozent rundet.
+Fehlende oder ungültige Zähler brechen den Lauf ab. Für geänderte
+ausführbare Zeilen gilt unabhängig davon ebenfalls die Grenze von 90 Prozent.
 
 Für Pull Requests vergleicht die CI mit dem Basis-Commit, für bestehende
 Zweige beim Push mit dem Stand vor dem Push. Beim ersten Push eines Zweigs
@@ -52,8 +79,8 @@ prüft die CI den gesamten Bestand. Lokal bevorzugt das Skript
 den gemeinsamen Vorfahren mit `origin/main`, dann mit `main`. Fehlt der
 Vergleichszweig oder ist der gemeinsame Vorfahr bereits HEAD, wird der
 Vorgänger von HEAD verwendet, beim ersten Commit der leere Baum.
-Mit `DIFF_BASE=HEAD just coverage` nur die lokalen Änderungen einschließlich
-neuer Dateien prüfen. Eine explizit angegebene Revision muss vorhanden sein.
+Mit `DIFF_BASE=HEAD just coverage` bezieht sich die zweite Grenze nur
+auf die lokalen Änderungen einschließlich neuer Dateien. Eine explizit angegebene Revision muss vorhanden sein.
 Die Abdeckung bezieht sich auf den Produktcode unter `src/invoices`.
 
 ### Fachliche Schutzprüfungen
@@ -62,8 +89,18 @@ Semgrep sucht im Fachkern nach Gleitkommazahlen und riskanter Division,
 im Dienst nach dynamischen Protokollmeldungen, blockierenden Aufrufen
 in asynchronen Funktionen, direkten Belegzugriffen ohne Ausstellerbezug
 sowie Löschungen und Änderungen an Originalen. Die Regeln erkennen
-konkrete Codemuster. Dynamische Aufrufe oder indirekte Zugriffe können
-ihnen entgehen.
+konkrete Codemuster. Dazu gehören die Ganzzahldivision
+`(net * rate + 50) / 100`, verkettete Abfragen über `select(Invoice)`
+und Schreibzugriffe auf geschützte Felder über ORM-Objekte oder
+`update(Invoice)`. Der Ausstellerfilter soll direkt in der
+`where`-Klausel erkennbar sein. Projektionen einzelner Spalten und
+dynamisch zusammengesetzte Abfragen können den Regeln entgehen.
+
+Beim Wiederanlauf alter P3-Aufträge darf der Worker PDF und Prüfsumme
+nur bei `reserved` und fehlender PDF erstmals speichern. Bei einem
+unzulässigen zweiten Versuch rollt er die Transaktion zurück. Der
+[Regressionstest](../tests/test_jobs.py) prüft dabei auch den Fehlerstatus,
+die Auftragsübernahme und das Ereignisprotokoll.
 
 Die [Abnahmetests](../tests/acceptance/test_invoice_invariants.py) prüfen
 zusätzlich zwei Unternehmen mit denselben Rechnungsnummern, fremde

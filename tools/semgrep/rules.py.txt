@@ -5,10 +5,10 @@ from decimal import Decimal
 from logging import info as log_info
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from invoices.persistence import Invoice
+from invoices.persistence import Invoice, Other
 
 
 def money(net: int, rate: int):
@@ -64,11 +64,11 @@ def logs(logger, invoice, secret):
     logging.log(logging.ERROR, "Invoice processing failed")
 
 
-async def blocking(session, archive, path, engine):
+async def blocking(session, archive, path, engine, issuer_id):
     # ruleid: invoice-async-blocking-call
     time.sleep(1)
     # ruleid: invoice-async-blocking-call
-    session.execute(select(Invoice))
+    session.execute(select(Invoice).where(Invoice.issuer_id == issuer_id))
     # ruleid: invoice-async-blocking-call
     archive.read("id")
     # ruleid: invoice-async-blocking-call
@@ -77,20 +77,20 @@ async def blocking(session, archive, path, engine):
     # ruleid: invoice-async-blocking-call
     Path(path).read_bytes()
     # ok: invoice-async-blocking-call
-    await asyncio.to_thread(session.execute, select(Invoice))
+    await asyncio.to_thread(session.execute, select(Invoice).where(Invoice.issuer_id == issuer_id))
     # ok: invoice-async-blocking-call
     await asyncio.sleep(1)
     # ok: invoice-async-blocking-call
-    await session.execute(select(Invoice))
+    await session.execute(select(Invoice).where(Invoice.issuer_id == issuer_id))
     # ok: invoice-async-blocking-call
     await asyncio.to_thread(lambda: archive.read("id"))
     # ruleid: invoice-async-blocking-call
     await asyncio.to_thread(archive.read("id"))
 
 
-def blocking_sync(session, archive):
+def blocking_sync(session, archive, issuer_id):
     # ok: invoice-async-blocking-call
-    session.execute(select(Invoice))
+    session.execute(select(Invoice).where(Invoice.issuer_id == issuer_id))
     # ok: invoice-async-blocking-call
     archive.read("id")
     # ok: invoice-async-blocking-call
@@ -122,3 +122,101 @@ def invoices(session, invoice_id, issuer_id, issued_invoice, invoice, other_reco
     invoice.snapshot = b"changed"
     # ok: invoice-original-mutation
     invoice.status = "issued"
+
+
+def composed_money(net: int, rate: int, divisor: int, exact: Decimal):
+    # ruleid: invoice-domain-composed-integer-division
+    rounded = (net * rate + 50) / 100
+    # ruleid: invoice-domain-composed-integer-division
+    product = (net * rate) / divisor
+    # ruleid: invoice-domain-composed-integer-division
+    sum_amount = (net + rate) / 100
+    # ruleid: invoice-domain-composed-integer-division
+    difference = (net * rate - 50) / 100
+    # ok: invoice-domain-composed-integer-division
+    decimal_amount = (Decimal(net) * rate + 50) / 100
+    # ok: invoice-domain-composed-integer-division
+    decimal_variable = (exact * rate + 50) / 100
+    # ok: invoice-domain-composed-integer-division
+    decimal_divisor = (net * rate + 50) / Decimal(100)
+    # ok: invoice-domain-composed-integer-division
+    integer_floor = (net * rate + 50) // 100
+    return rounded, product, sum_amount, difference, decimal_amount, decimal_variable
+
+
+def scoped_queries(session, invoice_id, issuer_id, number):
+    # ruleid: invoice-unscoped-get
+    locked = session.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update())
+    # ruleid: invoice-unscoped-get
+    issued = session.scalar(select(Invoice).where(Invoice.id == invoice_id, Invoice.status == "issued"))
+    # ruleid: invoice-unscoped-get
+    rows = session.scalars(select(Invoice).where(Invoice.number == number)).all()
+    # ruleid: invoice-unscoped-get
+    statement = select(Invoice).where(Invoice.id == invoice_id)
+    # ok: invoice-unscoped-get
+    scoped = select(Invoice).where(Invoice.id == invoice_id, Invoice.issuer_id == issuer_id).with_for_update()
+    # ok: invoice-unscoped-get
+    chained = select(Invoice).where(Invoice.id == invoice_id).where(Invoice.issuer_id == issuer_id)
+    # ok: invoice-unscoped-get
+    reverse = select(Invoice).where(issuer_id == Invoice.issuer_id).where(Invoice.number == number)
+    return locked, issued, rows, statement, scoped, chained, reverse
+
+
+def mutated_row(session, invoice_id, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id, Invoice.id == invoice_id))
+    # ruleid: invoice-original-mutation
+    row.pdf = b"changed"
+    # ruleid: invoice-original-mutation
+    row.snapshot = b"changed"
+    # ruleid: invoice-original-mutation
+    row.rules = "changed"
+    # ok: invoice-original-mutation
+    row.status = "issued"
+    if row.status == "reserved" and row.pdf is None:
+        # ok: invoice-original-mutation
+        row.pdf = b"initial"
+        # ok: invoice-original-mutation
+        row.digest = "initial"
+        # ruleid: invoice-original-mutation
+        row.snapshot = b"changed"
+
+
+def other_row(session):
+    row = session.scalar(select(Other))
+    # ok: invoice-original-mutation
+    row.digest = "changed"
+
+
+def update_original(session, invoice_id):
+    # ruleid: invoice-original-update
+    session.execute(update(Invoice).where(Invoice.id == invoice_id).values(pdf=b"changed"))
+    # ruleid: invoice-original-update
+    session.execute(update(Invoice).values(snapshot=b"changed"))
+    # ruleid: invoice-original-update
+    session.execute(update(Invoice).where(Invoice.id == invoice_id).values(status="issued", rules="changed"))
+    # ok: invoice-original-update
+    session.execute(update(Invoice).where(Invoice.id == invoice_id).values(error=None))
+
+
+def stored_statement(session, issuer_id):
+    statement = select(Invoice).where(Invoice.issuer_id == issuer_id)
+    row = session.scalar(statement)
+    # ruleid: invoice-original-mutation
+    row.snapshot = b"changed"
+
+
+def executed_statement(session, issuer_id):
+    row = session.execute(select(Invoice).where(Invoice.issuer_id == issuer_id)).scalar_one()
+    # ruleid: invoice-original-mutation
+    row.pdf = b"changed"
+
+
+def iterated_statement(session, issuer_id):
+    for row in session.scalars(select(Invoice).where(Invoice.issuer_id == issuer_id)):
+        # ruleid: invoice-original-mutation
+        row.snapshot = b"changed"
+
+
+def reversed_money(net: int, rate: int):
+    # ruleid: invoice-domain-composed-integer-division
+    return (50 + net * rate) / 100

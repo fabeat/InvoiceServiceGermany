@@ -63,18 +63,23 @@ def _finish(
         if pdf is not None:
             lock_issuer(session, job.issuer_id)
         # The lease token fences off an earlier worker that lost ownership during I/O.
-        owned = (
-            Invoice.issuer_id == job.issuer_id,
+        claim = (
             Invoice.sequence == job.sequence,
             Invoice.lease == job.token,
         )
-        session.execute(update(Invoice).where(*owned).values(error=error))
-        row = session.scalar(select(Invoice).where(*owned))
+        session.execute(
+            update(Invoice).where(Invoice.issuer_id == job.issuer_id, *claim).values(error=error)
+        )
+        row = session.scalar(select(Invoice).where(Invoice.issuer_id == job.issuer_id, *claim))
         if row is None:
             return False
         if pdf is not None:
-            row.pdf = pdf
-            row.digest = sha256(pdf).hexdigest()
+            if row.status == "reserved" and row.pdf is None:
+                row.pdf = pdf
+                row.digest = sha256(pdf).hexdigest()
+            else:
+                session.rollback()
+                return False
             record(session, row, "validated", "worker")
             if not freeze_archive(session, job.issuer_id, archive or local_archive()):
                 row.status = "issued"

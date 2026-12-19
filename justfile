@@ -69,6 +69,7 @@ automation:
 
 quality-tools: audit secrets automation
     uv run --locked bash tools/test-quality.sh
+    bash tools/test-secret-history.sh
 
 test:
     uv run --locked pytest
