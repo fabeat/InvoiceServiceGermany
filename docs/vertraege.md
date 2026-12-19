@@ -1,5 +1,9 @@
 # Schnittstellen der ersten Version
 
+Die [generierte API-Referenz](api.md) enthält die vollständige Liste der
+Endpunkte mit Rechten, Beispielen, Parametern, Antworten und Feldbeschreibungen.
+Die folgenden Erläuterungen ergänzen die Referenz um die fachlichen Abläufe.
+
 Der [OpenAPI-Vertrag](../schemas/openapi.v1.json) beschreibt den implementierten
 Stand einschließlich [PDF- und Bildanlagen](anlagen.md). Die geplanten Änderungen stehen im [P4-Plan](p4.md). Sie ändern
 die geltenden Verträge erst mit Umsetzung und Abnahme.

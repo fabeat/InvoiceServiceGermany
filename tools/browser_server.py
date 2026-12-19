@@ -174,6 +174,7 @@ def main() -> None:
             ),
             SMTP_GLOBAL_PASSWORD=secrets.token_urlsafe(24),
             UI_ENABLED="true",
+            API_DOCS_ENABLED="true",
             UI_PROXY_SECRET=secrets.token_hex(32),
         )
         database = engine_for(env["DATABASE_URL"])

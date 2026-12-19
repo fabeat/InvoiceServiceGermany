@@ -25,6 +25,55 @@ Vertragsabgleich, Installation des Wheels, Compose, Proxy sowie PDF- und Browser
 Die Datenbankjobs verwenden leere Testdatenbanken. Es gibt keinen
 Veröffentlichungsschritt.
 
+## API-Dokumentation
+
+Die [deutsche Referenz](api.md) und die [OpenAPI-Datei](../schemas/openapi.v1.json)
+entstehen aus dem Quellcode. Die Markdown-Datei lässt sich offline lesen.
+Die JSON-Schemas unter `schemas/` beschreiben die einzelnen Aufträge.
+
+Für einen vorbereiteten lokalen Testbestand `just docs` ausführen. Der Befehl
+startet den regulären Dienst auf Loopback mit `API_DOCS_ENABLED=true`.
+Er verwendet die konfigurierte Datenbank, das Archiv und die Hintergrundaufträge.
+Bei bereits laufendem Server den Schalter in dessen Umgebung setzen und den
+Prozess neu starten. Ohne Schalter bleiben beide HTML-Ansichten abgeschaltet.
+
+| Adresse am direkten Backend | Zweck |
+| --- | --- |
+| [Swagger UI](http://127.0.0.1:8080/docs) | Endpunkte und Parameter durchsuchen, mit „Authorize“ einen Testschlüssel eingeben, Aufrufe über „Try it out“ ausführen |
+| [ReDoc](http://127.0.0.1:8080/redoc) | Referenz, Datenmodelle und Beispiele lesen |
+| [OpenAPI](http://127.0.0.1:8080/openapi.json) | Maschinenlesbarer Vertrag, auch bei abgeschalteten Ansichten verfügbar |
+
+Die Dokumentation selbst erfordert am direkten Backend keine Anmeldung.
+Die Seiten laden Skripte und Styles lokal. Sie sind unabhängig von der
+Rechnungsoberfläche und ihrer Tinyauth-Anmeldung. Der mitgelieferte
+UI-Proxy gibt die Dokumentationsrouten und das Schema nicht frei.
+Soll die Dokumentation intern zugänglich sein, den direkten Backend-Zugang
+auf die vorgesehenen Benutzer beschränken. Für das reine Nachschlagen
+genügt die Markdown-Datei.
+
+Alle `/v1`-Aufrufe erfordern weiterhin den passenden `X-API-Key`. Swagger UI
+speichert die Autorisierung nicht über das Neuladen hinaus. Interaktive
+Aufrufe können Rechnungen ausstellen, Einstellungen ändern, Archivziele
+festschreiben und E-Mails auslösen. Keine produktiven Schlüssel eingeben.
+Für Anlagen die [Multipart-Beispiele](anlagen.md#api) verwenden, da die
+Dateifelder dynamisch nach den jeweiligen Anlagen-IDs benannt sind.
+
+### Eine Route dokumentieren
+
+1. In `api.py` oder `routes.py` am FastAPI-Dekorator mit `operation(...)`
+   Recht, Gruppe, Titel, Beschreibung und für JSON ein synthetisches
+   `example` hinterlegen. Die Prüfung des Rechts erfolgt weiter über
+   `authorize(...)`. Konditionen wie das Zusatzrecht für `email_to` ausdrücklich
+   erklären. Statuscodes, Medientypen und Antwortheader bei der Route angeben.
+2. Parameter per `Annotated` mit `Path`, `Query` oder `Header` beschreiben.
+   Öffentliche Modellfelder mit `Field(description=..., examples=[...])`
+   auszeichnen. Die Beschreibungen sind deutsch. Keine Schlüssel, echten
+   Rechnungsdaten oder Kennwörter als Beispiele verwenden.
+3. `just export` erzeugt alle Verträge und `docs/api.md`. Die erzeugten Dateien
+   mit den Quelländerungen einchecken. `just contract-check` prüft Abweichungen,
+   `just check` zusätzlich die inhaltlichen Tests für Metadaten, Beispiele und
+   Berechtigungen. Der Browsertest öffnet beide Ansichten ohne externen Zugriff.
+
 ## Installationen prüfen
 
 `just wheel-check` installiert das gebaute Wheel in eine frische uv-Umgebung,

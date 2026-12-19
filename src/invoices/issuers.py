@@ -1,4 +1,4 @@
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
@@ -9,21 +9,56 @@ from invoices.service import normalize_logo
 
 
 class IssuerPatch(Record):
-    name: Label | None = None
-    street: Label | None = None
-    postal_code: str | None = None
-    city: Label | None = None
-    tax_number: str | None = None
-    tax_category: TaxCategory | None = None
-    payment_terms_days: int | None = None
-    iban: str | None = None
-    default_template: Template | None = None
+    name: Label | None = Field(
+        default=None,
+        description="Neuer Name oder neue Firma des Ausstellers.",
+        examples=["Beispielstudio GmbH"],
+    )
+    street: Label | None = Field(
+        default=None,
+        description="Neue Straße und Hausnummer des Ausstellers.",
+        examples=["Musterweg 1"],
+    )
+    postal_code: str | None = Field(
+        default=None,
+        description="Neue fünfstellige deutsche Postleitzahl des Ausstellers.",
+        examples=["20095"],
+    )
+    city: Label | None = Field(
+        default=None, description="Neuer Ort des Ausstellers.", examples=["Hamburg"]
+    )
+    tax_number: str | None = Field(
+        default=None, description="Neue Steuernummer des Ausstellers.", examples=["22/123/45678"]
+    )
+    tax_category: TaxCategory | None = Field(
+        default=None,
+        description="Neue steuerliche Einordnung des Ausstellers.",
+        examples=["standard"],
+    )
+    payment_terms_days: int | None = Field(
+        default=None,
+        description="Neues Standardzahlungsziel in Kalendertagen ab Rechnungsdatum.",
+        examples=[14],
+    )
+    iban: str | None = Field(
+        default=None, description="Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen."
+    )
+    default_template: Template | None = Field(
+        default=None,
+        description="Neue vollständige Gestaltungsvorgabe für Belege. null setzt die Vorgabe auf Klassisch mit Vorlagenfarben zurück.",
+    )
 
 
 class IssuerView(Record):
-    version: int
-    profile: Issuer
-    has_logo: bool
+    version: int = Field(
+        description="Aktuelle Profilversion. Für Änderungen als X-Issuer-Version mitsenden.",
+        examples=[1],
+    )
+    profile: Issuer = Field(description="Stammdaten der aktuellen Ausstellerfassung.")
+    has_logo: bool = Field(
+        description="Zeigt an, ob für diese Profilfassung ein geprüfter Logo-Upload vorliegt.",
+        examples=[False],
+    )
 
 
 def view(snapshot: IssuerSnapshot) -> IssuerView:

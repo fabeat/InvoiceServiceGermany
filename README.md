@@ -158,20 +158,18 @@ liefert das geänderte Profil zurück. Auch Vorschauen enthalten die sichtbaren
 Ausstellerdaten. Schlüssel nur an entsprechend berechtigte Personen ausgeben.
 Widerruf über `uv run invoices revoke-key "$DIGEST"`.
 
-| Route | Recht | Funktion |
-| --- | --- | --- |
-| `GET /v1/issuer` | `issuer:read` | Profil, aktuelle Version und Logo-Status |
-| `PATCH /v1/issuer` | `issuer:write` | Geänderte Felder als JSON, z. B. `{"payment_terms_days": 30}` |
-| `PUT /v1/issuer/logo` | `issuer:write` | Einzelnes PNG als Binärdaten, maximal 1024 × 1024 Pixel und nach Normalisierung 60 KiB |
-| `POST /v1/invoices/preview` | `invoice:preview` | [JSON-Beispiel](examples/invoice.json) als PDF mit Entwurfsvermerk |
-| `POST /v1/invoices` | `invoice:issue` | [Ausstellen](schemas/issue.v1.json) und archivieren |
-| `GET /v1/issuer/archive` und `PUT /v1/issuer/archive` | `archive:manage` | Archivwahl lesen und vor der ersten Rechnung ändern |
-| `GET /v1/invoices` | `invoice:read` | Liste mit `cursor`, `limit`, `start`, `end`, `number`, `reference` und `status` |
-| `GET /v1/invoices/{id}` | `invoice:read` | Status, Summen, Bezüge und SHA-256 |
-| `GET /v1/invoices/{id}/pdf` oder `/xml` | `invoice:read` | Gesichertes Original bzw. eingebettetes XML |
-| `POST /v1/invoices/{id}/cancellations` | `invoice:cancel` | [Vollstorno mit Grund](schemas/cancellation.v1.json) |
-| `GET /v1/issuer/smtp` und `PUT /v1/issuer/smtp` | `smtp:manage` | E-Mail-Zugang des Unternehmens |
-| `GET /v1/invoices/{id}/deliveries` und `POST /v1/invoices/{id}/deliveries` | `invoice:send` | Versandverlauf und neuer Versandauftrag |
+Die [generierte API-Referenz](docs/api.md) enthält alle REST-Aufrufe,
+Rechte, Header, Beispiele, Rückgabewerte und Datenmodelle. Clients können
+den [OpenAPI-Vertrag](schemas/openapi.v1.json) direkt einlesen. Über
+`just export` entstehen beide Dokumente aus denselben FastAPI-Routen und
+Pydantic-Modellen.
+
+Lokal startet `just docs` nach der [Einrichtung](docs/installation.md) den
+Dienst mit [Swagger UI](http://127.0.0.1:8080/docs) zum Ausprobieren und
+[ReDoc](http://127.0.0.1:8080/redoc) zum Nachschlagen.
+**Interaktive Aufrufe wirken auf die konfigurierte Datenbank.** Nur mit
+Testunternehmen und für den Test bestimmten Schlüsseln ausprobieren.
+[Zugriff und Betrieb der Dokumentation](docs/entwicklung.md#api-dokumentation).
 
 Änderungen an Profil und Logo erwarten die aktuelle Nummer im Header `X-Issuer-Version`.
 Veraltete Versionen ergeben HTTP 409. Eine Vorschau liefert

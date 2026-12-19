@@ -6,6 +6,7 @@ from pathlib import Path
 from invoices.api import create_app
 from invoices.contracts import Cancellation, InvoiceRequest, Issuer, IssueRequest
 from invoices.database import engine_for
+from tools.api_reference import render_reference
 
 
 def main() -> None:
@@ -18,6 +19,8 @@ def main() -> None:
         "issuer.v1": Issuer.model_json_schema(),
         "openapi.v1": create_app(engine_for("sqlite://")).openapi(),
     }
+    reference = render_reference(contracts["openapi.v1"])
+    (root.parent / "docs" / "api.md").write_text(reference, encoding="utf-8")
     for name, payload in contracts.items():
         (root / f"{name}.json").write_text(
             json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",

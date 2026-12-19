@@ -68,15 +68,27 @@ class Record(BaseModel):
 
 
 class Address(Record):
-    name: Label
-    street: Label
-    postal_code: str = Field(pattern=r"^[0-9]{5}$")
-    city: Label
-    country: Literal["DE"]
+    name: Label = Field(
+        description="Name oder Firma des Beteiligten.", examples=["Musterfirma GmbH"]
+    )
+    street: Label = Field(
+        description="Straße und Hausnummer der Anschrift.", examples=["Beispielweg 5"]
+    )
+    postal_code: str = Field(
+        description="Fünfstellige deutsche Postleitzahl.", examples=["10115"], pattern=r"^[0-9]{5}$"
+    )
+    city: Label = Field(description="Ort der Anschrift.", examples=["Berlin"])
+    country: Literal["DE"] = Field(
+        description="Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland.",
+        examples=["DE"],
+    )
 
 
 class Customer(Address):
-    capacity: Literal["business", "private"]
+    capacity: Literal["business", "private"] = Field(
+        description="Eigenschaft des Rechnungsempfängers als Unternehmen oder Privatperson.",
+        examples=["business"],
+    )
 
 
 type Accent = Annotated[
@@ -89,16 +101,46 @@ type Accent = Annotated[
 
 
 class Template(Record):
-    id: Literal["classic", "modern", "minimal", "plain"] = "classic"
-    accent: Accent | None = Field(default=None, exclude_if=lambda value: value is None)
+    id: Literal["classic", "modern", "minimal", "plain"] = Field(
+        default="classic",
+        description="Standardvorlage für die Darstellung der Rechnung.",
+        examples=["modern"],
+    )
+    accent: Accent | None = Field(
+        description="Optionale Akzentfarbe als #RRGGBB oder als Farbname teal, navy oder berry. Ohne Angabe gelten die Vorlagenfarben.",
+        examples=["#203C68"],
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
 
 
 class Issuer(Address):
-    tax_number: str = Field(pattern=r"^[0-9][0-9/ ]{8,16}[0-9]$")
-    tax_category: TaxCategory
-    payment_terms_days: int = Field(default=14, ge=0, le=365)
-    iban: str | None = Field(default=None, pattern=r"^DE[0-9]{20}$")
-    default_template: Template | None = Field(default=None, exclude_if=lambda value: value is None)
+    tax_number: str = Field(
+        description="Steuernummer des Ausstellers für die Rechnung.",
+        examples=["22/123/45678"],
+        pattern=r"^[0-9][0-9/ ]{8,16}[0-9]$",
+    )
+    tax_category: TaxCategory = Field(
+        description="Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen.",
+        examples=["standard"],
+    )
+    payment_terms_days: int = Field(
+        description="Standardzahlungsziel des Ausstellers in Kalendertagen ab Rechnungsdatum.",
+        examples=[14],
+        default=14,
+        ge=0,
+        le=365,
+    )
+    iban: str | None = Field(
+        description="Optionale deutsche IBAN des Ausstellers ohne Leerzeichen.",
+        default=None,
+        pattern=r"^DE[0-9]{20}$",
+    )
+    default_template: Template | None = Field(
+        description="Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage.",
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
 
     @property
     def invoice_template(self) -> Template:
@@ -127,8 +169,14 @@ class IssuerSnapshot(Record):
 
 
 class ServicePeriod(Record):
-    start: date
-    end: date
+    start: date = Field(
+        description="Erster Tag des Leistungszeitraums im Format JJJJ-MM-TT.",
+        examples=["2026-11-01"],
+    )
+    end: date = Field(
+        description="Letzter Tag des Leistungszeitraums im Format JJJJ-MM-TT. Darf nicht vor dem Beginn liegen.",
+        examples=["2026-11-30"],
+    )
 
     @field_validator("start", "end", mode="before")
     @classmethod
@@ -147,15 +195,36 @@ class ServicePeriod(Record):
 
 
 class InvoiceLine(Record):
-    description: Label
-    details: LineDetails | None = Field(default=None, exclude_if=lambda value: value is None)
+    description: Label = Field(
+        description="Pflichtbezeichnung der abgerechneten Leistung, bis zu 160 Zeichen.",
+        examples=["Softwareentwicklung"],
+    )
+    details: LineDetails | None = Field(
+        description="Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen.",
+        examples=["Import von Bestandsdaten\nAbgleich mit dem Kundenportal"],
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
     quantity: str = Field(
+        description="Positive Dezimalmenge als Zeichenfolge mit höchstens vier Nachkommastellen und Punkt als Dezimaltrennzeichen.",
+        examples=["32"],
         pattern=r"^(?:[1-9][0-9]{0,5}(?:\.[0-9]{1,4})?|0\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
         max_length=11,
     )
-    unit: Literal["HUR", "C62"]
-    unit_net_cents: int = Field(ge=1, le=999999999)
-    tax_category: TaxCategory
+    unit: Literal["HUR", "C62"] = Field(
+        description="Einheit der Menge als Code für Stunden (HUR) oder Stück (C62).",
+        examples=["HUR"],
+    )
+    unit_net_cents: int = Field(
+        description="Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen.",
+        examples=[10000],
+        ge=1,
+        le=999999999,
+    )
+    tax_category: TaxCategory = Field(
+        description="Steuerkategorie der Position. Der Dienst prüft sie gegen das Ausstellerprofil und bestimmt den Satz für den Leistungszeitraum.",
+        examples=["standard"],
+    )
 
 
 ATTACHMENT_TYPES = {
@@ -175,13 +244,28 @@ class AttachmentError(ValueError):
 
 class Attachment(Record):
     model_config = ConfigDict(str_strip_whitespace=False)
-    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
+    id: str = Field(
+        description="Eindeutige Anlagenkennung für das zugehörige Dateifeld im Multipart-Auftrag. invoice ist reserviert.",
+        examples=["hotel"],
+        pattern=r"^[a-zA-Z0-9_-]{1,40}$",
+    )
     filename: str = Field(
+        description="Dateiname der Anlage ohne Pfad. Bei HEIC und HEIF wird ein JPEG mit der Endung .jpg ausgegeben.",
+        examples=["Hotel.pdf"],
         max_length=120,
         pattern=r'^[^./\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069][^/\\:"<>|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]*\.(?:[pP][dD][fF]|[jJ][pP][eE]?[gG]|[pP][nN][gG]|[hH][eE][iI][cCfF])$',
     )
-    description: Label | None = None
-    strip_metadata: bool = Field(default=False, exclude_if=lambda value: not value)
+    description: Label | None = Field(
+        default=None,
+        description="Optionale Bezeichnung der Anlage für das Anlagenverzeichnis, bis zu 160 Zeichen.",
+        examples=["Übernachtung in Berlin"],
+    )
+    strip_metadata: bool = Field(
+        description="Entfernt bei Bildern auf Wunsch Metadaten. Bei HEIC und HEIF entfernt der Dienst die Quellmetadaten immer. Für PDF nicht zulässig.",
+        examples=[True],
+        default=False,
+        exclude_if=lambda value: not value,
+    )
     _content: bytes = PrivateAttr(default=b"")
     _page: bytes | None = PrivateAttr(default=None)
     _upload_digest: bytes = PrivateAttr(default=b"")
@@ -236,19 +320,42 @@ class Attachment(Record):
 
 
 class InvoiceRequest(Record):
-    schema_version: Literal["1"]
-    external_reference: Label | None = None
-    customer: Customer
-    currency: Literal["EUR"]
-    service_period: ServicePeriod
-    lines: list[InvoiceLine] = Field(min_length=1, max_length=100)
-    payment_terms_days: int | None = Field(default=None, ge=0, le=365)
+    schema_version: Literal["1"] = Field(description="Version des Auftragsformats.", examples=["1"])
+    external_reference: Label | None = Field(
+        default=None,
+        description="Optionale Referenz zur Zuordnung beim Client. Sie ersetzt keinen Idempotenzschlüssel.",
+        examples=["example-2026-11"],
+    )
+    customer: Customer = Field(
+        description="Name, Anschrift und Eigenschaft des Rechnungsempfängers."
+    )
+    currency: Literal["EUR"] = Field(
+        description="Währung der Rechnung als Code. Unterstützt wird EUR.", examples=["EUR"]
+    )
+    service_period: ServicePeriod = Field(
+        description="Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
+    )
+    lines: list[InvoiceLine] = Field(
+        description="Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge.",
+        min_length=1,
+        max_length=100,
+    )
+    payment_terms_days: int | None = Field(
+        description="Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers.",
+        examples=[14],
+        default=None,
+        ge=0,
+        le=365,
+    )
     template: Template = Field(
+        description="Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers.",
         default_factory=Template,
-        description="Omit to use the issuer's default template and accent.",
     )
     attachments: list[Attachment] = Field(
-        default_factory=list, max_length=MAX_ATTACHMENTS, exclude_if=lambda value: not value
+        description="Bis zu fünf Anlagen in Ausgabereihenfolge. Die Originaldateien sind mit passenden Kennungen im Multipart-Auftrag zu senden.",
+        default_factory=list,
+        max_length=MAX_ATTACHMENTS,
+        exclude_if=lambda value: not value,
     )
 
     def invoice_fields(self) -> dict[str, object]:
@@ -297,33 +404,98 @@ class IssuanceSnapshot(Preview):
 
 
 class IssueRequest(InvoiceRequest):
-    email_to: Mailbox | None = Field(default=None, exclude_if=lambda value: value is None)
-    replaces_invoice_id: UUID | None = Field(default=None, strict=False)
+    email_to: Mailbox | None = Field(
+        description="Optionale einzelne Empfängeradresse für den Versand des ausgestellten Originals. Erfordert zusätzlich invoice:send und gehört zum idempotenten Auftrag.",
+        examples=["ziel@example.org"],
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    replaces_invoice_id: UUID | None = Field(
+        description="Optionale ID des zuvor vollständig stornierten Originalbelegs, den die neue Rechnung ersetzt.",
+        examples=["00000000-0000-4000-8000-000000000001"],
+        default=None,
+        strict=False,
+    )
 
 
 class Cancellation(Record):
-    reason: Label
-    email_to: Mailbox | None = Field(default=None, exclude_if=lambda value: value is None)
+    reason: Label = Field(
+        description="Begründung für das Vollstorno, die auf dem Stornobeleg erscheint.",
+        examples=["Auftrag aufgehoben"],
+    )
+    email_to: Mailbox | None = Field(
+        description="Optionale einzelne Empfängeradresse für den Versand des Stornobelegs. Erfordert zusätzlich invoice:send und gehört zum idempotenten Auftrag.",
+        examples=["ziel@example.org"],
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
 
 
 class InvoiceView(Record):
-    id: UUID
-    number: str
-    status: str
-    issue_date: date
-    reference: str | None
-    original_id: UUID | None
-    cancellation_id: UUID | None
-    replaces_invoice_id: UUID | None
-    net_cents: int
-    tax_cents: int
-    gross_cents: int
-    sha256: str | None
-    error: str | None
-    rules: str
-    attachments: list[Attachment] = Field(default_factory=list, exclude_if=lambda value: not value)
+    id: UUID = Field(
+        description="Eindeutige ID des Belegs im Unternehmenskonto.",
+        examples=["00000000-0000-4000-8000-000000000001"],
+    )
+    number: str = Field(
+        description="Für diesen Beleg vergebene Rechnungsnummer.", examples=["RE-2026-000001"]
+    )
+    status: str = Field(
+        description="Bearbeitungsstatus des Belegs. Bei aktiver Archivierung folgt auf archive_pending die Freigabe als issued.",
+        examples=["issued"],
+    )
+    issue_date: date = Field(description="Ausstellungsdatum des Belegs.", examples=["2026-12-19"])
+    reference: str | None = Field(
+        description="Optionale externe Referenz aus dem Auftrag.", examples=["example-2026-11"]
+    )
+    original_id: UUID | None = Field(
+        description="ID des Originalbelegs, wenn dieser Beleg ein Vollstorno ist.",
+        examples=["00000000-0000-4000-8000-000000000001"],
+    )
+    cancellation_id: UUID | None = Field(
+        description="ID des ausgestellten Stornobelegs, sofern ein solcher Bezug besteht.",
+        examples=["00000000-0000-4000-8000-000000000001"],
+    )
+    replaces_invoice_id: UUID | None = Field(
+        description="ID des durch diese Neuausstellung ersetzten Originalbelegs, sofern angegeben.",
+        examples=["00000000-0000-4000-8000-000000000001"],
+    )
+    net_cents: int = Field(
+        description="Nettosumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ.",
+        examples=[320000],
+    )
+    tax_cents: int = Field(
+        description="Steuersumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ oder null.",
+        examples=[60800],
+    )
+    gross_cents: int = Field(
+        description="Bruttosumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ.",
+        examples=[380800],
+    )
+    sha256: str | None = Field(
+        description="Gespeicherte SHA-256-Prüfsumme des Original-PDF als Hexadezimalwert, sofern vorhanden.",
+        examples=["0000000000000000000000000000000000000000000000000000000000000000"],
+    )
+    error: str | None = Field(
+        description="Optionale Fehlerkennung zum Bearbeitungsstatus.", examples=["archive_failed"]
+    )
+    rules: str = Field(
+        description="Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln.",
+        examples=[
+            "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-1"
+        ],
+    )
+    attachments: list[Attachment] = Field(
+        description="Metadaten der ausgegebenen Anlagen in ihrer Ausgabereihenfolge. HEIC und HEIF werden als JPEG ausgegeben.",
+        default_factory=list,
+        exclude_if=lambda value: not value,
+    )
 
 
 class InvoicePage(Record):
-    items: list[InvoiceView]
-    next_cursor: int | None
+    items: list[InvoiceView] = Field(
+        description="Belege dieser Seite in absteigender Ausstellungsreihenfolge."
+    )
+    next_cursor: int | None = Field(
+        description="Cursor für die nächste Seite. Ohne weiteren Eintrag ist der Wert null.",
+        examples=[42],
+    )

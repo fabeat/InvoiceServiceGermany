@@ -9,9 +9,17 @@
         "additionalProperties": false,
         "properties": {
           "mode": {
-            "$ref": "#/components/schemas/ArchiveMode"
+            "$ref": "#/components/schemas/ArchiveMode",
+            "description": "Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher.",
+            "examples": [
+              "local"
+            ]
           },
           "version": {
+            "description": "Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen.",
+            "examples": [
+              1
+            ],
             "minimum": 1.0,
             "title": "Version",
             "type": "integer"
@@ -36,17 +44,33 @@
         "additionalProperties": false,
         "properties": {
           "locked": {
+            "description": "Zeigt an, ob Archivart und Ziel nach der ersten verbindlichen Ausstellung festgeschrieben sind.",
+            "examples": [
+              false
+            ],
             "title": "Locked",
             "type": "boolean"
           },
           "mode": {
-            "$ref": "#/components/schemas/ArchiveMode"
+            "$ref": "#/components/schemas/ArchiveMode",
+            "description": "Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher.",
+            "examples": [
+              "local"
+            ]
           },
           "s3_available": {
+            "description": "Zeigt an, ob ein S3-Ziel konfiguriert ist und zu einem bereits festgeschriebenen Ziel passt.",
+            "examples": [
+              false
+            ],
             "title": "S3 Available",
             "type": "boolean"
           },
           "version": {
+            "description": "Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen.",
+            "examples": [
+              1
+            ],
             "minimum": 1.0,
             "title": "Version",
             "type": "integer"
@@ -72,21 +96,37 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale Bezeichnung der Anlage für das Anlagenverzeichnis, bis zu 160 Zeichen.",
+            "examples": [
+              "Übernachtung in Berlin"
             ]
           },
           "filename": {
+            "description": "Dateiname der Anlage ohne Pfad. Bei HEIC und HEIF wird ein JPEG mit der Endung .jpg ausgegeben.",
+            "examples": [
+              "Hotel.pdf"
+            ],
             "maxLength": 120,
             "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.(?:[pP][dD][fF]|[jJ][pP][eE]?[gG]|[pP][nN][gG]|[hH][eE][iI][cCfF])$",
             "title": "Filename",
             "type": "string"
           },
           "id": {
+            "description": "Eindeutige Anlagenkennung für das zugehörige Dateifeld im Multipart-Auftrag. invoice ist reserviert.",
+            "examples": [
+              "hotel"
+            ],
             "pattern": "^[a-zA-Z0-9_-]{1,40}$",
             "title": "Id",
             "type": "string"
           },
           "strip_metadata": {
             "default": false,
+            "description": "Entfernt bei Bildern auf Wunsch Metadaten. Bei HEIC und HEIF entfernt der Dienst die Quellmetadaten immer. Für PDF nicht zulässig.",
+            "examples": [
+              true
+            ],
             "title": "Strip Metadata",
             "type": "boolean"
           }
@@ -102,6 +142,10 @@
         "additionalProperties": false,
         "properties": {
           "at": {
+            "description": "Zeitpunkt des Ereignisses in Unix-Sekunden.",
+            "examples": [
+              1797638400
+            ],
             "title": "At",
             "type": "integer"
           },
@@ -114,10 +158,18 @@
                 "type": "null"
               }
             ],
+            "description": "Optionale Fehlerkennung für dieses Versandereignis.",
+            "examples": [
+              "acceptance_unclear"
+            ],
             "title": "Error"
           },
           "status": {
-            "$ref": "#/components/schemas/DeliveryStatus"
+            "$ref": "#/components/schemas/DeliveryStatus",
+            "description": "Versandstatus zum Zeitpunkt des Ereignisses.",
+            "examples": [
+              "sent"
+            ]
           }
         },
         "required": [
@@ -139,10 +191,18 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale einzelne Empfängeradresse für den Versand des Stornobelegs. Erfordert zusätzlich invoice:send und gehört zum idempotenten Auftrag.",
+            "examples": [
+              "ziel@example.org"
             ]
           },
           "reason": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Begründung für das Vollstorno, die auf dem Stornobeleg erscheint.",
+            "examples": [
+              "Auftrag aufgehoben"
+            ]
           }
         },
         "required": [
@@ -155,31 +215,55 @@
         "additionalProperties": false,
         "properties": {
           "capacity": {
+            "description": "Eigenschaft des Rechnungsempfängers als Unternehmen oder Privatperson.",
             "enum": [
               "business",
               "private"
+            ],
+            "examples": [
+              "business"
             ],
             "title": "Capacity",
             "type": "string"
           },
           "city": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Ort der Anschrift.",
+            "examples": [
+              "Berlin"
+            ]
           },
           "country": {
             "const": "DE",
+            "description": "Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland.",
+            "examples": [
+              "DE"
+            ],
             "title": "Country",
             "type": "string"
           },
           "name": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Name oder Firma des Beteiligten.",
+            "examples": [
+              "Musterfirma GmbH"
+            ]
           },
           "postal_code": {
+            "description": "Fünfstellige deutsche Postleitzahl.",
+            "examples": [
+              "10115"
+            ],
             "pattern": "^[0-9]{5}$",
             "title": "Postal Code",
             "type": "string"
           },
           "street": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Straße und Hausnummer der Anschrift.",
+            "examples": [
+              "Beispielweg 5"
+            ]
           }
         },
         "required": [
@@ -208,10 +292,18 @@
         "additionalProperties": false,
         "properties": {
           "attempts": {
+            "description": "Anzahl der bisher begonnenen Versandversuche.",
+            "examples": [
+              1
+            ],
             "title": "Attempts",
             "type": "integer"
           },
           "created_at": {
+            "description": "Zeitpunkt der Auftragserstellung in Unix-Sekunden.",
+            "examples": [
+              1797638400
+            ],
             "title": "Created At",
             "type": "integer"
           },
@@ -224,9 +316,14 @@
                 "type": "null"
               }
             ],
+            "description": "Optionale Fehlerkennung des Versandauftrags.",
+            "examples": [
+              "acceptance_unclear"
+            ],
             "title": "Error"
           },
           "history": {
+            "description": "Chronologischer Verlauf der Versandereignisse.",
             "items": {
               "$ref": "#/components/schemas/AttemptView"
             },
@@ -234,6 +331,10 @@
             "type": "array"
           },
           "id": {
+            "description": "Eindeutige ID des Versandauftrags.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
             "format": "uuid",
             "title": "Id",
             "type": "string"
@@ -247,13 +348,25 @@
                 "type": "null"
               }
             ],
+            "description": "Frühester Zeitpunkt des nächsten Versuchs in Unix-Sekunden, falls eine Wiederholung geplant ist.",
+            "examples": [
+              1797638460
+            ],
             "title": "Next Attempt At"
           },
           "recipient": {
-            "$ref": "#/components/schemas/Mailbox"
+            "$ref": "#/components/schemas/Mailbox",
+            "description": "Empfängeradresse für diesen Versandauftrag.",
+            "examples": [
+              "ziel@example.org"
+            ]
           },
           "status": {
-            "$ref": "#/components/schemas/DeliveryStatus"
+            "$ref": "#/components/schemas/DeliveryStatus",
+            "description": "Aktueller Versandstatus. unknown bedeutet, dass die Annahme durch den SMTP-Server unklar ist und keine automatische Wiederholung erfolgt.",
+            "examples": [
+              "queued"
+            ]
           }
         },
         "required": [
@@ -273,6 +386,10 @@
         "additionalProperties": false,
         "properties": {
           "code": {
+            "description": "Stabile Kennung für die Fehlerbehandlung.",
+            "examples": [
+              "invalid_lines"
+            ],
             "title": "Code",
             "type": "string"
           },
@@ -285,13 +402,25 @@
                 "type": "null"
               }
             ],
+            "description": "Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null.",
+            "examples": [
+              "body.lines.1.tax_category"
+            ],
             "title": "Field"
           },
           "message": {
+            "description": "Verständliche Fehlerbeschreibung auf Deutsch.",
+            "examples": [
+              "Bitte prüfen Sie Steuerkategorie und Nettobeträge."
+            ],
             "title": "Message",
             "type": "string"
           },
           "request_id": {
+            "description": "Vorgangs-ID zur Zuordnung einer Fehleranfrage.",
+            "examples": [
+              "00000000000040008000000000000001"
+            ],
             "title": "Request Id",
             "type": "string"
           }
@@ -309,7 +438,11 @@
         "additionalProperties": false,
         "properties": {
           "description": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Pflichtbezeichnung der abgerechneten Leistung, bis zu 160 Zeichen.",
+            "examples": [
+              "Softwareentwicklung"
+            ]
           },
           "details": {
             "anyOf": [
@@ -319,26 +452,46 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen.",
+            "examples": [
+              "Import von Bestandsdaten\nAbgleich mit dem Kundenportal"
             ]
           },
           "quantity": {
+            "description": "Positive Dezimalmenge als Zeichenfolge mit höchstens vier Nachkommastellen und Punkt als Dezimaltrennzeichen.",
+            "examples": [
+              "32"
+            ],
             "maxLength": 11,
             "pattern": "^(?:[1-9][0-9]{0,5}(?:\\.[0-9]{1,4})?|0\\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
             "title": "Quantity",
             "type": "string"
           },
           "tax_category": {
-            "$ref": "#/components/schemas/TaxCategory"
+            "$ref": "#/components/schemas/TaxCategory",
+            "description": "Steuerkategorie der Position. Der Dienst prüft sie gegen das Ausstellerprofil und bestimmt den Satz für den Leistungszeitraum.",
+            "examples": [
+              "standard"
+            ]
           },
           "unit": {
+            "description": "Einheit der Menge als Code für Stunden (HUR) oder Stück (C62).",
             "enum": [
               "HUR",
               "C62"
+            ],
+            "examples": [
+              "HUR"
             ],
             "title": "Unit",
             "type": "string"
           },
           "unit_net_cents": {
+            "description": "Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen.",
+            "examples": [
+              10000
+            ],
             "maximum": 999999999.0,
             "minimum": 1.0,
             "title": "Unit Net Cents",
@@ -359,6 +512,7 @@
         "additionalProperties": false,
         "properties": {
           "items": {
+            "description": "Belege dieser Seite in absteigender Ausstellungsreihenfolge.",
             "items": {
               "$ref": "#/components/schemas/InvoiceView"
             },
@@ -374,6 +528,10 @@
                 "type": "null"
               }
             ],
+            "description": "Cursor für die nächste Seite. Ohne weiteren Eintrag ist der Wert null.",
+            "examples": [
+              42
+            ],
             "title": "Next Cursor"
           }
         },
@@ -388,6 +546,7 @@
         "additionalProperties": false,
         "properties": {
           "attachments": {
+            "description": "Bis zu fünf Anlagen in Ausgabereihenfolge. Die Originaldateien sind mit passenden Kennungen im Multipart-Auftrag zu senden.",
             "items": {
               "$ref": "#/components/schemas/Attachment"
             },
@@ -397,11 +556,16 @@
           },
           "currency": {
             "const": "EUR",
+            "description": "Währung der Rechnung als Code. Unterstützt wird EUR.",
+            "examples": [
+              "EUR"
+            ],
             "title": "Currency",
             "type": "string"
           },
           "customer": {
-            "$ref": "#/components/schemas/Customer"
+            "$ref": "#/components/schemas/Customer",
+            "description": "Name, Anschrift und Eigenschaft des Rechnungsempfängers."
           },
           "external_reference": {
             "anyOf": [
@@ -411,9 +575,14 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale Referenz zur Zuordnung beim Client. Sie ersetzt keinen Idempotenzschlüssel.",
+            "examples": [
+              "example-2026-11"
             ]
           },
           "lines": {
+            "description": "Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge.",
             "items": {
               "$ref": "#/components/schemas/InvoiceLine"
             },
@@ -433,19 +602,28 @@
                 "type": "null"
               }
             ],
+            "description": "Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers.",
+            "examples": [
+              14
+            ],
             "title": "Payment Terms Days"
           },
           "schema_version": {
             "const": "1",
+            "description": "Version des Auftragsformats.",
+            "examples": [
+              "1"
+            ],
             "title": "Schema Version",
             "type": "string"
           },
           "service_period": {
-            "$ref": "#/components/schemas/ServicePeriod"
+            "$ref": "#/components/schemas/ServicePeriod",
+            "description": "Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
           },
           "template": {
             "$ref": "#/components/schemas/Template",
-            "description": "Omit to use the issuer's default template and accent."
+            "description": "Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers."
           }
         },
         "required": [
@@ -462,6 +640,7 @@
         "additionalProperties": false,
         "properties": {
           "attachments": {
+            "description": "Metadaten der ausgegebenen Anlagen in ihrer Ausgabereihenfolge. HEIC und HEIF werden als JPEG ausgegeben.",
             "items": {
               "$ref": "#/components/schemas/Attachment"
             },
@@ -478,6 +657,10 @@
                 "type": "null"
               }
             ],
+            "description": "ID des ausgestellten Stornobelegs, sofern ein solcher Bezug besteht.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
             "title": "Cancellation Id"
           },
           "error": {
@@ -489,27 +672,51 @@
                 "type": "null"
               }
             ],
+            "description": "Optionale Fehlerkennung zum Bearbeitungsstatus.",
+            "examples": [
+              "archive_failed"
+            ],
             "title": "Error"
           },
           "gross_cents": {
+            "description": "Bruttosumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ.",
+            "examples": [
+              380800
+            ],
             "title": "Gross Cents",
             "type": "integer"
           },
           "id": {
+            "description": "Eindeutige ID des Belegs im Unternehmenskonto.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
             "format": "uuid",
             "title": "Id",
             "type": "string"
           },
           "issue_date": {
+            "description": "Ausstellungsdatum des Belegs.",
+            "examples": [
+              "2026-12-19"
+            ],
             "format": "date",
             "title": "Issue Date",
             "type": "string"
           },
           "net_cents": {
+            "description": "Nettosumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ.",
+            "examples": [
+              320000
+            ],
             "title": "Net Cents",
             "type": "integer"
           },
           "number": {
+            "description": "Für diesen Beleg vergebene Rechnungsnummer.",
+            "examples": [
+              "RE-2026-000001"
+            ],
             "title": "Number",
             "type": "string"
           },
@@ -523,6 +730,10 @@
                 "type": "null"
               }
             ],
+            "description": "ID des Originalbelegs, wenn dieser Beleg ein Vollstorno ist.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
             "title": "Original Id"
           },
           "reference": {
@@ -533,6 +744,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale externe Referenz aus dem Auftrag.",
+            "examples": [
+              "example-2026-11"
             ],
             "title": "Reference"
           },
@@ -546,9 +761,17 @@
                 "type": "null"
               }
             ],
+            "description": "ID des durch diese Neuausstellung ersetzten Originalbelegs, sofern angegeben.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
             "title": "Replaces Invoice Id"
           },
           "rules": {
+            "description": "Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln.",
+            "examples": [
+              "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-1"
+            ],
             "title": "Rules",
             "type": "string"
           },
@@ -561,13 +784,25 @@
                 "type": "null"
               }
             ],
+            "description": "Gespeicherte SHA-256-Prüfsumme des Original-PDF als Hexadezimalwert, sofern vorhanden.",
+            "examples": [
+              "0000000000000000000000000000000000000000000000000000000000000000"
+            ],
             "title": "Sha256"
           },
           "status": {
+            "description": "Bearbeitungsstatus des Belegs. Bei aktiver Archivierung folgt auf archive_pending die Freigabe als issued.",
+            "examples": [
+              "issued"
+            ],
             "title": "Status",
             "type": "string"
           },
           "tax_cents": {
+            "description": "Steuersumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ oder null.",
+            "examples": [
+              60800
+            ],
             "title": "Tax Cents",
             "type": "integer"
           }
@@ -595,6 +830,7 @@
         "additionalProperties": false,
         "properties": {
           "attachments": {
+            "description": "Bis zu fünf Anlagen in Ausgabereihenfolge. Die Originaldateien sind mit passenden Kennungen im Multipart-Auftrag zu senden.",
             "items": {
               "$ref": "#/components/schemas/Attachment"
             },
@@ -604,11 +840,16 @@
           },
           "currency": {
             "const": "EUR",
+            "description": "Währung der Rechnung als Code. Unterstützt wird EUR.",
+            "examples": [
+              "EUR"
+            ],
             "title": "Currency",
             "type": "string"
           },
           "customer": {
-            "$ref": "#/components/schemas/Customer"
+            "$ref": "#/components/schemas/Customer",
+            "description": "Name, Anschrift und Eigenschaft des Rechnungsempfängers."
           },
           "email_to": {
             "anyOf": [
@@ -618,6 +859,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale einzelne Empfängeradresse für den Versand des ausgestellten Originals. Erfordert zusätzlich invoice:send und gehört zum idempotenten Auftrag.",
+            "examples": [
+              "ziel@example.org"
             ]
           },
           "external_reference": {
@@ -628,9 +873,14 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale Referenz zur Zuordnung beim Client. Sie ersetzt keinen Idempotenzschlüssel.",
+            "examples": [
+              "example-2026-11"
             ]
           },
           "lines": {
+            "description": "Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge.",
             "items": {
               "$ref": "#/components/schemas/InvoiceLine"
             },
@@ -650,6 +900,10 @@
                 "type": "null"
               }
             ],
+            "description": "Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers.",
+            "examples": [
+              14
+            ],
             "title": "Payment Terms Days"
           },
           "replaces_invoice_id": {
@@ -662,19 +916,28 @@
                 "type": "null"
               }
             ],
+            "description": "Optionale ID des zuvor vollständig stornierten Originalbelegs, den die neue Rechnung ersetzt.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
             "title": "Replaces Invoice Id"
           },
           "schema_version": {
             "const": "1",
+            "description": "Version des Auftragsformats.",
+            "examples": [
+              "1"
+            ],
             "title": "Schema Version",
             "type": "string"
           },
           "service_period": {
-            "$ref": "#/components/schemas/ServicePeriod"
+            "$ref": "#/components/schemas/ServicePeriod",
+            "description": "Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
           },
           "template": {
             "$ref": "#/components/schemas/Template",
-            "description": "Omit to use the issuer's default template and accent."
+            "description": "Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers."
           }
         },
         "required": [
@@ -691,10 +954,18 @@
         "additionalProperties": false,
         "properties": {
           "city": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Ort der Anschrift.",
+            "examples": [
+              "Berlin"
+            ]
           },
           "country": {
             "const": "DE",
+            "description": "Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland.",
+            "examples": [
+              "DE"
+            ],
             "title": "Country",
             "type": "string"
           },
@@ -706,7 +977,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage."
           },
           "iban": {
             "anyOf": [
@@ -718,30 +990,55 @@
                 "type": "null"
               }
             ],
+            "description": "Optionale deutsche IBAN des Ausstellers ohne Leerzeichen.",
             "title": "Iban"
           },
           "name": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Name oder Firma des Beteiligten.",
+            "examples": [
+              "Musterfirma GmbH"
+            ]
           },
           "payment_terms_days": {
             "default": 14,
+            "description": "Standardzahlungsziel des Ausstellers in Kalendertagen ab Rechnungsdatum.",
+            "examples": [
+              14
+            ],
             "maximum": 365.0,
             "minimum": 0.0,
             "title": "Payment Terms Days",
             "type": "integer"
           },
           "postal_code": {
+            "description": "Fünfstellige deutsche Postleitzahl.",
+            "examples": [
+              "10115"
+            ],
             "pattern": "^[0-9]{5}$",
             "title": "Postal Code",
             "type": "string"
           },
           "street": {
-            "$ref": "#/components/schemas/Label"
+            "$ref": "#/components/schemas/Label",
+            "description": "Straße und Hausnummer der Anschrift.",
+            "examples": [
+              "Beispielweg 5"
+            ]
           },
           "tax_category": {
-            "$ref": "#/components/schemas/TaxCategory"
+            "$ref": "#/components/schemas/TaxCategory",
+            "description": "Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen.",
+            "examples": [
+              "standard"
+            ]
           },
           "tax_number": {
+            "description": "Steuernummer des Ausstellers für die Rechnung.",
+            "examples": [
+              "22/123/45678"
+            ],
             "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
             "title": "Tax Number",
             "type": "string"
@@ -770,6 +1067,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Neuer Ort des Ausstellers.",
+            "examples": [
+              "Hamburg"
             ]
           },
           "default_template": {
@@ -780,7 +1081,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Neue vollständige Gestaltungsvorgabe für Belege. null setzt die Vorgabe auf Klassisch mit Vorlagenfarben zurück."
           },
           "iban": {
             "anyOf": [
@@ -791,6 +1093,7 @@
                 "type": "null"
               }
             ],
+            "description": "Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen.",
             "title": "Iban"
           },
           "name": {
@@ -801,6 +1104,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Neuer Name oder neue Firma des Ausstellers.",
+            "examples": [
+              "Beispielstudio GmbH"
             ]
           },
           "payment_terms_days": {
@@ -811,6 +1118,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Neues Standardzahlungsziel in Kalendertagen ab Rechnungsdatum.",
+            "examples": [
+              14
             ],
             "title": "Payment Terms Days"
           },
@@ -823,6 +1134,10 @@
                 "type": "null"
               }
             ],
+            "description": "Neue fünfstellige deutsche Postleitzahl des Ausstellers.",
+            "examples": [
+              "20095"
+            ],
             "title": "Postal Code"
           },
           "street": {
@@ -833,6 +1148,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Neue Straße und Hausnummer des Ausstellers.",
+            "examples": [
+              "Musterweg 1"
             ]
           },
           "tax_category": {
@@ -843,6 +1162,10 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Neue steuerliche Einordnung des Ausstellers.",
+            "examples": [
+              "standard"
             ]
           },
           "tax_number": {
@@ -854,6 +1177,10 @@
                 "type": "null"
               }
             ],
+            "description": "Neue Steuernummer des Ausstellers.",
+            "examples": [
+              "22/123/45678"
+            ],
             "title": "Tax Number"
           }
         },
@@ -864,13 +1191,22 @@
         "additionalProperties": false,
         "properties": {
           "has_logo": {
+            "description": "Zeigt an, ob für diese Profilfassung ein geprüfter Logo-Upload vorliegt.",
+            "examples": [
+              false
+            ],
             "title": "Has Logo",
             "type": "boolean"
           },
           "profile": {
-            "$ref": "#/components/schemas/Issuer"
+            "$ref": "#/components/schemas/Issuer",
+            "description": "Stammdaten der aktuellen Ausstellerfassung."
           },
           "version": {
+            "description": "Aktuelle Profilversion. Für Änderungen als X-Issuer-Version mitsenden.",
+            "examples": [
+              1
+            ],
             "title": "Version",
             "type": "integer"
           }
@@ -912,7 +1248,11 @@
         "additionalProperties": false,
         "properties": {
           "mode": {
-            "$ref": "#/components/schemas/MailMode"
+            "$ref": "#/components/schemas/MailMode",
+            "description": "Versandart des Unternehmenskontos. company verwendet einen eigenen Server, global die Betreiberkonfiguration, disabled schaltet den Versand aus.",
+            "examples": [
+              "company"
+            ]
           },
           "password": {
             "anyOf": [
@@ -927,6 +1267,7 @@
                 "type": "null"
               }
             ],
+            "description": "SMTP-Passwort für den eigenen Zugang. Beim unveränderten Zugang weglassen, um das gespeicherte Passwort beizubehalten.",
             "title": "Password"
           },
           "server": {
@@ -937,9 +1278,14 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Eigene SMTP-Serverdaten. Nur für die Versandart company angeben."
           },
           "version": {
+            "description": "Zuletzt gelesene Version der Versandeinstellungen für die Prüfung auf gleichzeitige Änderungen.",
+            "examples": [
+              1
+            ],
             "minimum": 1.0,
             "title": "Version",
             "type": "integer"
@@ -956,31 +1302,51 @@
         "additionalProperties": false,
         "properties": {
           "host": {
+            "description": "Öffentlicher DNS-Name des SMTP-Servers.",
+            "examples": [
+              "smtp.example.org"
+            ],
             "maxLength": 253,
             "pattern": "^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$",
             "title": "Host",
             "type": "string"
           },
           "port": {
+            "description": "SMTP-Port. Port 465 benötigt direktes TLS, Port 587 benötigt STARTTLS.",
             "enum": [
               465,
+              587
+            ],
+            "examples": [
               587
             ],
             "title": "Port",
             "type": "integer"
           },
           "security": {
+            "description": "Verbindungsschutz für den gewählten SMTP-Port.",
             "enum": [
               "tls",
+              "starttls"
+            ],
+            "examples": [
               "starttls"
             ],
             "title": "Security",
             "type": "string"
           },
           "sender": {
-            "$ref": "#/components/schemas/Mailbox"
+            "$ref": "#/components/schemas/Mailbox",
+            "description": "Absenderadresse der versandten Rechnungsnachricht.",
+            "examples": [
+              "rechnung@example.org"
+            ]
           },
           "sender_name": {
+            "description": "Anzeigename des Absenders in der Rechnungsnachricht.",
+            "examples": [
+              "Musterfirma GmbH"
+            ],
             "maxLength": 120,
             "minLength": 1,
             "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029]+$",
@@ -988,6 +1354,10 @@
             "type": "string"
           },
           "username": {
+            "description": "SMTP-Benutzername aus druckbaren ASCII-Zeichen ohne Leerzeichen.",
+            "examples": [
+              "rechnung@example.org"
+            ],
             "pattern": "^[!-~]{1,254}$",
             "title": "Username",
             "type": "string"
@@ -1008,13 +1378,25 @@
         "additionalProperties": false,
         "properties": {
           "global_available": {
+            "description": "Zeigt an, ob eine formal gültige globale SMTP-Konfiguration vorliegt.",
+            "examples": [
+              false
+            ],
             "title": "Global Available",
             "type": "boolean"
           },
           "mode": {
-            "$ref": "#/components/schemas/MailMode"
+            "$ref": "#/components/schemas/MailMode",
+            "description": "Aktuell gewählte Versandart des Unternehmenskontos.",
+            "examples": [
+              "disabled"
+            ]
           },
           "password_set": {
+            "description": "Zeigt an, ob ein eigenes SMTP-Passwort gespeichert ist.",
+            "examples": [
+              false
+            ],
             "title": "Password Set",
             "type": "boolean"
           },
@@ -1026,9 +1408,14 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Gespeicherte eigene SMTP-Serverdaten, sofern vorhanden."
           },
           "version": {
+            "description": "Aktuelle Version der Versandeinstellungen.",
+            "examples": [
+              1
+            ],
             "title": "Version",
             "type": "integer"
           }
@@ -1047,7 +1434,11 @@
         "additionalProperties": false,
         "properties": {
           "recipient": {
-            "$ref": "#/components/schemas/Mailbox"
+            "$ref": "#/components/schemas/Mailbox",
+            "description": "Einzelne Empfängeradresse für den Versand des Originals.",
+            "examples": [
+              "ziel@example.org"
+            ]
           }
         },
         "required": [
@@ -1060,11 +1451,19 @@
         "additionalProperties": false,
         "properties": {
           "end": {
+            "description": "Letzter Tag des Leistungszeitraums im Format JJJJ-MM-TT. Darf nicht vor dem Beginn liegen.",
+            "examples": [
+              "2026-11-30"
+            ],
             "format": "date",
             "title": "End",
             "type": "string"
           },
           "start": {
+            "description": "Erster Tag des Leistungszeitraums im Format JJJJ-MM-TT.",
+            "examples": [
+              "2026-11-01"
+            ],
             "format": "date",
             "title": "Start",
             "type": "string"
@@ -1095,15 +1494,23 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Optionale Akzentfarbe als #RRGGBB oder als Farbname teal, navy oder berry. Ohne Angabe gelten die Vorlagenfarben.",
+            "examples": [
+              "#203C68"
             ]
           },
           "id": {
             "default": "classic",
+            "description": "Standardvorlage für die Darstellung der Rechnung.",
             "enum": [
               "classic",
               "modern",
               "minimal",
               "plain"
+            ],
+            "examples": [
+              "modern"
             ],
             "title": "Id",
             "type": "string"
@@ -1115,6 +1522,7 @@
     },
     "securitySchemes": {
       "APIKeyHeader": {
+        "description": "Unternehmensgebundener API-Schlüssel mit den erforderlichen Rechten. Niemals als URL-Parameter übergeben.",
         "in": "header",
         "name": "X-API-Key",
         "type": "apiKey"
@@ -1122,6 +1530,7 @@
     }
   },
   "info": {
+    "description": "Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.\n\nJeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Der Schlüssel bestimmt das\nUnternehmen und die erlaubten Aktionen. API-Schlüssel nur über eine geschützte\nVerbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.\n\n1. Mit `POST /v1/invoices/preview` einen Entwurf prüfen und `X-Preview-Fingerprint` aufheben.\n2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung\n   und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.\n3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.\n   Sobald `status` den Wert `issued` hat, PDF und XML abrufen.\n\nBei einem Verbindungsabbruch denselben Auftrag mit unveränderten Daten, Dateien\nund Schlüsseln wiederholen. Einen neuen Schlüssel nur für einen neuen Auftrag wählen.\nBeträge sind ganze Eurocent, Mengen Dezimalzeichenfolgen mit Punkt. Das\nRechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.\n\nJSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.\nDas Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID\ngehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.\nBis zu fünf Dateien, zusammen 5 MiB und 20 Seiten, sind möglich.\nPDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.\n\nFehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`\nfür Rückfragen. Bei HTTP 409 den aktuellen Stand prüfen und bei geänderten\nVorschaudaten erneut eine Vorschau anfordern. Bei HTTP 503 einen vorhandenen\n`Retry-After`-Hinweis beachten.\n\n**Achtung:** Interaktive Aufrufe führen echte Aktionen im verbundenen Dienst aus.\nZum Ausprobieren ein separates Testunternehmen verwenden.",
     "title": "Invoice Service Germany",
     "version": "0.1.0-dev"
   },
@@ -1129,14 +1538,17 @@
   "paths": {
     "/v1/invoices": {
       "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nZeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sich kombinieren. Für die nächste Seite next_cursor als cursor senden und die Filter beibehalten.",
         "operationId": "list_invoices_v1_invoices_get",
         "parameters": [
           {
+            "description": "Höchstzahl der Belege je Seite.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
               "default": 50,
+              "description": "Höchstzahl der Belege je Seite.",
               "maximum": 100,
               "minimum": 1,
               "title": "Limit",
@@ -1144,6 +1556,7 @@
             }
           },
           {
+            "description": "Fortsetzungswert aus next_cursor der vorherigen Seite.",
             "in": "query",
             "name": "cursor",
             "required": false,
@@ -1158,10 +1571,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Fortsetzungswert aus next_cursor der vorherigen Seite.",
               "title": "Cursor"
             }
           },
           {
+            "description": "Vollständige Rechnungs- oder Stornonummer.",
             "in": "query",
             "name": "number",
             "required": false,
@@ -1174,10 +1589,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Vollständige Rechnungs- oder Stornonummer.",
               "title": "Number"
             }
           },
           {
+            "description": "Bearbeitungsstatus. reserved und failed kommen bei älteren Belegen vor.",
             "in": "query",
             "name": "status",
             "required": false,
@@ -1196,10 +1613,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Bearbeitungsstatus. reserved und failed kommen bei älteren Belegen vor.",
               "title": "Status"
             }
           },
           {
+            "description": "Exakte externe Referenz des Auftrags.",
             "in": "query",
             "name": "reference",
             "required": false,
@@ -1212,10 +1631,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Exakte externe Referenz des Auftrags.",
               "title": "Reference"
             }
           },
           {
+            "description": "Erstes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT.",
             "in": "query",
             "name": "start",
             "required": false,
@@ -1229,10 +1650,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Erstes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT.",
               "title": "Start"
             }
           },
           {
+            "description": "Letztes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT.",
             "in": "query",
             "name": "end",
             "required": false,
@@ -1246,6 +1669,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Letztes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT.",
               "title": "End"
             }
           }
@@ -1259,7 +1683,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -1269,7 +1693,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -1279,37 +1703,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "422": {
             "content": {
@@ -1319,17 +1713,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -1339,7 +1723,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -1347,16 +1731,23 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "List Invoices"
+        "summary": "Rechnungen und Stornos auflisten",
+        "tags": [
+          "Rechnungen"
+        ],
+        "x-required-scope": "invoice:read"
       },
       "post": {
+        "description": "Erforderliches Recht: `invoice:issue`.\n\nErzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.",
         "operationId": "issue_v1_invoices_post",
         "parameters": [
           {
+            "description": "Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
+              "description": "Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden.",
               "maxLength": 128,
               "minLength": 1,
               "pattern": "^[!-~]+$",
@@ -1365,6 +1756,7 @@
             }
           },
           {
+            "description": "Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
             "in": "header",
             "name": "X-Preview-Fingerprint",
             "required": false,
@@ -1378,6 +1770,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
               "title": "X-Preview-Fingerprint"
             }
           }
@@ -1385,6 +1778,33 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "currency": "EUR",
+                "customer": {
+                  "capacity": "business",
+                  "city": "Berlin",
+                  "country": "DE",
+                  "name": "Musterfirma GmbH",
+                  "postal_code": "10115",
+                  "street": "Beispielweg 5"
+                },
+                "external_reference": "projekt-2026-11",
+                "lines": [
+                  {
+                    "description": "Softwareentwicklung",
+                    "details": "Konzeption und Umsetzung",
+                    "quantity": "2.5",
+                    "tax_category": "standard",
+                    "unit": "HUR",
+                    "unit_net_cents": 10000
+                  }
+                ],
+                "schema_version": "1",
+                "service_period": {
+                  "end": "2026-11-30",
+                  "start": "2026-11-01"
+                }
+              },
               "schema": {
                 "$ref": "#/components/schemas/IssueRequest"
               }
@@ -1419,9 +1839,10 @@
                 }
               }
             },
-            "description": "Successful Response",
+            "description": "Beleg ausgestellt und abrufbar.",
             "headers": {
               "Location": {
+                "description": "Relative URL für die Statusabfrage.",
                 "schema": {
                   "type": "string"
                 }
@@ -1436,14 +1857,16 @@
                 }
               }
             },
-            "description": "Accepted",
+            "description": "Auftrag angenommen. Bearbeitung oder Archivierung läuft noch.",
             "headers": {
               "Location": {
+                "description": "Relative URL für die Statusabfrage.",
                 "schema": {
                   "type": "string"
                 }
               },
               "Retry-After": {
+                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -1459,7 +1882,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -1469,7 +1892,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -1479,7 +1902,7 @@
                 }
               }
             },
-            "description": "Not Found"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "409": {
             "content": {
@@ -1489,7 +1912,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -1499,7 +1922,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -1509,7 +1932,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "500": {
             "content": {
@@ -1519,7 +1942,7 @@
                 }
               }
             },
-            "description": "Internal Server Error"
+            "description": "Das Dokument konnte nicht gerendert werden."
           },
           "503": {
             "content": {
@@ -1529,9 +1952,10 @@
                 }
               }
             },
-            "description": "Service Unavailable",
+            "description": "Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen.",
             "headers": {
               "Retry-After": {
+                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -1545,14 +1969,20 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Issue"
+        "summary": "Rechnung verbindlich ausstellen",
+        "tags": [
+          "Rechnungen"
+        ],
+        "x-required-scope": "invoice:issue"
       }
     },
     "/v1/invoices/preview": {
       "post": {
+        "description": "Erforderliches Recht: `invoice:preview`.\n\nErzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
         "operationId": "preview_v1_invoices_preview_post",
         "parameters": [
           {
+            "description": "Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
             "in": "header",
             "name": "X-Preview-Fingerprint",
             "required": false,
@@ -1566,6 +1996,7 @@
                   "type": "null"
                 }
               ],
+              "description": "Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
               "title": "X-Preview-Fingerprint"
             }
           }
@@ -1573,6 +2004,33 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "currency": "EUR",
+                "customer": {
+                  "capacity": "business",
+                  "city": "Berlin",
+                  "country": "DE",
+                  "name": "Musterfirma GmbH",
+                  "postal_code": "10115",
+                  "street": "Beispielweg 5"
+                },
+                "external_reference": "projekt-2026-11",
+                "lines": [
+                  {
+                    "description": "Softwareentwicklung",
+                    "details": "Konzeption und Umsetzung",
+                    "quantity": "2.5",
+                    "tax_category": "standard",
+                    "unit": "HUR",
+                    "unit_net_cents": 10000
+                  }
+                ],
+                "schema_version": "1",
+                "service_period": {
+                  "end": "2026-11-30",
+                  "start": "2026-11-01"
+                }
+              },
               "schema": {
                 "$ref": "#/components/schemas/InvoiceRequest"
               }
@@ -1601,17 +2059,25 @@
         "responses": {
           "200": {
             "content": {
-              "application/pdf": {}
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
-            "description": "Successful Response",
+            "description": "PDF-Entwurf mit Freigabefingerabdruck.",
             "headers": {
               "Content-Digest": {
+                "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
                 "schema": {
                   "type": "string"
                 }
               },
               "X-Preview-Fingerprint": {
+                "description": "Prüfwert für die unveränderte Freigabe dieser Vorschau.",
                 "schema": {
+                  "pattern": "^[a-f0-9]{64}$",
                   "type": "string"
                 }
               }
@@ -1625,7 +2091,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -1635,17 +2101,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "409": {
             "content": {
@@ -1655,7 +2111,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -1665,7 +2121,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -1675,7 +2131,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "500": {
             "content": {
@@ -1685,7 +2141,7 @@
                 }
               }
             },
-            "description": "Internal Server Error"
+            "description": "Das Dokument konnte nicht gerendert werden."
           },
           "503": {
             "content": {
@@ -1695,7 +2151,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -1703,18 +2159,25 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Preview"
+        "summary": "PDF-Vorschau erstellen",
+        "tags": [
+          "Rechnungen"
+        ],
+        "x-required-scope": "invoice:preview"
       }
     },
     "/v1/invoices/{invoice_id}": {
       "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nLiefert Nummer, Status, Beträge, Bezüge zu anderen Belegen und Anlagen. Für den Download auf issued warten. Die Prüfsumme bezieht sich auf das gespeicherte PDF.",
         "operationId": "detail_v1_invoices__invoice_id__get",
         "parameters": [
           {
+            "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
             "in": "path",
             "name": "invoice_id",
             "required": true,
             "schema": {
+              "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
@@ -1730,7 +2193,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -1740,7 +2203,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -1750,7 +2213,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -1760,27 +2223,7 @@
                 }
               }
             },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "422": {
             "content": {
@@ -1790,17 +2233,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -1810,7 +2243,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -1818,28 +2251,37 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Detail"
+        "summary": "Belegstatus und Summen abrufen",
+        "tags": [
+          "Rechnungen"
+        ],
+        "x-required-scope": "invoice:read"
       }
     },
     "/v1/invoices/{invoice_id}/attachments/{attachment_id}": {
       "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nLiest die im XML des Originals eingebettete Anlage anhand ihrer ID. HEIC und HEIF werden als konvertiertes JPEG zurückgegeben.",
         "operationId": "attachment_v1_invoices__invoice_id__attachments__attachment_id__get",
         "parameters": [
           {
+            "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
             "in": "path",
             "name": "invoice_id",
             "required": true,
             "schema": {
+              "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
             }
           },
           {
+            "description": "Kennung aus attachments des Belegs, kein Dateiname.",
             "in": "path",
             "name": "attachment_id",
             "required": true,
             "schema": {
+              "description": "Kennung aus attachments des Belegs, kein Dateiname.",
               "title": "Attachment Id",
               "type": "string"
             }
@@ -1848,13 +2290,29 @@
         "responses": {
           "200": {
             "content": {
-              "application/pdf": {},
-              "image/jpeg": {},
-              "image/png": {}
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
-            "description": "Successful Response",
+            "description": "Binärdaten der eingebetteten Anlage.",
             "headers": {
               "Content-Digest": {
+                "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
                 "schema": {
                   "type": "string"
                 }
@@ -1869,7 +2327,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -1879,7 +2337,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -1889,7 +2347,7 @@
                 }
               }
             },
-            "description": "Not Found"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "409": {
             "content": {
@@ -1899,17 +2357,7 @@
                 }
               }
             },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "422": {
             "content": {
@@ -1919,17 +2367,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -1939,7 +2377,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -1947,28 +2385,37 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Attachment"
+        "summary": "Einzelne Anlage herunterladen",
+        "tags": [
+          "Dokumente"
+        ],
+        "x-required-scope": "invoice:read"
       }
     },
     "/v1/invoices/{invoice_id}/cancellations": {
       "post": {
+        "description": "Erforderliches Recht: `invoice:cancel`.\n\nErstellt einen eigenen Gegenbeleg mit Bezug auf die ausgestellte Rechnung. Der Grund ist erforderlich. Das Original bleibt erhalten. Die API weist negative Summen aus. Für email_to ist zusätzlich invoice:send erforderlich.",
         "operationId": "cancel_v1_invoices__invoice_id__cancellations_post",
         "parameters": [
           {
+            "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
             "in": "path",
             "name": "invoice_id",
             "required": true,
             "schema": {
+              "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
             }
           },
           {
+            "description": "Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
+              "description": "Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden.",
               "maxLength": 128,
               "minLength": 1,
               "pattern": "^[!-~]+$",
@@ -1980,6 +2427,9 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "reason": "Auftrag aufgehoben"
+              },
               "schema": {
                 "$ref": "#/components/schemas/Cancellation"
               }
@@ -1996,9 +2446,10 @@
                 }
               }
             },
-            "description": "Successful Response",
+            "description": "Beleg ausgestellt und abrufbar.",
             "headers": {
               "Location": {
+                "description": "Relative URL für die Statusabfrage.",
                 "schema": {
                   "type": "string"
                 }
@@ -2013,14 +2464,16 @@
                 }
               }
             },
-            "description": "Accepted",
+            "description": "Auftrag angenommen. Bearbeitung oder Archivierung läuft noch.",
             "headers": {
               "Location": {
+                "description": "Relative URL für die Statusabfrage.",
                 "schema": {
                   "type": "string"
                 }
               },
               "Retry-After": {
+                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -2036,7 +2489,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2046,7 +2499,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -2056,7 +2509,7 @@
                 }
               }
             },
-            "description": "Not Found"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "409": {
             "content": {
@@ -2066,7 +2519,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -2076,7 +2529,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -2086,7 +2539,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "500": {
             "content": {
@@ -2096,7 +2549,7 @@
                 }
               }
             },
-            "description": "Internal Server Error"
+            "description": "Das Dokument konnte nicht gerendert werden."
           },
           "503": {
             "content": {
@@ -2106,9 +2559,10 @@
                 }
               }
             },
-            "description": "Service Unavailable",
+            "description": "Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen.",
             "headers": {
               "Retry-After": {
+                "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
                 "schema": {
                   "minimum": 1,
                   "type": "integer"
@@ -2122,18 +2576,25 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Cancel"
+        "summary": "Rechnung vollständig stornieren",
+        "tags": [
+          "Rechnungen"
+        ],
+        "x-required-scope": "invoice:cancel"
       }
     },
     "/v1/invoices/{invoice_id}/deliveries": {
       "get": {
+        "description": "Erforderliches Recht: `invoice:send`.\n\nLiefert Aufträge und Versuche für den Beleg. sent bezeichnet die Annahme durch den SMTP-Server. Bei unknown vor erneutem Versand die tatsächliche Annahme klären.",
         "operationId": "delivery_log_v1_invoices__invoice_id__deliveries_get",
         "parameters": [
           {
+            "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
             "in": "path",
             "name": "invoice_id",
             "required": true,
             "schema": {
+              "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
@@ -2153,7 +2614,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -2163,7 +2624,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2173,7 +2634,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -2183,27 +2644,7 @@
                 }
               }
             },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "422": {
             "content": {
@@ -2213,17 +2654,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -2233,7 +2664,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -2241,26 +2672,35 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Delivery Log"
+        "summary": "Versandverlauf abrufen",
+        "tags": [
+          "Versand"
+        ],
+        "x-required-scope": "invoice:send"
       },
       "post": {
+        "description": "Erforderliches Recht: `invoice:send`.\n\nSendet das ausgestellte Original über die konfigurierte SMTP-Verbindung. Bei Wiederholung denselben Schlüssel, Beleg und Empfänger angeben. Für einen weiteren Versand einen neuen Schlüssel wählen.",
         "operationId": "send_invoice_v1_invoices__invoice_id__deliveries_post",
         "parameters": [
           {
+            "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
             "in": "path",
             "name": "invoice_id",
             "required": true,
             "schema": {
+              "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
             }
           },
           {
+            "description": "Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
             "schema": {
+              "description": "Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden.",
               "maxLength": 128,
               "minLength": 1,
               "pattern": "^[!-~]+$",
@@ -2272,6 +2712,9 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "recipient": "buchhaltung@example.org"
+              },
               "schema": {
                 "$ref": "#/components/schemas/SendRequest"
               }
@@ -2288,9 +2731,10 @@
                 }
               }
             },
-            "description": "Successful Response",
+            "description": "Versandauftrag angenommen. Den Verlauf über Location prüfen.",
             "headers": {
               "Location": {
+                "description": "Relative URL für die Statusabfrage.",
                 "schema": {
                   "type": "string"
                 }
@@ -2305,7 +2749,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2315,7 +2759,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -2325,7 +2769,7 @@
                 }
               }
             },
-            "description": "Not Found"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "409": {
             "content": {
@@ -2335,7 +2779,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -2345,7 +2789,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -2355,17 +2799,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -2375,7 +2809,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -2383,18 +2817,25 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Send Invoice"
+        "summary": "E-Mail-Versand beauftragen",
+        "tags": [
+          "Versand"
+        ],
+        "x-required-scope": "invoice:send"
       }
     },
     "/v1/invoices/{invoice_id}/pdf": {
       "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nLiefert das gespeicherte ZUGFeRD-Original mit eingebettetem XML. Das gilt auch für Stornobelege.",
         "operationId": "pdf_v1_invoices__invoice_id__pdf_get",
         "parameters": [
           {
+            "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
             "in": "path",
             "name": "invoice_id",
             "required": true,
             "schema": {
+              "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
@@ -2404,11 +2845,17 @@
         "responses": {
           "200": {
             "content": {
-              "application/pdf": {}
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
-            "description": "Successful Response",
+            "description": "Gespeichertes Original als PDF.",
             "headers": {
               "Content-Digest": {
+                "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
                 "schema": {
                   "type": "string"
                 }
@@ -2423,7 +2870,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2433,7 +2880,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -2443,7 +2890,7 @@
                 }
               }
             },
-            "description": "Not Found"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "409": {
             "content": {
@@ -2453,17 +2900,7 @@
                 }
               }
             },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "422": {
             "content": {
@@ -2473,17 +2910,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -2493,7 +2920,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -2501,18 +2928,25 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Pdf"
+        "summary": "Originalrechnung als PDF abrufen",
+        "tags": [
+          "Dokumente"
+        ],
+        "x-required-scope": "invoice:read"
       }
     },
     "/v1/invoices/{invoice_id}/xml": {
       "get": {
+        "description": "Erforderliches Recht: `invoice:read`.\n\nLiefert die unveränderten Bytes der im PDF eingebetteten factur-x.xml einschließlich möglicher Anlagen.",
         "operationId": "xml_v1_invoices__invoice_id__xml_get",
         "parameters": [
           {
+            "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
             "in": "path",
             "name": "invoice_id",
             "required": true,
             "schema": {
+              "description": "ID des Belegs im Unternehmen des API-Schlüssels.",
               "format": "uuid",
               "title": "Invoice Id",
               "type": "string"
@@ -2522,11 +2956,17 @@
         "responses": {
           "200": {
             "content": {
-              "application/xml": {}
+              "application/xml": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
             },
-            "description": "Successful Response",
+            "description": "Gespeichertes Original als XML.",
             "headers": {
               "Content-Digest": {
+                "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
                 "schema": {
                   "type": "string"
                 }
@@ -2541,7 +2981,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2551,7 +2991,7 @@
                 }
               }
             },
-            "description": "Forbidden"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "404": {
             "content": {
@@ -2561,7 +3001,7 @@
                 }
               }
             },
-            "description": "Not Found"
+            "description": "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden."
           },
           "409": {
             "content": {
@@ -2571,17 +3011,7 @@
                 }
               }
             },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "422": {
             "content": {
@@ -2591,17 +3021,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -2611,7 +3031,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -2619,11 +3039,16 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Xml"
+        "summary": "Eingebettetes Rechnungs-XML abrufen",
+        "tags": [
+          "Dokumente"
+        ],
+        "x-required-scope": "invoice:read"
       }
     },
     "/v1/issuer": {
       "get": {
+        "description": "Erforderliches Recht: `issuer:read`.\n\nLiefert das Profil des zum Schlüssel gehörenden Unternehmens, die Versionsnummer und den Logo-Status. Diese Version für Profil- und Logoänderungen verwenden.",
         "operationId": "issuer_v1_issuer_get",
         "responses": {
           "200": {
@@ -2634,7 +3059,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -2644,7 +3069,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2654,37 +3079,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "422": {
             "content": {
@@ -2694,17 +3089,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -2714,7 +3099,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -2722,16 +3107,23 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Issuer"
+        "summary": "Ausstellerprofil lesen",
+        "tags": [
+          "Aussteller"
+        ],
+        "x-required-scope": "issuer:read"
       },
       "patch": {
+        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
         "operationId": "patch_v1_issuer_patch",
         "parameters": [
           {
+            "description": "Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden.",
             "in": "header",
             "name": "X-Issuer-Version",
             "required": true,
             "schema": {
+              "description": "Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden.",
               "minimum": 1,
               "title": "X-Issuer-Version",
               "type": "integer"
@@ -2741,6 +3133,13 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "default_template": {
+                  "accent": "#203C68",
+                  "id": "modern"
+                },
+                "payment_terms_days": 14
+              },
               "schema": {
                 "$ref": "#/components/schemas/IssuerPatch"
               }
@@ -2757,7 +3156,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -2767,7 +3166,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2777,17 +3176,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "409": {
             "content": {
@@ -2797,7 +3186,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -2807,7 +3196,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -2817,17 +3206,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -2837,7 +3216,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -2845,11 +3224,16 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Patch"
+        "summary": "Ausstellerprofil ändern",
+        "tags": [
+          "Aussteller"
+        ],
+        "x-required-scope": "issuer:write"
       }
     },
     "/v1/issuer/archive": {
       "get": {
+        "description": "Erforderliches Recht: `archive:manage`.\n\nLiefert den Archivmodus, seine eigene Versionsnummer und die Sperre des Unternehmens. Neue Konten beginnen mit dem lokalen Archiv.",
         "operationId": "archive_settings_v1_issuer_archive_get",
         "responses": {
           "200": {
@@ -2860,7 +3244,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -2870,7 +3254,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2880,37 +3264,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "422": {
             "content": {
@@ -2920,17 +3274,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -2940,7 +3284,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -2948,13 +3292,22 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Archive Settings"
+        "summary": "Archivwahl abrufen",
+        "tags": [
+          "Archivierung"
+        ],
+        "x-required-scope": "archive:manage"
       },
       "put": {
+        "description": "Erforderliches Recht: `archive:manage`.\n\nDie aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Bei disabled übernimmt der Client die Archivierung.",
         "operationId": "set_archive_v1_issuer_archive_put",
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "mode": "local",
+                "version": 1
+              },
               "schema": {
                 "$ref": "#/components/schemas/ArchiveChange"
               }
@@ -2971,7 +3324,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -2981,7 +3334,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -2991,17 +3344,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "409": {
             "content": {
@@ -3011,7 +3354,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -3021,7 +3364,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -3031,17 +3374,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -3051,7 +3384,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -3059,18 +3392,25 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Set Archive"
+        "summary": "Archiv für das Unternehmen auswählen",
+        "tags": [
+          "Archivierung"
+        ],
+        "x-required-scope": "archive:manage"
       }
     },
     "/v1/issuer/logo": {
       "put": {
+        "description": "Erforderliches Recht: `issuer:write`.\n\nEine PNG-Datei als unveränderte Binärdaten senden. Grenzen sind 256 KiB Eingabe, 1024 × 1024 Pixel und 60 KiB nach Normalisierung. Profil und Logo teilen sich eine Versionsnummer.",
         "operationId": "upload_v1_issuer_logo_put",
         "parameters": [
           {
+            "description": "Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden.",
             "in": "header",
             "name": "X-Issuer-Version",
             "required": true,
             "schema": {
+              "description": "Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden.",
               "minimum": 1,
               "title": "X-Issuer-Version",
               "type": "integer"
@@ -3082,6 +3422,8 @@
             "image/png": {
               "schema": {
                 "contentMediaType": "application/octet-stream",
+                "description": "PNG als Binärdaten ohne Base64-Kodierung.",
+                "format": "binary",
                 "title": "Logo",
                 "type": "string"
               }
@@ -3098,7 +3440,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -3108,7 +3450,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -3118,17 +3460,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "409": {
             "content": {
@@ -3138,7 +3470,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -3148,7 +3480,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -3158,17 +3490,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -3178,7 +3500,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -3186,11 +3508,16 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Upload"
+        "summary": "Firmenlogo ersetzen",
+        "tags": [
+          "Aussteller"
+        ],
+        "x-required-scope": "issuer:write"
       }
     },
     "/v1/issuer/smtp": {
       "get": {
+        "description": "Erforderliches Recht: `smtp:manage`.\n\nZeigt den Versandmodus und die Verfügbarkeit des globalen Zugangs. Das gespeicherte Passwort wird nie ausgegeben.",
         "operationId": "smtp_settings_v1_issuer_smtp_get",
         "responses": {
           "200": {
@@ -3201,7 +3528,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -3211,7 +3538,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -3221,37 +3548,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Content Too Large"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "422": {
             "content": {
@@ -3261,17 +3558,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -3281,7 +3568,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -3289,13 +3576,22 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Smtp Settings"
+        "summary": "SMTP-Einstellungen lesen",
+        "tags": [
+          "Versand"
+        ],
+        "x-required-scope": "smtp:manage"
       },
       "put": {
+        "description": "Erforderliches Recht: `smtp:manage`.\n\nDie SMTP-Version im JSON mitsenden. Bei company sind eigene Serverdaten erforderlich. Beim erstmaligen Einrichten oder Wechsel der Verbindung ein Passwort angeben. Der Wechsel zu disabled oder global entfernt den eigenen Zugang.",
         "operationId": "set_smtp_v1_issuer_smtp_put",
         "requestBody": {
           "content": {
             "application/json": {
+              "example": {
+                "mode": "disabled",
+                "version": 1
+              },
               "schema": {
                 "$ref": "#/components/schemas/SMTPChange"
               }
@@ -3312,7 +3608,7 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Erfolgreich verarbeitet."
           },
           "401": {
             "content": {
@@ -3322,7 +3618,7 @@
                 }
               }
             },
-            "description": "Unauthorized"
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
           },
           "403": {
             "content": {
@@ -3332,17 +3628,7 @@
                 }
               }
             },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Not Found"
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
           },
           "409": {
             "content": {
@@ -3352,7 +3638,7 @@
                 }
               }
             },
-            "description": "Conflict"
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
           },
           "413": {
             "content": {
@@ -3362,7 +3648,7 @@
                 }
               }
             },
-            "description": "Content Too Large"
+            "description": "Die Anfrage überschreitet die zulässige Größe."
           },
           "422": {
             "content": {
@@ -3372,17 +3658,7 @@
                 }
               }
             },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            },
-            "description": "Internal Server Error"
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
           },
           "503": {
             "content": {
@@ -3392,7 +3668,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar."
           }
         },
         "security": [
@@ -3400,7 +3676,11 @@
             "APIKeyHeader": []
           }
         ],
-        "summary": "Set Smtp"
+        "summary": "SMTP-Einstellungen ändern",
+        "tags": [
+          "Versand"
+        ],
+        "x-required-scope": "smtp:manage"
       }
     }
   }

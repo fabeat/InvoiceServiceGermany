@@ -10,12 +10,16 @@ migrate:
 serve:
     uv run --locked uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080
 
-# Refresh the JSON and OpenAPI contracts.
+# Open Swagger UI and ReDoc on the local backend, with normal API authorization.
+docs:
+    API_DOCS_ENABLED=true uv run --locked uvicorn invoices.api:create_app --factory --host 127.0.0.1 --port 8080
+
+# Refresh the JSON and OpenAPI contracts and the Markdown reference.
 export:
-    uv run --locked python tools/export.py
+    uv run --locked python -m tools.export
 
 contract-check: export
-    git diff --exit-code -- schemas
+    git diff --exit-code -- schemas docs/api.md
 
 # Validate the synthetic hybrid invoice with the local veraPDF CLI.
 proof:

@@ -16,21 +16,37 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Optionale Bezeichnung der Anlage für das Anlagenverzeichnis, bis zu 160 Zeichen.",
+          "examples": [
+            "Übernachtung in Berlin"
+          ]
         },
         "filename": {
+          "description": "Dateiname der Anlage ohne Pfad. Bei HEIC und HEIF wird ein JPEG mit der Endung .jpg ausgegeben.",
+          "examples": [
+            "Hotel.pdf"
+          ],
           "maxLength": 120,
           "pattern": "^[^./\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069][^/\\\\:\"<>|?*\\x00-\\x1f\\x7f-\\x9f\\u202a-\\u202e\\u2066-\\u2069]*\\.(?:[pP][dD][fF]|[jJ][pP][eE]?[gG]|[pP][nN][gG]|[hH][eE][iI][cCfF])$",
           "title": "Filename",
           "type": "string"
         },
         "id": {
+          "description": "Eindeutige Anlagenkennung für das zugehörige Dateifeld im Multipart-Auftrag. invoice ist reserviert.",
+          "examples": [
+            "hotel"
+          ],
           "pattern": "^[a-zA-Z0-9_-]{1,40}$",
           "title": "Id",
           "type": "string"
         },
         "strip_metadata": {
           "default": false,
+          "description": "Entfernt bei Bildern auf Wunsch Metadaten. Bei HEIC und HEIF entfernt der Dienst die Quellmetadaten immer. Für PDF nicht zulässig.",
+          "examples": [
+            true
+          ],
           "title": "Strip Metadata",
           "type": "boolean"
         }
@@ -46,31 +62,55 @@
       "additionalProperties": false,
       "properties": {
         "capacity": {
+          "description": "Eigenschaft des Rechnungsempfängers als Unternehmen oder Privatperson.",
           "enum": [
             "business",
             "private"
+          ],
+          "examples": [
+            "business"
           ],
           "title": "Capacity",
           "type": "string"
         },
         "city": {
-          "$ref": "#/$defs/Label"
+          "$ref": "#/$defs/Label",
+          "description": "Ort der Anschrift.",
+          "examples": [
+            "Berlin"
+          ]
         },
         "country": {
           "const": "DE",
+          "description": "Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland.",
+          "examples": [
+            "DE"
+          ],
           "title": "Country",
           "type": "string"
         },
         "name": {
-          "$ref": "#/$defs/Label"
+          "$ref": "#/$defs/Label",
+          "description": "Name oder Firma des Beteiligten.",
+          "examples": [
+            "Musterfirma GmbH"
+          ]
         },
         "postal_code": {
+          "description": "Fünfstellige deutsche Postleitzahl.",
+          "examples": [
+            "10115"
+          ],
           "pattern": "^[0-9]{5}$",
           "title": "Postal Code",
           "type": "string"
         },
         "street": {
-          "$ref": "#/$defs/Label"
+          "$ref": "#/$defs/Label",
+          "description": "Straße und Hausnummer der Anschrift.",
+          "examples": [
+            "Beispielweg 5"
+          ]
         }
       },
       "required": [
@@ -88,7 +128,11 @@
       "additionalProperties": false,
       "properties": {
         "description": {
-          "$ref": "#/$defs/Label"
+          "$ref": "#/$defs/Label",
+          "description": "Pflichtbezeichnung der abgerechneten Leistung, bis zu 160 Zeichen.",
+          "examples": [
+            "Softwareentwicklung"
+          ]
         },
         "details": {
           "anyOf": [
@@ -99,26 +143,46 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen.",
+          "examples": [
+            "Import von Bestandsdaten\nAbgleich mit dem Kundenportal"
+          ]
         },
         "quantity": {
+          "description": "Positive Dezimalmenge als Zeichenfolge mit höchstens vier Nachkommastellen und Punkt als Dezimaltrennzeichen.",
+          "examples": [
+            "32"
+          ],
           "maxLength": 11,
           "pattern": "^(?:[1-9][0-9]{0,5}(?:\\.[0-9]{1,4})?|0\\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
           "title": "Quantity",
           "type": "string"
         },
         "tax_category": {
-          "$ref": "#/$defs/TaxCategory"
+          "$ref": "#/$defs/TaxCategory",
+          "description": "Steuerkategorie der Position. Der Dienst prüft sie gegen das Ausstellerprofil und bestimmt den Satz für den Leistungszeitraum.",
+          "examples": [
+            "standard"
+          ]
         },
         "unit": {
+          "description": "Einheit der Menge als Code für Stunden (HUR) oder Stück (C62).",
           "enum": [
             "HUR",
             "C62"
+          ],
+          "examples": [
+            "HUR"
           ],
           "title": "Unit",
           "type": "string"
         },
         "unit_net_cents": {
+          "description": "Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen.",
+          "examples": [
+            10000
+          ],
           "maximum": 999999999,
           "minimum": 1,
           "title": "Unit Net Cents",
@@ -151,11 +215,19 @@
       "additionalProperties": false,
       "properties": {
         "end": {
+          "description": "Letzter Tag des Leistungszeitraums im Format JJJJ-MM-TT. Darf nicht vor dem Beginn liegen.",
+          "examples": [
+            "2026-11-30"
+          ],
           "format": "date",
           "title": "End",
           "type": "string"
         },
         "start": {
+          "description": "Erster Tag des Leistungszeitraums im Format JJJJ-MM-TT.",
+          "examples": [
+            "2026-11-01"
+          ],
           "format": "date",
           "title": "Start",
           "type": "string"
@@ -187,15 +259,23 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Optionale Akzentfarbe als #RRGGBB oder als Farbname teal, navy oder berry. Ohne Angabe gelten die Vorlagenfarben.",
+          "examples": [
+            "#203C68"
+          ]
         },
         "id": {
           "default": "classic",
+          "description": "Standardvorlage für die Darstellung der Rechnung.",
           "enum": [
             "classic",
             "modern",
             "minimal",
             "plain"
+          ],
+          "examples": [
+            "modern"
           ],
           "title": "Id",
           "type": "string"
@@ -208,6 +288,7 @@
   "additionalProperties": false,
   "properties": {
     "attachments": {
+      "description": "Bis zu fünf Anlagen in Ausgabereihenfolge. Die Originaldateien sind mit passenden Kennungen im Multipart-Auftrag zu senden.",
       "items": {
         "$ref": "#/$defs/Attachment"
       },
@@ -217,11 +298,16 @@
     },
     "currency": {
       "const": "EUR",
+      "description": "Währung der Rechnung als Code. Unterstützt wird EUR.",
+      "examples": [
+        "EUR"
+      ],
       "title": "Currency",
       "type": "string"
     },
     "customer": {
-      "$ref": "#/$defs/Customer"
+      "$ref": "#/$defs/Customer",
+      "description": "Name, Anschrift und Eigenschaft des Rechnungsempfängers."
     },
     "external_reference": {
       "anyOf": [
@@ -232,9 +318,14 @@
           "type": "null"
         }
       ],
-      "default": null
+      "default": null,
+      "description": "Optionale Referenz zur Zuordnung beim Client. Sie ersetzt keinen Idempotenzschlüssel.",
+      "examples": [
+        "example-2026-11"
+      ]
     },
     "lines": {
+      "description": "Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge.",
       "items": {
         "$ref": "#/$defs/InvoiceLine"
       },
@@ -255,19 +346,28 @@
         }
       ],
       "default": null,
+      "description": "Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers.",
+      "examples": [
+        14
+      ],
       "title": "Payment Terms Days"
     },
     "schema_version": {
       "const": "1",
+      "description": "Version des Auftragsformats.",
+      "examples": [
+        "1"
+      ],
       "title": "Schema Version",
       "type": "string"
     },
     "service_period": {
-      "$ref": "#/$defs/ServicePeriod"
+      "$ref": "#/$defs/ServicePeriod",
+      "description": "Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
     },
     "template": {
       "$ref": "#/$defs/Template",
-      "description": "Omit to use the issuer's default template and accent."
+      "description": "Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers."
     }
   },
   "required": [

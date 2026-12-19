@@ -731,6 +731,35 @@ async function checkFlow(page, origin, observations) {
   await preview(page);
 }
 
+async function checkApiDocs(context, origin) {
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route(/^https?:/, async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || route.request().headers()["x-ui-proxy-secret"]) {
+      errors.push("Unexpected documentation request");
+      await route.abort();
+      return;
+    }
+    const response = await route.fetch({ maxRedirects: 0 });
+    assert.equal(response.status(), 200);
+    await route.fulfill({ response });
+  });
+  try {
+    await page.goto(`${origin}/docs`);
+    await page.getByText("Rechnung verbindlich ausstellen", { exact: true }).filter({ visible: true }).first().waitFor();
+    assert.equal(await page.locator(".opblock").count(), 17);
+    await page.getByText("PDF-Vorschau erstellen", { exact: true }).first().click();
+    await page.getByText("invoice:preview", { exact: true }).first().waitFor();
+    await page.goto(`${origin}/redoc`);
+    await page.getByText("Rechnung verbindlich ausstellen", { exact: true }).filter({ visible: true }).first().waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const server = await startServer();
   let browser;
@@ -745,6 +774,7 @@ async function main() {
       viewport: { width: 1366, height: 900 }
     });
     const errors = [];
+    await checkApiDocs(context, server.origin);
     const observations = {
       issueKeys: [], issueIds: [], validationIssueKeys: [], statusKeys: [], savedId: null, redirects: [], errors
     };

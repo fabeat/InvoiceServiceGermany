@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Send
 from starlette.types import Scope as ASGIScope
 
 from invoices import jobs, ledger, mail_worker, mailing
+from invoices.api_docs import INTRO, INVOICE_EXAMPLE, errors, install_viewers, operation
 from invoices.archive import ArchiveError
 from invoices.archive_settings import (
     ArchiveChange,
@@ -44,7 +45,7 @@ from invoices.persistence import Conflict, get_issuer
 from invoices.routes import DIGEST_HEADER, Digest, billing_routes, preview_response
 from invoices.ui import ui_routes
 from invoices.ui.access import ui_access
-from invoices.uploads import MAX_UPLOAD_BYTES, MULTIPART, UPLOAD_PATHS, bind, invalid_upload, unpack
+from invoices.uploads import MAX_UPLOAD_BYTES, UPLOAD_PATHS, bind, invalid_upload, unpack
 
 
 def error_response(problem: Problem) -> JSONResponse:
@@ -105,8 +106,19 @@ class BodyLimit:
         await self.app(scope, replay, send)
 
 
-credential = APIKeyHeader(name="X-API-Key", auto_error=False)
-type Version = Annotated[int, Header(alias="X-Issuer-Version", ge=1)]
+credential = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False,
+    description="Unternehmensgebundener API-Schlüssel mit den erforderlichen Rechten. Niemals als URL-Parameter übergeben.",
+)
+type Version = Annotated[
+    int,
+    Header(
+        alias="X-Issuer-Version",
+        ge=1,
+        description="Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden.",
+    ),
+]
 
 
 def create_app(engine: Engine | None = None, *, archive_root: Path | None = None) -> FastAPI:
@@ -144,11 +156,13 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     app = FastAPI(
         title="Invoice Service Germany",
         version="0.1.0-dev",
+        description=INTRO,
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
-        responses={status: {"model": Error} for status in (401, 403, 404, 409, 413, 422, 500, 503)},
+        responses=errors(401, 403, 422, 503),
     )
+    install_viewers(app)
     app.add_middleware(BodyLimit, ui_enabled=access is not None)
 
     @app.exception_handler(AttachmentError)
@@ -281,14 +295,32 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     smtp_admin = Depends(authorize("smtp:manage"))
 
-    @app.get("/v1/issuer/smtp")
+    @app.get(
+        "/v1/issuer/smtp",
+        **operation(
+            "smtp:manage",
+            "Versand",
+            "SMTP-Einstellungen lesen",
+            "Zeigt den Versandmodus und die Verfügbarkeit des globalen Zugangs. Das gespeicherte Passwort wird nie ausgegeben.",
+        ),
+    )
     def smtp_settings(
         current: Annotated[IssuerSnapshot, smtp_admin], response: Response
     ) -> SMTPView:
         response.headers["Cache-Control"] = "no-store"
         return mailing.get_settings(db, current.issuer_id)
 
-    @app.put("/v1/issuer/smtp")
+    @app.put(
+        "/v1/issuer/smtp",
+        responses=errors(409, 413),
+        **operation(
+            "smtp:manage",
+            "Versand",
+            "SMTP-Einstellungen ändern",
+            "Die SMTP-Version im JSON mitsenden. Bei company sind eigene Serverdaten erforderlich. Beim erstmaligen Einrichten oder Wechsel der Verbindung ein Passwort angeben. Der Wechsel zu disabled oder global entfernt den eigenen Zugang.",
+            example={"version": 1, "mode": "disabled"},
+        ),
+    )
     def set_smtp(
         changes: SMTPChange, current: Annotated[IssuerSnapshot, smtp_admin], response: Response
     ) -> SMTPView:
@@ -297,28 +329,67 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     admin = Depends(authorize("archive:manage"))
 
-    @app.get("/v1/issuer/archive")
+    @app.get(
+        "/v1/issuer/archive",
+        **operation(
+            "archive:manage",
+            "Archivierung",
+            "Archivwahl abrufen",
+            "Liefert den Archivmodus, seine eigene Versionsnummer und die Sperre des Unternehmens. Neue Konten beginnen mit dem lokalen Archiv.",
+        ),
+    )
     def archive_settings(
         current: Annotated[IssuerSnapshot, admin], response: Response
     ) -> ArchiveView:
         response.headers["Cache-Control"] = "no-store"
         return get_settings(db, current.issuer_id)
 
-    @app.put("/v1/issuer/archive")
+    @app.put(
+        "/v1/issuer/archive",
+        responses=errors(409, 413),
+        **operation(
+            "archive:manage",
+            "Archivierung",
+            "Archiv für das Unternehmen auswählen",
+            "Die aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Bei disabled übernimmt der Client die Archivierung.",
+            example={"version": 1, "mode": "local"},
+        ),
+    )
     def set_archive(
         changes: ArchiveChange, current: Annotated[IssuerSnapshot, admin], response: Response
     ) -> ArchiveView:
         response.headers["Cache-Control"] = "no-store"
         return update_settings(db, current.issuer_id, changes)
 
-    @app.get("/v1/issuer")
+    @app.get(
+        "/v1/issuer",
+        **operation(
+            "issuer:read",
+            "Aussteller",
+            "Ausstellerprofil lesen",
+            "Liefert das Profil des zum Schlüssel gehörenden Unternehmens, die Versionsnummer und den Logo-Status. Diese Version für Profil- und Logoänderungen verwenden.",
+        ),
+    )
     def issuer(
         current: Annotated[IssuerSnapshot, Depends(authorize("issuer:read"))], response: Response
     ) -> IssuerView:
         response.headers["Cache-Control"] = "no-store"
         return view(current)
 
-    @app.patch("/v1/issuer")
+    @app.patch(
+        "/v1/issuer",
+        responses=errors(409, 413),
+        **operation(
+            "issuer:write",
+            "Aussteller",
+            "Ausstellerprofil ändern",
+            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+            example={
+                "payment_terms_days": 14,
+                "default_template": {"id": "modern", "accent": "#203C68"},
+            },
+        ),
+    )
     def patch(
         changes: IssuerPatch,
         version: Version,
@@ -328,9 +399,25 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         response.headers["Cache-Control"] = "no-store"
         return change_profile(db, current, version, changes)
 
-    @app.put("/v1/issuer/logo")
+    @app.put(
+        "/v1/issuer/logo",
+        responses=errors(409, 413),
+        **operation(
+            "issuer:write",
+            "Aussteller",
+            "Firmenlogo ersetzen",
+            "Eine PNG-Datei als unveränderte Binärdaten senden. Grenzen sind 256 KiB Eingabe, 1024 × 1024 Pixel und 60 KiB nach Normalisierung. Profil und Logo teilen sich eine Versionsnummer.",
+        ),
+    )
     def upload(
-        logo: Annotated[bytes, Body(media_type="image/png")],
+        logo: Annotated[
+            bytes,
+            Body(
+                media_type="image/png",
+                description="PNG als Binärdaten ohne Base64-Kodierung.",
+                json_schema_extra={"format": "binary"},
+            ),
+        ],
         version: Version,
         response: Response,
         current: Annotated[IssuerSnapshot, Depends(authorize("issuer:write"))],
@@ -340,16 +427,28 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     @app.post(
         "/v1/invoices/preview",
-        openapi_extra=MULTIPART,
+        **operation(
+            "invoice:preview",
+            "Rechnungen",
+            "PDF-Vorschau erstellen",
+            "Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
+            example=INVOICE_EXAMPLE,
+            multipart=True,
+        ),
         response_class=Response,
         responses={
+            **errors(409, 413, 500),
             200: {
-                "content": {"application/pdf": {}},
+                "description": "PDF-Entwurf mit Freigabefingerabdruck.",
+                "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
                 "headers": {
                     **DIGEST_HEADER,
-                    "X-Preview-Fingerprint": {"schema": {"type": "string"}},
+                    "X-Preview-Fingerprint": {
+                        "description": "Prüfwert für die unveränderte Freigabe dieser Vorschau.",
+                        "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    },
                 },
-            }
+            },
         },
     )
     def preview(

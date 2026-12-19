@@ -24,13 +24,26 @@ type ArchiveMode = Literal["local", "disabled", "s3"]
 
 
 class ArchiveChange(Record):
-    mode: ArchiveMode
-    version: int = Field(ge=1)
+    mode: ArchiveMode = Field(
+        description="Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher.",
+        examples=["local"],
+    )
+    version: int = Field(
+        description="Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen.",
+        examples=[1],
+        ge=1,
+    )
 
 
 class ArchiveView(ArchiveChange):
-    locked: bool
-    s3_available: bool
+    locked: bool = Field(
+        description="Zeigt an, ob Archivart und Ziel nach der ersten verbindlichen Ausstellung festgeschrieben sind.",
+        examples=[False],
+    )
+    s3_available: bool = Field(
+        description="Zeigt an, ob ein S3-Ziel konfiguriert ist und zu einem bereits festgeschriebenen Ziel passt.",
+        examples=[False],
+    )
 
 
 def local_archive(root: Path | None = None) -> LocalArchive:

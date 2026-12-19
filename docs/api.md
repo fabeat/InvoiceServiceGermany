@@ -1,0 +1,1141 @@
+# API-Referenz
+
+<!-- Automatisch erzeugt mit just export. Änderungen an Routen und Modellen vornehmen. -->
+
+Invoice Service Germany · 0.1.0-dev
+
+Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.
+
+Jeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Der Schlüssel bestimmt das
+Unternehmen und die erlaubten Aktionen. API-Schlüssel nur über eine geschützte
+Verbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.
+
+1. Mit `POST /v1/invoices/preview` einen Entwurf prüfen und `X-Preview-Fingerprint` aufheben.
+2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung
+   und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.
+3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.
+   Sobald `status` den Wert `issued` hat, PDF und XML abrufen.
+
+Bei einem Verbindungsabbruch denselben Auftrag mit unveränderten Daten, Dateien
+und Schlüsseln wiederholen. Einen neuen Schlüssel nur für einen neuen Auftrag wählen.
+Beträge sind ganze Eurocent, Mengen Dezimalzeichenfolgen mit Punkt. Das
+Rechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.
+
+JSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.
+Das Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID
+gehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.
+Bis zu fünf Dateien, zusammen 5 MiB und 20 Seiten, sind möglich.
+PDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.
+
+Fehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`
+für Rückfragen. Bei HTTP 409 den aktuellen Stand prüfen und bei geänderten
+Vorschaudaten erneut eine Vorschau anfordern. Bei HTTP 503 einen vorhandenen
+`Retry-After`-Hinweis beachten.
+
+**Achtung:** Interaktive Aufrufe führen echte Aktionen im verbundenen Dienst aus.
+Zum Ausprobieren ein separates Testunternehmen verwenden.
+
+## Übersicht
+
+- **Archivierung**
+  - [GET /v1/issuer/archive](#operation-13) · Archivwahl abrufen
+  - [PUT /v1/issuer/archive](#operation-14) · Archiv für das Unternehmen auswählen
+- **Aussteller**
+  - [GET /v1/issuer](#operation-11) · Ausstellerprofil lesen
+  - [PATCH /v1/issuer](#operation-12) · Ausstellerprofil ändern
+  - [PUT /v1/issuer/logo](#operation-15) · Firmenlogo ersetzen
+- **Dokumente**
+  - [GET /v1/invoices/{invoice_id}/attachments/{attachment_id}](#operation-5) · Einzelne Anlage herunterladen
+  - [GET /v1/invoices/{invoice_id}/pdf](#operation-9) · Originalrechnung als PDF abrufen
+  - [GET /v1/invoices/{invoice_id}/xml](#operation-10) · Eingebettetes Rechnungs-XML abrufen
+- **Rechnungen**
+  - [GET /v1/invoices](#operation-1) · Rechnungen und Stornos auflisten
+  - [POST /v1/invoices](#operation-2) · Rechnung verbindlich ausstellen
+  - [POST /v1/invoices/preview](#operation-3) · PDF-Vorschau erstellen
+  - [GET /v1/invoices/{invoice_id}](#operation-4) · Belegstatus und Summen abrufen
+  - [POST /v1/invoices/{invoice_id}/cancellations](#operation-6) · Rechnung vollständig stornieren
+- **Versand**
+  - [GET /v1/invoices/{invoice_id}/deliveries](#operation-7) · Versandverlauf abrufen
+  - [POST /v1/invoices/{invoice_id}/deliveries](#operation-8) · E-Mail-Versand beauftragen
+  - [GET /v1/issuer/smtp](#operation-16) · SMTP-Einstellungen lesen
+  - [PUT /v1/issuer/smtp](#operation-17) · SMTP-Einstellungen ändern
+- **Modelle**
+  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`Error`](#modell-Error) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`Template`](#modell-Template)
+
+## Archivierung
+
+<a id="operation-13"></a>
+
+### GET `/v1/issuer/archive`
+
+**Archivwahl abrufen**
+
+**Berechtigung** `archive:manage`
+
+Liefert den Archivmodus, seine eigene Versionsnummer und die Sperre des Unternehmens. Neue Konten beginnen mit dem lokalen Archiv.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`ArchiveView`](#modell-ArchiveView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-14"></a>
+
+### PUT `/v1/issuer/archive`
+
+**Archiv für das Unternehmen auswählen**
+
+**Berechtigung** `archive:manage`
+
+Die aktuelle Archivversion mitsenden. Nach der ersten verbindlich gespeicherten Rechnung ist die Wahl gesperrt. S3 erfordert geprüften Object Lock im Compliance-Modus. Bei disabled übernimmt der Client die Archivierung.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`ArchiveChange`](#modell-ArchiveChange) | – | – |
+
+Beispiel für `application/json`
+
+```json
+{
+  "mode": "local",
+  "version": 1
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`ArchiveView`](#modell-ArchiveView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+## Aussteller
+
+<a id="operation-11"></a>
+
+### GET `/v1/issuer`
+
+**Ausstellerprofil lesen**
+
+**Berechtigung** `issuer:read`
+
+Liefert das Profil des zum Schlüssel gehörenden Unternehmens, die Versionsnummer und den Logo-Status. Diese Version für Profil- und Logoänderungen verwenden.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`IssuerView`](#modell-IssuerView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-12"></a>
+
+### PATCH `/v1/issuer`
+
+**Ausstellerprofil ändern**
+
+**Berechtigung** `issuer:write`
+
+Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `X-Issuer-Version` | Header | `integer` | Ja | Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden. | Minimum `1` |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`IssuerPatch`](#modell-IssuerPatch) | – | – |
+
+Beispiel für `application/json`
+
+```json
+{
+  "default_template": {
+    "accent": "#203C68",
+    "id": "modern"
+  },
+  "payment_terms_days": 14
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`IssuerView`](#modell-IssuerView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-15"></a>
+
+### PUT `/v1/issuer/logo`
+
+**Firmenlogo ersetzen**
+
+**Berechtigung** `issuer:write`
+
+Eine PNG-Datei als unveränderte Binärdaten senden. Grenzen sind 256 KiB Eingabe, 1024 × 1024 Pixel und 60 KiB nach Normalisierung. Profil und Logo teilen sich eine Versionsnummer.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `X-Issuer-Version` | Header | `integer` | Ja | Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden. | Minimum `1` |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `image/png` | `string` (`binary`) | PNG als Binärdaten ohne Base64-Kodierung. | – |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`IssuerView`](#modell-IssuerView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+## Dokumente
+
+<a id="operation-5"></a>
+
+### GET `/v1/invoices/{invoice_id}/attachments/{attachment_id}`
+
+**Einzelne Anlage herunterladen**
+
+**Berechtigung** `invoice:read`
+
+Liest die im XML des Originals eingebettete Anlage anhand ihrer ID. HEIC und HEIF werden als konvertiertes JPEG zurückgegeben.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `attachment_id` | Pfad | `string` | Ja | Kennung aus attachments des Belegs, kein Dateiname. | – |
+| `invoice_id` | Pfad | `string` (`uuid`) | Ja | ID des Belegs im Unternehmen des API-Schlüssels. | – |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Binärdaten der eingebetteten Anlage. | `application/pdf` | `string` (`binary`) | `Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.) |
+| `200` | Binärdaten der eingebetteten Anlage. | `image/jpeg` | `string` (`binary`) | `Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.) |
+| `200` | Binärdaten der eingebetteten Anlage. | `image/png` | `string` (`binary`) | `Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-9"></a>
+
+### GET `/v1/invoices/{invoice_id}/pdf`
+
+**Originalrechnung als PDF abrufen**
+
+**Berechtigung** `invoice:read`
+
+Liefert das gespeicherte ZUGFeRD-Original mit eingebettetem XML. Das gilt auch für Stornobelege.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice_id` | Pfad | `string` (`uuid`) | Ja | ID des Belegs im Unternehmen des API-Schlüssels. | – |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Gespeichertes Original als PDF. | `application/pdf` | `string` (`binary`) | `Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-10"></a>
+
+### GET `/v1/invoices/{invoice_id}/xml`
+
+**Eingebettetes Rechnungs-XML abrufen**
+
+**Berechtigung** `invoice:read`
+
+Liefert die unveränderten Bytes der im PDF eingebetteten factur-x.xml einschließlich möglicher Anlagen.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice_id` | Pfad | `string` (`uuid`) | Ja | ID des Belegs im Unternehmen des API-Schlüssels. | – |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Gespeichertes Original als XML. | `application/xml` | `string` (`binary`) | `Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+## Rechnungen
+
+<a id="operation-1"></a>
+
+### GET `/v1/invoices`
+
+**Rechnungen und Stornos auflisten**
+
+**Berechtigung** `invoice:read`
+
+Zeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sich kombinieren. Für die nächste Seite next_cursor als cursor senden und die Filter beibehalten.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `cursor` | Abfrage | `integer` oder `null` | Nein | Fortsetzungswert aus next_cursor der vorherigen Seite. | Minimum `1` · Maximum `9223372036854775807` |
+| `end` | Abfrage | `string` (`date`) oder `null` | Nein | Letztes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT. | – |
+| `limit` | Abfrage | `integer` | Nein | Höchstzahl der Belege je Seite. | Minimum `1` · Maximum `100` · Standard `50` |
+| `number` | Abfrage | `string` oder `null` | Nein | Vollständige Rechnungs- oder Stornonummer. | – |
+| `reference` | Abfrage | `string` oder `null` | Nein | Exakte externe Referenz des Auftrags. | – |
+| `start` | Abfrage | `string` (`date`) oder `null` | Nein | Erstes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT. | – |
+| `status` | Abfrage | `string` oder `null` | Nein | Bearbeitungsstatus. reserved und failed kommen bei älteren Belegen vor. | Erlaubt `"reserved"`, `"archive_pending"`, `"issued"`, `"failed"` |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`InvoicePage`](#modell-InvoicePage) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-2"></a>
+
+### POST `/v1/invoices`
+
+**Rechnung verbindlich ausstellen**
+
+**Berechtigung** `invoice:issue`
+
+Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `Idempotency-Key` | Header | `string` | Ja | Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden. | Mindestlänge `1` · Höchstlänge `128` · Muster `^[!-~]+$` |
+| `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`IssueRequest`](#modell-IssueRequest) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF. | – |
+
+Weitere Felder
+
+`string` (`binary`)
+
+Beispiel für `application/json`
+
+```json
+{
+  "currency": "EUR",
+  "customer": {
+    "capacity": "business",
+    "city": "Berlin",
+    "country": "DE",
+    "name": "Musterfirma GmbH",
+    "postal_code": "10115",
+    "street": "Beispielweg 5"
+  },
+  "external_reference": "projekt-2026-11",
+  "lines": [
+    {
+      "description": "Softwareentwicklung",
+      "details": "Konzeption und Umsetzung",
+      "quantity": "2.5",
+      "tax_category": "standard",
+      "unit": "HUR",
+      "unit_net_cents": 10000
+    }
+  ],
+  "schema_version": "1",
+  "service_period": {
+    "end": "2026-11-30",
+    "start": "2026-11-01"
+  }
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Beleg ausgestellt und abrufbar. | `application/json` | [`InvoiceView`](#modell-InvoiceView) | `Location` (`string` · Relative URL für die Statusabfrage.) |
+| `202` | Auftrag angenommen. Bearbeitung oder Archivierung läuft noch. | `application/json` | [`InvoiceView`](#modell-InvoiceView) | `Location` (`string` · Relative URL für die Statusabfrage.)<br>`Retry-After` (`integer` · Minimum `1` · Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.) |
+
+<a id="operation-3"></a>
+
+### POST `/v1/invoices/preview`
+
+**PDF-Vorschau erstellen**
+
+**Berechtigung** `invoice:preview`
+
+Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`InvoiceRequest`](#modell-InvoiceRequest) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | Rechnungs-JSON mit attachments. Pro ID ein Dateifeld für PDF, JPEG, PNG, HEIC oder HEIF. | – |
+
+Weitere Felder
+
+`string` (`binary`)
+
+Beispiel für `application/json`
+
+```json
+{
+  "currency": "EUR",
+  "customer": {
+    "capacity": "business",
+    "city": "Berlin",
+    "country": "DE",
+    "name": "Musterfirma GmbH",
+    "postal_code": "10115",
+    "street": "Beispielweg 5"
+  },
+  "external_reference": "projekt-2026-11",
+  "lines": [
+    {
+      "description": "Softwareentwicklung",
+      "details": "Konzeption und Umsetzung",
+      "quantity": "2.5",
+      "tax_category": "standard",
+      "unit": "HUR",
+      "unit_net_cents": 10000
+    }
+  ],
+  "schema_version": "1",
+  "service_period": {
+    "end": "2026-11-30",
+    "start": "2026-11-01"
+  }
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-4"></a>
+
+### GET `/v1/invoices/{invoice_id}`
+
+**Belegstatus und Summen abrufen**
+
+**Berechtigung** `invoice:read`
+
+Liefert Nummer, Status, Beträge, Bezüge zu anderen Belegen und Anlagen. Für den Download auf issued warten. Die Prüfsumme bezieht sich auf das gespeicherte PDF.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice_id` | Pfad | `string` (`uuid`) | Ja | ID des Belegs im Unternehmen des API-Schlüssels. | – |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`InvoiceView`](#modell-InvoiceView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-6"></a>
+
+### POST `/v1/invoices/{invoice_id}/cancellations`
+
+**Rechnung vollständig stornieren**
+
+**Berechtigung** `invoice:cancel`
+
+Erstellt einen eigenen Gegenbeleg mit Bezug auf die ausgestellte Rechnung. Der Grund ist erforderlich. Das Original bleibt erhalten. Die API weist negative Summen aus. Für email_to ist zusätzlich invoice:send erforderlich.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `Idempotency-Key` | Header | `string` | Ja | Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden. | Mindestlänge `1` · Höchstlänge `128` · Muster `^[!-~]+$` |
+| `invoice_id` | Pfad | `string` (`uuid`) | Ja | ID des Belegs im Unternehmen des API-Schlüssels. | – |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`Cancellation`](#modell-Cancellation) | – | – |
+
+Beispiel für `application/json`
+
+```json
+{
+  "reason": "Auftrag aufgehoben"
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Beleg ausgestellt und abrufbar. | `application/json` | [`InvoiceView`](#modell-InvoiceView) | `Location` (`string` · Relative URL für die Statusabfrage.) |
+| `202` | Auftrag angenommen. Bearbeitung oder Archivierung läuft noch. | `application/json` | [`InvoiceView`](#modell-InvoiceView) | `Location` (`string` · Relative URL für die Statusabfrage.)<br>`Retry-After` (`integer` · Minimum `1` · Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.) |
+
+## Versand
+
+<a id="operation-7"></a>
+
+### GET `/v1/invoices/{invoice_id}/deliveries`
+
+**Versandverlauf abrufen**
+
+**Berechtigung** `invoice:send`
+
+Liefert Aufträge und Versuche für den Beleg. sent bezeichnet die Annahme durch den SMTP-Server. Bei unknown vor erneutem Versand die tatsächliche Annahme klären.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice_id` | Pfad | `string` (`uuid`) | Ja | ID des Belegs im Unternehmen des API-Schlüssels. | – |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | Liste von [`DeliveryView`](#modell-DeliveryView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-8"></a>
+
+### POST `/v1/invoices/{invoice_id}/deliveries`
+
+**E-Mail-Versand beauftragen**
+
+**Berechtigung** `invoice:send`
+
+Sendet das ausgestellte Original über die konfigurierte SMTP-Verbindung. Bei Wiederholung denselben Schlüssel, Beleg und Empfänger angeben. Für einen weiteren Versand einen neuen Schlüssel wählen.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `Idempotency-Key` | Header | `string` | Ja | Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden. | Mindestlänge `1` · Höchstlänge `128` · Muster `^[!-~]+$` |
+| `invoice_id` | Pfad | `string` (`uuid`) | Ja | ID des Belegs im Unternehmen des API-Schlüssels. | – |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`SendRequest`](#modell-SendRequest) | – | – |
+
+Beispiel für `application/json`
+
+```json
+{
+  "recipient": "buchhaltung@example.org"
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `202` | Versandauftrag angenommen. Den Verlauf über Location prüfen. | `application/json` | [`DeliveryView`](#modell-DeliveryView) | `Location` (`string` · Relative URL für die Statusabfrage.) |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-16"></a>
+
+### GET `/v1/issuer/smtp`
+
+**SMTP-Einstellungen lesen**
+
+**Berechtigung** `smtp:manage`
+
+Zeigt den Versandmodus und die Verfügbarkeit des globalen Zugangs. Das gespeicherte Passwort wird nie ausgegeben.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`SMTPView`](#modell-SMTPView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+<a id="operation-17"></a>
+
+### PUT `/v1/issuer/smtp`
+
+**SMTP-Einstellungen ändern**
+
+**Berechtigung** `smtp:manage`
+
+Die SMTP-Version im JSON mitsenden. Bei company sind eigene Serverdaten erforderlich. Beim erstmaligen Einrichten oder Wechsel der Verbindung ein Passwort angeben. Der Wechsel zu disabled oder global entfernt den eigenen Zugang.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`SMTPChange`](#modell-SMTPChange) | – | – |
+
+Beispiel für `application/json`
+
+```json
+{
+  "mode": "disabled",
+  "version": 1
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`SMTPView`](#modell-SMTPView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | – |
+
+## Modelle
+
+<a id="modell-Accent"></a>
+
+### `Accent`
+
+Typ `string`
+
+Vorgaben Muster `^(?:teal|navy|berry|#[0-9a-fA-F]{6})(?![\s\S])`
+
+<a id="modell-ArchiveChange"></a>
+
+### `ArchiveChange`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `mode` | [`ArchiveMode`](#modell-ArchiveMode) | Ja | Nein | Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher. | Beispiel `"local"` |
+| `version` | `integer` | Ja | Nein | Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen. | Minimum `1.0` · Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ArchiveMode"></a>
+
+### `ArchiveMode`
+
+Typ `string`
+
+Vorgaben Erlaubt `"local"`, `"disabled"`, `"s3"`
+
+<a id="modell-ArchiveView"></a>
+
+### `ArchiveView`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `locked` | `boolean` | Ja | Nein | Zeigt an, ob Archivart und Ziel nach der ersten verbindlichen Ausstellung festgeschrieben sind. | Beispiel `false` |
+| `mode` | [`ArchiveMode`](#modell-ArchiveMode) | Ja | Nein | Archivart des Unternehmenskontos. disabled überlässt die Archivierung dem Client, local nutzt lokalen Speicher und s3 den konfigurierten Objektspeicher. | Beispiel `"local"` |
+| `s3_available` | `boolean` | Ja | Nein | Zeigt an, ob ein S3-Ziel konfiguriert ist und zu einem bereits festgeschriebenen Ziel passt. | Beispiel `false` |
+| `version` | `integer` | Ja | Nein | Zuletzt gelesene Archivversion für die Prüfung auf gleichzeitige Änderungen. | Minimum `1.0` · Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-Attachment"></a>
+
+### `Attachment`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `description` | [`Label`](#modell-Label) | Nein | Ja | Optionale Bezeichnung der Anlage für das Anlagenverzeichnis, bis zu 160 Zeichen. | Beispiel `"Übernachtung in Berlin"` |
+| `filename` | `string` | Ja | Nein | Dateiname der Anlage ohne Pfad. Bei HEIC und HEIF wird ein JPEG mit der Endung .jpg ausgegeben. | Höchstlänge `120` · Muster im OpenAPI-Vertrag · Beispiel `"Hotel.pdf"` |
+| `id` | `string` | Ja | Nein | Eindeutige Anlagenkennung für das zugehörige Dateifeld im Multipart-Auftrag. invoice ist reserviert. | Muster `^[a-zA-Z0-9_-]{1,40}$` · Beispiel `"hotel"` |
+| `strip_metadata` | `boolean` | Nein | Nein | Entfernt bei Bildern auf Wunsch Metadaten. Bei HEIC und HEIF entfernt der Dienst die Quellmetadaten immer. Für PDF nicht zulässig. | Standard `false` · Beispiel `true` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-AttemptView"></a>
+
+### `AttemptView`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `at` | `integer` | Ja | Nein | Zeitpunkt des Ereignisses in Unix-Sekunden. | Beispiel `1797638400` |
+| `error` | `string` | Ja | Ja | Optionale Fehlerkennung für dieses Versandereignis. | Beispiel `"acceptance_unclear"` |
+| `status` | [`DeliveryStatus`](#modell-DeliveryStatus) | Ja | Nein | Versandstatus zum Zeitpunkt des Ereignisses. | Beispiel `"sent"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-Cancellation"></a>
+
+### `Cancellation`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `email_to` | [`Mailbox`](#modell-Mailbox) | Nein | Ja | Optionale einzelne Empfängeradresse für den Versand des Stornobelegs. Erfordert zusätzlich invoice:send und gehört zum idempotenten Auftrag. | Beispiel `"ziel@example.org"` |
+| `reason` | [`Label`](#modell-Label) | Ja | Nein | Begründung für das Vollstorno, die auf dem Stornobeleg erscheint. | Beispiel `"Auftrag aufgehoben"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-Customer"></a>
+
+### `Customer`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `capacity` | `string` | Ja | Nein | Eigenschaft des Rechnungsempfängers als Unternehmen oder Privatperson. | Erlaubt `"business"`, `"private"` · Beispiel `"business"` |
+| `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
+| `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |
+| `name` | [`Label`](#modell-Label) | Ja | Nein | Name oder Firma des Beteiligten. | Beispiel `"Musterfirma GmbH"` |
+| `postal_code` | `string` | Ja | Nein | Fünfstellige deutsche Postleitzahl. | Muster `^[0-9]{5}$` · Beispiel `"10115"` |
+| `street` | [`Label`](#modell-Label) | Ja | Nein | Straße und Hausnummer der Anschrift. | Beispiel `"Beispielweg 5"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-DeliveryStatus"></a>
+
+### `DeliveryStatus`
+
+Typ `string`
+
+Vorgaben Erlaubt `"queued"`, `"sending"`, `"retry"`, `"sent"`, `"unknown"`, `"failed"`
+
+<a id="modell-DeliveryView"></a>
+
+### `DeliveryView`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `attempts` | `integer` | Ja | Nein | Anzahl der bisher begonnenen Versandversuche. | Beispiel `1` |
+| `created_at` | `integer` | Ja | Nein | Zeitpunkt der Auftragserstellung in Unix-Sekunden. | Beispiel `1797638400` |
+| `error` | `string` | Ja | Ja | Optionale Fehlerkennung des Versandauftrags. | Beispiel `"acceptance_unclear"` |
+| `history` | Liste von [`AttemptView`](#modell-AttemptView) | Ja | Nein | Chronologischer Verlauf der Versandereignisse. | – |
+| `id` | `string` (`uuid`) | Ja | Nein | Eindeutige ID des Versandauftrags. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `next_attempt_at` | `integer` | Ja | Ja | Frühester Zeitpunkt des nächsten Versuchs in Unix-Sekunden, falls eine Wiederholung geplant ist. | Beispiel `1797638460` |
+| `recipient` | [`Mailbox`](#modell-Mailbox) | Ja | Nein | Empfängeradresse für diesen Versandauftrag. | Beispiel `"ziel@example.org"` |
+| `status` | [`DeliveryStatus`](#modell-DeliveryStatus) | Ja | Nein | Aktueller Versandstatus. unknown bedeutet, dass die Annahme durch den SMTP-Server unklar ist und keine automatische Wiederholung erfolgt. | Beispiel `"queued"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-Error"></a>
+
+### `Error`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `code` | `string` | Ja | Nein | Stabile Kennung für die Fehlerbehandlung. | Beispiel `"invalid_lines"` |
+| `field` | `string` | Ja | Ja | Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null. | Beispiel `"body.lines.1.tax_category"` |
+| `message` | `string` | Ja | Nein | Verständliche Fehlerbeschreibung auf Deutsch. | Beispiel `"Bitte prüfen Sie Steuerkategorie und Nettobeträge."` |
+| `request_id` | `string` | Ja | Nein | Vorgangs-ID zur Zuordnung einer Fehleranfrage. | Beispiel `"00000000000040008000000000000001"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-InvoiceLine"></a>
+
+### `InvoiceLine`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `description` | [`Label`](#modell-Label) | Ja | Nein | Pflichtbezeichnung der abgerechneten Leistung, bis zu 160 Zeichen. | Beispiel `"Softwareentwicklung"` |
+| `details` | [`LineDetails`](#modell-LineDetails) | Nein | Ja | Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen. | Beispiel `"Import von Bestandsdaten\nAbgleich mit dem Kundenportal"` |
+| `quantity` | `string` | Ja | Nein | Positive Dezimalmenge als Zeichenfolge mit höchstens vier Nachkommastellen und Punkt als Dezimaltrennzeichen. | Höchstlänge `11` · Muster im OpenAPI-Vertrag · Beispiel `"32"` |
+| `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerkategorie der Position. Der Dienst prüft sie gegen das Ausstellerprofil und bestimmt den Satz für den Leistungszeitraum. | Beispiel `"standard"` |
+| `unit` | `string` | Ja | Nein | Einheit der Menge als Code für Stunden (HUR) oder Stück (C62). | Erlaubt `"HUR"`, `"C62"` · Beispiel `"HUR"` |
+| `unit_net_cents` | `integer` | Ja | Nein | Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen. | Minimum `1.0` · Maximum `999999999.0` · Beispiel `10000` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-InvoicePage"></a>
+
+### `InvoicePage`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `items` | Liste von [`InvoiceView`](#modell-InvoiceView) | Ja | Nein | Belege dieser Seite in absteigender Ausstellungsreihenfolge. | – |
+| `next_cursor` | `integer` | Ja | Ja | Cursor für die nächste Seite. Ohne weiteren Eintrag ist der Wert null. | Beispiel `42` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-InvoiceRequest"></a>
+
+### `InvoiceRequest`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `attachments` | Liste von [`Attachment`](#modell-Attachment) | Nein | Nein | Bis zu fünf Anlagen in Ausgabereihenfolge. Die Originaldateien sind mit passenden Kennungen im Multipart-Auftrag zu senden. | Max. Einträge `5` |
+| `currency` | `string` | Ja | Nein | Währung der Rechnung als Code. Unterstützt wird EUR. | Festwert `"EUR"` · Beispiel `"EUR"` |
+| `customer` | [`Customer`](#modell-Customer) | Ja | Nein | Name, Anschrift und Eigenschaft des Rechnungsempfängers. | – |
+| `external_reference` | [`Label`](#modell-Label) | Nein | Ja | Optionale Referenz zur Zuordnung beim Client. Sie ersetzt keinen Idempotenzschlüssel. | Beispiel `"example-2026-11"` |
+| `lines` | Liste von [`InvoiceLine`](#modell-InvoiceLine) | Ja | Nein | Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge. | Min. Einträge `1` · Max. Einträge `100` |
+| `payment_terms_days` | `integer` | Nein | Ja | Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers. | Minimum `0.0` · Maximum `365.0` · Beispiel `14` |
+| `schema_version` | `string` | Ja | Nein | Version des Auftragsformats. | Festwert `"1"` · Beispiel `"1"` |
+| `service_period` | [`ServicePeriod`](#modell-ServicePeriod) | Ja | Nein | Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes. | – |
+| `template` | [`Template`](#modell-Template) | Nein | Nein | Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers. | – |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-InvoiceView"></a>
+
+### `InvoiceView`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `attachments` | Liste von [`Attachment`](#modell-Attachment) | Nein | Nein | Metadaten der ausgegebenen Anlagen in ihrer Ausgabereihenfolge. HEIC und HEIF werden als JPEG ausgegeben. | – |
+| `cancellation_id` | `string` (`uuid`) | Ja | Ja | ID des ausgestellten Stornobelegs, sofern ein solcher Bezug besteht. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `error` | `string` | Ja | Ja | Optionale Fehlerkennung zum Bearbeitungsstatus. | Beispiel `"archive_failed"` |
+| `gross_cents` | `integer` | Ja | Nein | Bruttosumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ. | Beispiel `380800` |
+| `id` | `string` (`uuid`) | Ja | Nein | Eindeutige ID des Belegs im Unternehmenskonto. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `issue_date` | `string` (`date`) | Ja | Nein | Ausstellungsdatum des Belegs. | Beispiel `"2026-12-19"` |
+| `net_cents` | `integer` | Ja | Nein | Nettosumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ. | Beispiel `320000` |
+| `number` | `string` | Ja | Nein | Für diesen Beleg vergebene Rechnungsnummer. | Beispiel `"RE-2026-000001"` |
+| `original_id` | `string` (`uuid`) | Ja | Ja | ID des Originalbelegs, wenn dieser Beleg ein Vollstorno ist. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `reference` | `string` | Ja | Ja | Optionale externe Referenz aus dem Auftrag. | Beispiel `"example-2026-11"` |
+| `replaces_invoice_id` | `string` (`uuid`) | Ja | Ja | ID des durch diese Neuausstellung ersetzten Originalbelegs, sofern angegeben. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `rules` | `string` | Ja | Nein | Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln. | Beispiel `"classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-1"` |
+| `sha256` | `string` | Ja | Ja | Gespeicherte SHA-256-Prüfsumme des Original-PDF als Hexadezimalwert, sofern vorhanden. | Beispiel `"0000000000000000000000000000000000000000000000000000000000000000"` |
+| `status` | `string` | Ja | Nein | Bearbeitungsstatus des Belegs. Bei aktiver Archivierung folgt auf archive_pending die Freigabe als issued. | Beispiel `"issued"` |
+| `tax_cents` | `integer` | Ja | Nein | Steuersumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ oder null. | Beispiel `60800` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-IssueRequest"></a>
+
+### `IssueRequest`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `attachments` | Liste von [`Attachment`](#modell-Attachment) | Nein | Nein | Bis zu fünf Anlagen in Ausgabereihenfolge. Die Originaldateien sind mit passenden Kennungen im Multipart-Auftrag zu senden. | Max. Einträge `5` |
+| `currency` | `string` | Ja | Nein | Währung der Rechnung als Code. Unterstützt wird EUR. | Festwert `"EUR"` · Beispiel `"EUR"` |
+| `customer` | [`Customer`](#modell-Customer) | Ja | Nein | Name, Anschrift und Eigenschaft des Rechnungsempfängers. | – |
+| `email_to` | [`Mailbox`](#modell-Mailbox) | Nein | Ja | Optionale einzelne Empfängeradresse für den Versand des ausgestellten Originals. Erfordert zusätzlich invoice:send und gehört zum idempotenten Auftrag. | Beispiel `"ziel@example.org"` |
+| `external_reference` | [`Label`](#modell-Label) | Nein | Ja | Optionale Referenz zur Zuordnung beim Client. Sie ersetzt keinen Idempotenzschlüssel. | Beispiel `"example-2026-11"` |
+| `lines` | Liste von [`InvoiceLine`](#modell-InvoiceLine) | Ja | Nein | Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge. | Min. Einträge `1` · Max. Einträge `100` |
+| `payment_terms_days` | `integer` | Nein | Ja | Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers. | Minimum `0.0` · Maximum `365.0` · Beispiel `14` |
+| `replaces_invoice_id` | `string` (`uuid`) | Nein | Ja | Optionale ID des zuvor vollständig stornierten Originalbelegs, den die neue Rechnung ersetzt. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `schema_version` | `string` | Ja | Nein | Version des Auftragsformats. | Festwert `"1"` · Beispiel `"1"` |
+| `service_period` | [`ServicePeriod`](#modell-ServicePeriod) | Ja | Nein | Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes. | – |
+| `template` | [`Template`](#modell-Template) | Nein | Nein | Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers. | – |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-Issuer"></a>
+
+### `Issuer`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
+| `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |
+| `default_template` | [`Template`](#modell-Template) | Nein | Ja | Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage. | – |
+| `iban` | `string` | Nein | Ja | Optionale deutsche IBAN des Ausstellers ohne Leerzeichen. | Muster `^DE[0-9]{20}$` |
+| `name` | [`Label`](#modell-Label) | Ja | Nein | Name oder Firma des Beteiligten. | Beispiel `"Musterfirma GmbH"` |
+| `payment_terms_days` | `integer` | Nein | Nein | Standardzahlungsziel des Ausstellers in Kalendertagen ab Rechnungsdatum. | Minimum `0.0` · Maximum `365.0` · Standard `14` · Beispiel `14` |
+| `postal_code` | `string` | Ja | Nein | Fünfstellige deutsche Postleitzahl. | Muster `^[0-9]{5}$` · Beispiel `"10115"` |
+| `street` | [`Label`](#modell-Label) | Ja | Nein | Straße und Hausnummer der Anschrift. | Beispiel `"Beispielweg 5"` |
+| `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen. | Beispiel `"standard"` |
+| `tax_number` | `string` | Ja | Nein | Steuernummer des Ausstellers für die Rechnung. | Muster `^[0-9][0-9/ ]{8,16}[0-9]$` · Beispiel `"22/123/45678"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-IssuerPatch"></a>
+
+### `IssuerPatch`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `city` | [`Label`](#modell-Label) | Nein | Ja | Neuer Ort des Ausstellers. | Beispiel `"Hamburg"` |
+| `default_template` | [`Template`](#modell-Template) | Nein | Ja | Neue vollständige Gestaltungsvorgabe für Belege. null setzt die Vorgabe auf Klassisch mit Vorlagenfarben zurück. | – |
+| `iban` | `string` | Nein | Ja | Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. | – |
+| `name` | [`Label`](#modell-Label) | Nein | Ja | Neuer Name oder neue Firma des Ausstellers. | Beispiel `"Beispielstudio GmbH"` |
+| `payment_terms_days` | `integer` | Nein | Ja | Neues Standardzahlungsziel in Kalendertagen ab Rechnungsdatum. | Beispiel `14` |
+| `postal_code` | `string` | Nein | Ja | Neue fünfstellige deutsche Postleitzahl des Ausstellers. | Beispiel `"20095"` |
+| `street` | [`Label`](#modell-Label) | Nein | Ja | Neue Straße und Hausnummer des Ausstellers. | Beispiel `"Musterweg 1"` |
+| `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Nein | Ja | Neue steuerliche Einordnung des Ausstellers. | Beispiel `"standard"` |
+| `tax_number` | `string` | Nein | Ja | Neue Steuernummer des Ausstellers. | Beispiel `"22/123/45678"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-IssuerView"></a>
+
+### `IssuerView`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `has_logo` | `boolean` | Ja | Nein | Zeigt an, ob für diese Profilfassung ein geprüfter Logo-Upload vorliegt. | Beispiel `false` |
+| `profile` | [`Issuer`](#modell-Issuer) | Ja | Nein | Stammdaten der aktuellen Ausstellerfassung. | – |
+| `version` | `integer` | Ja | Nein | Aktuelle Profilversion. Für Änderungen als X-Issuer-Version mitsenden. | Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-Label"></a>
+
+### `Label`
+
+Typ `string`
+
+Vorgaben Mindestlänge `1` · Höchstlänge `160` · Muster im OpenAPI-Vertrag
+
+<a id="modell-LineDetails"></a>
+
+### `LineDetails`
+
+Typ `string`
+
+Vorgaben Mindestlänge `1` · Höchstlänge `500` · Muster im OpenAPI-Vertrag
+
+<a id="modell-MailMode"></a>
+
+### `MailMode`
+
+Typ `string`
+
+Vorgaben Erlaubt `"disabled"`, `"company"`, `"global"`
+
+<a id="modell-Mailbox"></a>
+
+### `Mailbox`
+
+Typ `string`
+
+Vorgaben Höchstlänge `254` · Muster im OpenAPI-Vertrag
+
+<a id="modell-SMTPChange"></a>
+
+### `SMTPChange`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `mode` | [`MailMode`](#modell-MailMode) | Ja | Nein | Versandart des Unternehmenskontos. company verwendet einen eigenen Server, global die Betreiberkonfiguration, disabled schaltet den Versand aus. | Beispiel `"company"` |
+| `password` | `string` (`password`) | Nein | Ja | SMTP-Passwort für den eigenen Zugang. Beim unveränderten Zugang weglassen, um das gespeicherte Passwort beizubehalten. | Mindestlänge `1` · Höchstlänge `1024` · Nur Eingabe |
+| `server` | [`SMTPServer`](#modell-SMTPServer) | Nein | Ja | Eigene SMTP-Serverdaten. Nur für die Versandart company angeben. | – |
+| `version` | `integer` | Ja | Nein | Zuletzt gelesene Version der Versandeinstellungen für die Prüfung auf gleichzeitige Änderungen. | Minimum `1.0` · Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-SMTPServer"></a>
+
+### `SMTPServer`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `host` | `string` | Ja | Nein | Öffentlicher DNS-Name des SMTP-Servers. | Höchstlänge `253` · Muster im OpenAPI-Vertrag · Beispiel `"smtp.example.org"` |
+| `port` | `integer` | Ja | Nein | SMTP-Port. Port 465 benötigt direktes TLS, Port 587 benötigt STARTTLS. | Erlaubt `465`, `587` · Beispiel `587` |
+| `security` | `string` | Ja | Nein | Verbindungsschutz für den gewählten SMTP-Port. | Erlaubt `"tls"`, `"starttls"` · Beispiel `"starttls"` |
+| `sender` | [`Mailbox`](#modell-Mailbox) | Ja | Nein | Absenderadresse der versandten Rechnungsnachricht. | Beispiel `"rechnung@example.org"` |
+| `sender_name` | `string` | Ja | Nein | Anzeigename des Absenders in der Rechnungsnachricht. | Mindestlänge `1` · Höchstlänge `120` · Muster `^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$` · Beispiel `"Musterfirma GmbH"` |
+| `username` | `string` | Ja | Nein | SMTP-Benutzername aus druckbaren ASCII-Zeichen ohne Leerzeichen. | Muster `^[!-~]{1,254}$` · Beispiel `"rechnung@example.org"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-SMTPView"></a>
+
+### `SMTPView`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `global_available` | `boolean` | Ja | Nein | Zeigt an, ob eine formal gültige globale SMTP-Konfiguration vorliegt. | Beispiel `false` |
+| `mode` | [`MailMode`](#modell-MailMode) | Ja | Nein | Aktuell gewählte Versandart des Unternehmenskontos. | Beispiel `"disabled"` |
+| `password_set` | `boolean` | Ja | Nein | Zeigt an, ob ein eigenes SMTP-Passwort gespeichert ist. | Beispiel `false` |
+| `server` | [`SMTPServer`](#modell-SMTPServer) | Ja | Ja | Gespeicherte eigene SMTP-Serverdaten, sofern vorhanden. | – |
+| `version` | `integer` | Ja | Nein | Aktuelle Version der Versandeinstellungen. | Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-SendRequest"></a>
+
+### `SendRequest`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `recipient` | [`Mailbox`](#modell-Mailbox) | Ja | Nein | Einzelne Empfängeradresse für den Versand des Originals. | Beispiel `"ziel@example.org"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ServicePeriod"></a>
+
+### `ServicePeriod`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `end` | `string` (`date`) | Ja | Nein | Letzter Tag des Leistungszeitraums im Format JJJJ-MM-TT. Darf nicht vor dem Beginn liegen. | Beispiel `"2026-11-30"` |
+| `start` | `string` (`date`) | Ja | Nein | Erster Tag des Leistungszeitraums im Format JJJJ-MM-TT. | Beispiel `"2026-11-01"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-TaxCategory"></a>
+
+### `TaxCategory`
+
+Typ `string`
+
+Vorgaben Erlaubt `"standard"`, `"small_business"`
+
+<a id="modell-Template"></a>
+
+### `Template`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `accent` | [`Accent`](#modell-Accent) | Nein | Ja | Optionale Akzentfarbe als #RRGGBB oder als Farbname teal, navy oder berry. Ohne Angabe gelten die Vorlagenfarben. | Beispiel `"#203C68"` |
+| `id` | `string` | Nein | Nein | Standardvorlage für die Darstellung der Rechnung. | Standard `"classic"` · Erlaubt `"classic"`, `"modern"`, `"minimal"`, `"plain"` · Beispiel `"modern"` |
+
+Weitere Felder sind nicht erlaubt.

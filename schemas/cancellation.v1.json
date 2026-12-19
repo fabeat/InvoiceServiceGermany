@@ -23,10 +23,18 @@
           "type": "null"
         }
       ],
-      "default": null
+      "default": null,
+      "description": "Optionale einzelne Empfängeradresse für den Versand des Stornobelegs. Erfordert zusätzlich invoice:send und gehört zum idempotenten Auftrag.",
+      "examples": [
+        "ziel@example.org"
+      ]
     },
     "reason": {
-      "$ref": "#/$defs/Label"
+      "$ref": "#/$defs/Label",
+      "description": "Begründung für das Vollstorno, die auf dem Stornobeleg erscheint.",
+      "examples": [
+        "Auftrag aufgehoben"
+      ]
     }
   },
   "required": [

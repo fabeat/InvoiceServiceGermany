@@ -111,3 +111,51 @@ Fristablauf. Verlängerungen, laufende Verfahren und Legal Holds separat überwa
   Vor produktiver Nutzung die tatsächlichen Speicherbedingungen, Zugriffsrechte,
   Sperrfristen, Versionslisten und Wiederherstellung beim Anbieter prüfen.
   Es gibt keine GoBD-Freigabe.
+
+## Planung · Optionale clientseitige Verschlüsselung für S3
+
+**Vorschlag, heute nicht implementiert.** Optional soll der S3-Anbieter den
+Inhalt archivierter Rechnungen ohne Zugriff auf die Schlüssel nicht lesen
+können. Objektgröße, Zeitpunkte und Zugriffsmuster bleiben sichtbar. Die
+folgenden Schritte und Kriterien stehen zur Entscheidung an.
+
+- Die vollständige PDF einschließlich XML und Anlagen vor dem Upload lokal
+  authentifiziert verschlüsseln. Eine etablierte Bibliothek für
+  Envelope-Verschlüsselung verwenden. Jedes Objekt erhält einen zufälligen
+  Datenschlüssel, der mit einem getrennt verwalteten, unternehmensbezogenen
+  Schlüssel geschützt wird. Schlüsselverwaltung und Zugriffsrechte liegen
+  außerhalb des S3-Anbieters. Kein Klartext-Fallback bei Fehlern.
+- Formatversion und stabilen Konto-, Beleg- und Objektkontext authentifizieren.
+  Die erst nach dem Upload bekannte S3-Version in der geschützten Quittung an
+  diesen Kontext binden und beim Lesen prüfen. S3-Metadaten und Objektnamen auf
+  das technisch Nötige begrenzen. `COMPLIANCE` und Sperrende bleiben unverändert
+  wirksam und werden für die konkrete Version geprüft.
+- Klartext- und Geheimtext-Prüfsummen getrennt führen. Nach einem Timeout die
+  vorhandene Version abrufen, authentifizieren, entschlüsseln und mit dem
+  gespeicherten Original vergleichen. Zufällige Verschlüsselung erzeugt bei
+  erneutem Verschlüsseln andere Bytes. Nur bei sicher festgestellter Abwesenheit
+  erneut bedingt schreiben. Unklare Zustände bleiben gesperrt.
+- Die Datenbank enthält heute eine Originalkopie. Ihren Schutz sowie den von
+  Sicherungen, Exporten und Schlüsselmaterial gesondert planen. Rotation und
+  Wiederherstellung müssen alte Schlüsselversionen berücksichtigen. Solange
+  Sperrfristen oder Legal Holds gelten, müssen Belege entschlüsselbar bleiben.
+  Gesperrte Objekte lassen sich zur Rotation nicht einfach ersetzen.
+
+**Abnahme bei Umsetzung** — Synthetische Belege lassen sich samt XML und Anlagen
+bytegenau wiederherstellen. Falscher Kontokontext, manipulierte Daten, fehlende
+Schlüssel und unklare Versionen scheitern ohne Klartext-Upload oder Ausgabe.
+Timeouts erzeugen keine zweite Version. Rotation und isolierter Restore mit
+alten Schlüsselversionen und Legal Hold werden geprüft. Der Anbieter erhält
+keinen Entschlüsselungsschlüssel; Klartext und Schlüssel erscheinen nicht in
+Objektmetadaten oder Protokollen.
+
+**Offen** bleiben Aktivierung und Bindung je Konto, Umgang mit bestehenden
+Konten und bereits gesperrten Klartextobjekten, Schlüsseldienst und Zuständigkeit
+für Wiederherstellung sowie das Format für Schlüsselrotation. Bestehende
+Objekte können während ihrer Sperre nicht ersetzt werden. Vor einer Umsetzung
+auch den Schutz der Datenbankkopie und der Sicherungen entscheiden.
+
+Technische Grundlagen bieten die [S3-Dokumentation zur clientseitigen
+Verschlüsselung](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingClientSideEncryption.html)
+und die [Dokumentation zur Verwaltung von Object
+Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html).

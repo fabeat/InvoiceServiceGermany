@@ -6,10 +6,11 @@ from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from sqlalchemy import Engine
 
 from invoices import issuance, jobs, ledger, mailing
+from invoices.api_docs import INVOICE_EXAMPLE, errors, operation
 from invoices.archive import LocalArchive
 from invoices.checksum import content_digest
 from invoices.contracts import (
@@ -28,15 +29,36 @@ from invoices.errors import Error, Problem
 from invoices.mail_contracts import DeliveryView, SendRequest
 from invoices.originals import original_pdf
 from invoices.service import fingerprint, prepare_preview
-from invoices.uploads import MULTIPART, bind
+from invoices.uploads import bind
 
-DIGEST_HEADER = {"Content-Digest": {"schema": {"type": "string"}}}
+DIGEST_HEADER = {
+    "Content-Digest": {
+        "description": "SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.",
+        "schema": {"type": "string"},
+    }
+}
+BINARY = {"schema": {"type": "string", "format": "binary"}}
+type InvoiceId = Annotated[
+    UUID, Path(description="ID des Belegs im Unternehmen des API-Schlüssels.")
+]
 
 type Key = Annotated[
-    str, Header(alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[!-~]+$")
+    str,
+    Header(
+        alias="Idempotency-Key",
+        description="Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden.",
+        min_length=1,
+        max_length=128,
+        pattern=r"^[!-~]+$",
+    ),
 ]
 type Digest = Annotated[
-    str | None, Header(alias="X-Preview-Fingerprint", pattern=r"^[a-f0-9]{64}$")
+    str | None,
+    Header(
+        alias="X-Preview-Fingerprint",
+        description="Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
+        pattern=r"^[a-f0-9]{64}$",
+    ),
 ]
 
 
@@ -143,15 +165,42 @@ def billing_routes(
     router = APIRouter(prefix="/v1/invoices")
     reader = Depends(authorize("invoice:read"))
 
-    location = {"schema": {"type": "string"}}
-    retry = {"schema": {"type": "integer", "minimum": 1}}
+    location = {"description": "Relative URL für die Statusabfrage.", "schema": {"type": "string"}}
+    retry = {
+        "description": "Wartezeit in Sekunden bis zur nächsten Abfrage oder Wiederholung, sofern angegeben.",
+        "schema": {"type": "integer", "minimum": 1},
+    }
     submission_responses: dict[int | str, dict[str, Any]] = {
-        200: {"model": InvoiceView, "headers": {"Location": location}},
-        202: {"model": InvoiceView, "headers": {"Location": location, "Retry-After": retry}},
-        503: {"model": Error, "headers": {"Retry-After": retry}},
+        **errors(404, 409, 413, 500),
+        200: {
+            "description": "Beleg ausgestellt und abrufbar.",
+            "model": InvoiceView,
+            "headers": {"Location": location},
+        },
+        202: {
+            "description": "Auftrag angenommen. Bearbeitung oder Archivierung läuft noch.",
+            "model": InvoiceView,
+            "headers": {"Location": location, "Retry-After": retry},
+        },
+        503: {
+            "description": "Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen.",
+            "model": Error,
+            "headers": {"Retry-After": retry},
+        },
     }
 
-    @router.post("", responses=submission_responses, openapi_extra=MULTIPART)
+    @router.post(
+        "",
+        responses=submission_responses,
+        **operation(
+            "invoice:issue",
+            "Rechnungen",
+            "Rechnung verbindlich ausstellen",
+            "Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.",
+            example=INVOICE_EXAMPLE,
+            multipart=True,
+        ),
+    )
     def issue(
         request: Request,
         response: Response,
@@ -173,11 +222,21 @@ def billing_routes(
             expected=expected,
         )
 
-    @router.post("/{invoice_id}/cancellations", responses=submission_responses)
+    @router.post(
+        "/{invoice_id}/cancellations",
+        responses=submission_responses,
+        **operation(
+            "invoice:cancel",
+            "Rechnungen",
+            "Rechnung vollständig stornieren",
+            "Erstellt einen eigenen Gegenbeleg mit Bezug auf die ausgestellte Rechnung. Der Grund ist erforderlich. Das Original bleibt erhalten. Die API weist negative Summen aus. Für email_to ist zusätzlich invoice:send erforderlich.",
+            example={"reason": "Auftrag aufgehoben"},
+        ),
+    )
     def cancel(
         request: Request,
         response: Response,
-        invoice_id: UUID,
+        invoice_id: InvoiceId,
         payload: Cancellation,
         key: Key,
         issuer: Annotated[IssuerSnapshot, Depends(authorize("invoice:cancel"))],
@@ -193,10 +252,23 @@ def billing_routes(
     @router.post(
         "/{invoice_id}/deliveries",
         status_code=202,
-        responses={202: {"headers": {"Location": location}}},
+        responses={
+            **errors(404, 409, 413),
+            202: {
+                "description": "Versandauftrag angenommen. Den Verlauf über Location prüfen.",
+                "headers": {"Location": location},
+            },
+        },
+        **operation(
+            "invoice:send",
+            "Versand",
+            "E-Mail-Versand beauftragen",
+            "Sendet das ausgestellte Original über die konfigurierte SMTP-Verbindung. Bei Wiederholung denselben Schlüssel, Beleg und Empfänger angeben. Für einen weiteren Versand einen neuen Schlüssel wählen.",
+            example={"recipient": "buchhaltung@example.org"},
+        ),
     )
     def send_invoice(
-        invoice_id: UUID,
+        invoice_id: InvoiceId,
         request: Request,
         response: Response,
         key: Key,
@@ -207,23 +279,64 @@ def billing_routes(
         response.headers["Location"] = f"/v1/invoices/{invoice_id}/deliveries"
         return mailing.enqueue(db, issuer.issuer_id, invoice_id, request.state.actor, key, payload)
 
-    @router.get("/{invoice_id}/deliveries")
+    @router.get(
+        "/{invoice_id}/deliveries",
+        responses=errors(404),
+        **operation(
+            "invoice:send",
+            "Versand",
+            "Versandverlauf abrufen",
+            "Liefert Aufträge und Versuche für den Beleg. sent bezeichnet die Annahme durch den SMTP-Server. Bei unknown vor erneutem Versand die tatsächliche Annahme klären.",
+        ),
+    )
     def delivery_log(
-        invoice_id: UUID, response: Response, issuer: Annotated[IssuerSnapshot, sender]
+        invoice_id: InvoiceId, response: Response, issuer: Annotated[IssuerSnapshot, sender]
     ) -> list[DeliveryView]:
         response.headers["Cache-Control"] = "no-store"
         return mailing.deliveries(db, issuer.issuer_id, invoice_id)
 
-    @router.get("")
+    @router.get(
+        "",
+        **operation(
+            "invoice:read",
+            "Rechnungen",
+            "Rechnungen und Stornos auflisten",
+            "Zeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sich kombinieren. Für die nächste Seite next_cursor als cursor senden und die Filter beibehalten.",
+        ),
+    )
     def list_invoices(
         issuer: Annotated[IssuerSnapshot, reader],
-        limit: Annotated[int, Query(ge=1, le=100)] = 50,
-        cursor: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
-        number: str | None = None,
-        status: Literal["reserved", "archive_pending", "issued", "failed"] | None = None,
-        reference: str | None = None,
-        start: date | None = None,
-        end: date | None = None,
+        limit: Annotated[
+            int, Query(ge=1, le=100, description="Höchstzahl der Belege je Seite.")
+        ] = 50,
+        cursor: Annotated[
+            int | None,
+            Query(
+                ge=1,
+                le=2**63 - 1,
+                description="Fortsetzungswert aus next_cursor der vorherigen Seite.",
+            ),
+        ] = None,
+        number: Annotated[
+            str | None, Query(description="Vollständige Rechnungs- oder Stornonummer.")
+        ] = None,
+        status: Annotated[
+            Literal["reserved", "archive_pending", "issued", "failed"] | None,
+            Query(
+                description="Bearbeitungsstatus. reserved und failed kommen bei älteren Belegen vor."
+            ),
+        ] = None,
+        reference: Annotated[
+            str | None, Query(description="Exakte externe Referenz des Auftrags.")
+        ] = None,
+        start: Annotated[
+            date | None,
+            Query(description="Erstes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT."),
+        ] = None,
+        end: Annotated[
+            date | None,
+            Query(description="Letztes Ausstellungsdatum einschließlich, im Format JJJJ-MM-TT."),
+        ] = None,
     ) -> InvoicePage:
         return ledger.summaries(
             db,
@@ -237,39 +350,86 @@ def billing_routes(
             end=end,
         )
 
-    @router.get("/{invoice_id}")
-    def detail(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> InvoiceView:
+    @router.get(
+        "/{invoice_id}",
+        responses=errors(404),
+        **operation(
+            "invoice:read",
+            "Rechnungen",
+            "Belegstatus und Summen abrufen",
+            "Liefert Nummer, Status, Beträge, Bezüge zu anderen Belegen und Anlagen. Für den Download auf issued warten. Die Prüfsumme bezieht sich auf das gespeicherte PDF.",
+        ),
+    )
+    def detail(invoice_id: InvoiceId, issuer: Annotated[IssuerSnapshot, reader]) -> InvoiceView:
         return ledger.detail(db, issuer.issuer_id, invoice_id)
 
     @router.get(
         "/{invoice_id}/attachments/{attachment_id}",
         response_class=Response,
+        **operation(
+            "invoice:read",
+            "Dokumente",
+            "Einzelne Anlage herunterladen",
+            "Liest die im XML des Originals eingebettete Anlage anhand ihrer ID. HEIC und HEIF werden als konvertiertes JPEG zurückgegeben.",
+        ),
         responses={
+            **errors(404, 409),
             200: {
+                "description": "Binärdaten der eingebetteten Anlage.",
                 "headers": DIGEST_HEADER,
-                "content": {"application/pdf": {}, "image/jpeg": {}, "image/png": {}},
-            }
+                "content": {"application/pdf": BINARY, "image/jpeg": BINARY, "image/png": BINARY},
+            },
         },
     )
     def attachment(
-        invoice_id: UUID, attachment_id: str, issuer: Annotated[IssuerSnapshot, reader]
+        invoice_id: InvoiceId,
+        attachment_id: Annotated[
+            str, Path(description="Kennung aus attachments des Belegs, kein Dateiname.")
+        ],
+        issuer: Annotated[IssuerSnapshot, reader],
     ) -> Response:
         return download(db, archive, invoice_id, issuer, "pdf", attachment_id)
 
     @router.get(
         "/{invoice_id}/pdf",
         response_class=Response,
-        responses={200: {"headers": DIGEST_HEADER, "content": {"application/pdf": {}}}},
+        **operation(
+            "invoice:read",
+            "Dokumente",
+            "Originalrechnung als PDF abrufen",
+            "Liefert das gespeicherte ZUGFeRD-Original mit eingebettetem XML. Das gilt auch für Stornobelege.",
+        ),
+        responses={
+            **errors(404, 409),
+            200: {
+                "description": "Gespeichertes Original als PDF.",
+                "headers": DIGEST_HEADER,
+                "content": {"application/pdf": BINARY},
+            },
+        },
     )
-    def pdf(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
+    def pdf(invoice_id: InvoiceId, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
         return download(db, archive, invoice_id, issuer, "pdf")
 
     @router.get(
         "/{invoice_id}/xml",
         response_class=Response,
-        responses={200: {"headers": DIGEST_HEADER, "content": {"application/xml": {}}}},
+        **operation(
+            "invoice:read",
+            "Dokumente",
+            "Eingebettetes Rechnungs-XML abrufen",
+            "Liefert die unveränderten Bytes der im PDF eingebetteten factur-x.xml einschließlich möglicher Anlagen.",
+        ),
+        responses={
+            **errors(404, 409),
+            200: {
+                "description": "Gespeichertes Original als XML.",
+                "headers": DIGEST_HEADER,
+                "content": {"application/xml": BINARY},
+            },
+        },
     )
-    def xml(invoice_id: UUID, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
+    def xml(invoice_id: InvoiceId, issuer: Annotated[IssuerSnapshot, reader]) -> Response:
         return download(db, archive, invoice_id, issuer, "xml")
 
     return router

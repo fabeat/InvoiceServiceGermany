@@ -29,15 +29,23 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Optionale Akzentfarbe als #RRGGBB oder als Farbname teal, navy oder berry. Ohne Angabe gelten die Vorlagenfarben.",
+          "examples": [
+            "#203C68"
+          ]
         },
         "id": {
           "default": "classic",
+          "description": "Standardvorlage für die Darstellung der Rechnung.",
           "enum": [
             "classic",
             "modern",
             "minimal",
             "plain"
+          ],
+          "examples": [
+            "modern"
           ],
           "title": "Id",
           "type": "string"
@@ -50,10 +58,18 @@
   "additionalProperties": false,
   "properties": {
     "city": {
-      "$ref": "#/$defs/Label"
+      "$ref": "#/$defs/Label",
+      "description": "Ort der Anschrift.",
+      "examples": [
+        "Berlin"
+      ]
     },
     "country": {
       "const": "DE",
+      "description": "Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland.",
+      "examples": [
+        "DE"
+      ],
       "title": "Country",
       "type": "string"
     },
@@ -66,7 +82,8 @@
           "type": "null"
         }
       ],
-      "default": null
+      "default": null,
+      "description": "Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage."
     },
     "iban": {
       "anyOf": [
@@ -79,30 +96,55 @@
         }
       ],
       "default": null,
+      "description": "Optionale deutsche IBAN des Ausstellers ohne Leerzeichen.",
       "title": "Iban"
     },
     "name": {
-      "$ref": "#/$defs/Label"
+      "$ref": "#/$defs/Label",
+      "description": "Name oder Firma des Beteiligten.",
+      "examples": [
+        "Musterfirma GmbH"
+      ]
     },
     "payment_terms_days": {
       "default": 14,
+      "description": "Standardzahlungsziel des Ausstellers in Kalendertagen ab Rechnungsdatum.",
+      "examples": [
+        14
+      ],
       "maximum": 365,
       "minimum": 0,
       "title": "Payment Terms Days",
       "type": "integer"
     },
     "postal_code": {
+      "description": "Fünfstellige deutsche Postleitzahl.",
+      "examples": [
+        "10115"
+      ],
       "pattern": "^[0-9]{5}$",
       "title": "Postal Code",
       "type": "string"
     },
     "street": {
-      "$ref": "#/$defs/Label"
+      "$ref": "#/$defs/Label",
+      "description": "Straße und Hausnummer der Anschrift.",
+      "examples": [
+        "Beispielweg 5"
+      ]
     },
     "tax_category": {
-      "$ref": "#/$defs/TaxCategory"
+      "$ref": "#/$defs/TaxCategory",
+      "description": "Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen.",
+      "examples": [
+        "standard"
+      ]
     },
     "tax_number": {
+      "description": "Steuernummer des Ausstellers für die Rechnung.",
+      "examples": [
+        "22/123/45678"
+      ],
       "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
       "title": "Tax Number",
       "type": "string"
