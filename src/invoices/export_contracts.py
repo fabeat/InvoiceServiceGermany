@@ -1,6 +1,6 @@
 """Contracts shared by the accounting selection, formats and transports."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Literal
 from uuid import UUID
@@ -85,6 +85,15 @@ class ExportEntry:
 
 
 @dataclass(frozen=True)
+class OriginalRef:
+    id: UUID
+    number: str
+    issue_date: date
+    sha256: str
+
+
+@dataclass(frozen=True)
 class Selection:
     entries: list[ExportEntry]
     issues: list[ExportIssue]
+    invalid_originals: list[OriginalRef] = field(default_factory=list)

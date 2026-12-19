@@ -18,7 +18,7 @@ _RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
 _FX = "{urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#}"
 
 
-def _check_pdf(body: bytes, *, preview: bool) -> None:
+def _check_pdf(body: bytes, *, preview: bool, schema_only: bool = False) -> bytes | None:
     if not body.startswith(b"%PDF-") or not body.rstrip().endswith(b"%%EOF"):
         raise ValueError
     reader = PdfReader(BytesIO(body), strict=True)
@@ -74,7 +74,10 @@ def _check_pdf(body: bytes, *, preview: bool) -> None:
         if metadata.get("/Type") != "/Metadata" or metadata.get("/Subtype") != "/XML":
             raise ValueError
         _check_xmp(metadata.get_data())
-        _check_xml(attachments[0].content)
+        xml = attachments[0].content
+        _check_xml(xml, schema_only=schema_only)
+        return xml
+    return None
 
 
 def _safe_xml(body: bytes) -> ET.Element:
@@ -117,7 +120,7 @@ def _check_xmp(body: bytes) -> None:
             raise ValueError
 
 
-def _check_xml(body: bytes) -> None:
+def _check_xml(body: bytes, *, schema_only: bool = False) -> None:
     document = _safe_xml(body)
     if (
         document.tag != _CII_ROOT
@@ -128,6 +131,12 @@ def _check_xml(body: bytes) -> None:
         or document.findtext("{*}ExchangedDocument/{*}TypeCode") not in {"380", "381"}
     ):
         raise ValueError
+
+    if schema_only:
+        import facturx
+
+        facturx.xml_check_xsd(body, flavor="factur-x", level="en16931")
+        return
 
     # The shared local validator runs both the packaged XSD and EN 16931 rules.
     # Its diagnostics stay inside the isolated process.
@@ -148,13 +157,18 @@ class _ParserWarnings(logging.Handler):
         self.seen = True
 
 
-def _parse_document(body: bytes, extension: str, *, preview: bool) -> None:
+def parser_warnings() -> _ParserWarnings:
     # Logging is configured exclusively in the disposable parser process.
     warnings = _ParserWarnings()
     logger = logging.getLogger("pypdf")
     logger.handlers = [warnings]
     logger.setLevel(logging.WARNING)
     logger.propagate = False
+    return warnings
+
+
+def _parse_document(body: bytes, extension: str, *, preview: bool) -> None:
+    warnings = parser_warnings()
     if extension == "pdf":
         _check_pdf(body, preview=preview)
     elif extension == "xml" and not preview:

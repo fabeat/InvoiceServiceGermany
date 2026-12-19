@@ -8,12 +8,13 @@ from invoices import ledger
 from invoices.archive import ArchiveError, LocalArchive
 from invoices.archive_settings import destination_for
 from invoices.contracts import InvoiceView
+from invoices.export_contracts import OriginalRef
 from invoices.persistence.receipts import load_receipt
 from invoices.s3_config import S3Target
 
 
 def original_pdf(
-    db: Engine, archive: LocalArchive, issuer_id: UUID, info: InvoiceView, digest: str
+    db: Engine, archive: LocalArchive, issuer_id: UUID, info: InvoiceView | OriginalRef, digest: str
 ) -> bytes:
     with Session(db) as session:
         destination = destination_for(session, issuer_id, archive)

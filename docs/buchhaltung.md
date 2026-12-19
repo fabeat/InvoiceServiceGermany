@@ -112,6 +112,15 @@ des gewählten Zeitraums liegt. Neuausstellungen dürfen andere Beträge haben.
 
 Beim Download prüft der Dienst die Originale über denselben Weg
 wie beim Einzelabruf, auch bei deaktiviertem Archiv und verschlüsseltem S3.
+Auch ohne separate XML-Datei prüfen Vorprüfung und Download PDF-Struktur,
+Seiten, Zuordnung und Metadaten von `factur-x.xml`, XML-Schema, Profil,
+Belegnummer und Ausstellungsdatum. Bei gültigen Belegdaten prüfen sie auch
+die Belegart. Die vollständige fachliche Validierung und PDF/A-Prüfung
+erfolgen bei der Ausstellung. Die reine Summenabfrage liest keine Dateien.
+Liegen gleichzeitig ein Datenfehler und ein Fehler am Original vor, können
+für dieselbe Nummer mehrere Gründe erscheinen. Sofern die Prüfsumme vorliegt,
+wird das ausgestellte Original auch bei beschädigten Belegdaten gelesen.
+Der Verlauf zählt pro Beleg einmal.
 Bei HTTP 409 mit `export_blocked` nennt `issues` die Belegnummern und Gründe.
 Nach der Behebung erneut abrufen. Eine fehlende Archivdatei wird nicht
 durch eine ungeprüfte Kopie ersetzt.

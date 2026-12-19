@@ -7,11 +7,15 @@ from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from invoices import client, mailing
 from invoices.archive import ArchiveError
-from invoices.archive_settings import ArchiveChange, get_settings, update_settings
+from invoices.archive_settings import ArchiveChange, get_settings, local_archive, update_settings
+from invoices.audit import audit_local
+from invoices.audit_contracts import AuditReport
 from invoices.contracts import Issuer
 from invoices.database import (
     SCOPES,
@@ -37,6 +41,13 @@ def main() -> None:
     subs = parser.add_subparsers(dest="action", required=True)
     subs.add_parser("migrate")
     subs.add_parser("check-db")
+    audit = subs.add_parser(
+        "check-archive", help="Lokales Archiv je Aussteller prüfen", allow_abbrev=False
+    )
+    audit.add_argument("issuer_id", type=UUID)
+    audit.add_argument(
+        "--baseline", type=Path, help="Geschützter früherer Prüfbericht desselben Ausstellers"
+    )
     subs.add_parser("create-issuer").add_argument("profile", type=Path)
     for action in ("get-archive", "set-archive"):
         command = subs.add_parser(action, allow_abbrev=False)
@@ -132,8 +143,30 @@ def main() -> None:
         except client.ClientError as error:
             parser.exit(2, f"{error}\n")
         return
-    engine = engine_for(database_url())
+    url = database_url()
+    if args.action == "check-archive":
+        parsed = make_url(url)
+        if parsed.get_backend_name() == "sqlite" and not Path(parsed.database or "").is_file():
+            parser.exit(2, "Keine lokale Datenbank für die Archivprüfung gefunden.\n")
+    engine = engine_for(url)
     try:
+        if args.action == "check-archive":
+            try:
+                baseline = (
+                    AuditReport.model_validate_json(args.baseline.read_bytes())
+                    if args.baseline
+                    else None
+                )
+                report = audit_local(engine, local_archive(), args.issuer_id, baseline)
+            except ValueError, LookupError, OSError, ArchiveError, SQLAlchemyError:
+                parser.exit(
+                    2,
+                    "Lokale Archivprüfung nicht möglich. Konto, Archivpfad und Vergleichsbericht prüfen.\n",
+                )
+            print(report.model_dump_json())
+            if report.findings:
+                parser.exit(1)
+            return
         if args.action in {"migrate", "check-db"}:
             migrate(engine, check=args.action == "check-db")
             return

@@ -22,10 +22,16 @@
 - [x] Beim Vollstorno auch die stornierten Beträge und Positionen mit dem
   ursprünglichen Beleg vergleichen, selbst über Zeiträume hinweg.
 
+- [x] PDF und ZUGFeRD-XML auch ohne separate XML-Ausgabe prüfen.
+- [x] Bei einem defekten Belegstand zusätzlich prüfbare Dateifehler melden.
+
 Später separat entscheiden über DATEV XML Online, DATEV-Buchungsstapel,
 ZIP-Verschlüsselung und automatische Erstellung oder Zustellung.
 
 ## 2. Betriebs- und Prüfungsnachweise
+
+- [x] Lokalen Dateizugriff härten und [Bestandsprüfung](archiv.md#lokalen-bestand-prüfen)
+  mit Ereigniskette und Vergleich zu einem früheren Bericht bereitstellen.
 
 - [ ] Den periodischen Buchhaltungsexport und den umfassenderen
   [Prüfungsexport](freigabe.md#export-und-wiederherstellung) auf eine

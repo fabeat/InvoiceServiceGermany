@@ -262,6 +262,7 @@ def test_storno_muss_das_vollstaendige_original_umkehren(
     assert not auswahl.entries
     assert len(auswahl.issues) == 1
     assert "Storno" in auswahl.issues[0].reason
+    assert [beleg.number for beleg in auswahl.invalid_originals] == ["RE-2026-000002"]
 
 
 @pytest.mark.parametrize("fehler", ["json", "nummer", "aussteller", "steuer", "referenz"])
@@ -367,6 +368,71 @@ def test_offene_und_beschaedigte_belege_werden_gemeinsam_gemeldet(
         "Die Ausstellung ist noch nicht abgeschlossen.",
     ]
     assert all(problem.number and problem.reason for problem in auswahl.issues)
+    assert [beleg.number for beleg in auswahl.invalid_originals] == [
+        "RE-2026-000003",
+        "RE-2026-000005",
+        "RE-2026-000006",
+        "falsch",
+    ]
+
+
+def test_verworfene_originale_bleiben_einzeln_pruefbar_und_ausstellergebunden(
+    engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
+) -> None:
+    erster, zweiter = aussteller
+    with Session(engine) as session, session.begin():
+        _beleg(session, erster, date(2026, 3, 1), "RE-2026-000001")
+        kaputt = _beleg(session, erster, date(2026, 3, 2), "RE-2026-000002")
+        kaputt.snapshot = b"{"
+        nummer = _beleg(session, erster, date(2026, 3, 3), "RE-2026-000003")
+        nummer.number = ""
+        referenz = _beleg(session, erster, date(2026, 3, 4), "RE-2026-000004")
+        referenz.reference = "Abweichend"
+        fremder_stand = _beleg(session, erster, date(2026, 3, 5), "RE-2026-000005")
+        stand = IssuanceSnapshot.model_validate_json(fremder_stand.snapshot)
+        fremder_stand.snapshot = (
+            stand.model_copy(
+                update={"issuer": stand.issuer.model_copy(update={"issuer_id": zweiter.issuer_id})}
+            )
+            .model_dump_json()
+            .encode()
+        )
+        ohne_hash = _beleg(session, erster, date(2026, 3, 6), "RE-2026-000006")
+        ohne_hash.digest = None
+        falscher_hash = _beleg(session, erster, date(2026, 3, 7), "RE-2026-000007")
+        falscher_hash.digest = "falsch"
+        _beleg(session, erster, date(2026, 3, 8), "RE-2026-000008", status="reserved")
+        _beleg(session, erster, date(2026, 3, 9), "RE-2026-000009", status="archive_pending")
+        _beleg(session, erster, date(2026, 3, 10), "RE-2026-000010", status="failed")
+        fremder_beleg = _beleg(session, zweiter, date(2026, 3, 2), "RE-2026-000002")
+        fremder_beleg.snapshot = b"{"
+        erwartete_ids = [kaputt.id, nummer.id, referenz.id, fremder_stand.id]
+
+    abfragen: list[str] = []
+
+    def erfassen(conn, cursor, statement, parameters, context, executemany) -> None:
+        abfragen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", erfassen)
+    try:
+        auswahl = select_entries(engine, erster.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
+    finally:
+        event.remove(engine, "before_cursor_execute", erfassen)
+    assert len(abfragen) == 1
+    assert len(auswahl.entries) == 1
+    assert len(auswahl.issues) == 8
+    assert [beleg.id for beleg in auswahl.invalid_originals] == erwartete_ids
+    assert [beleg.number for beleg in auswahl.invalid_originals] == [
+        problem.number for problem in auswahl.issues[:4]
+    ]
+    assert auswahl.invalid_originals[1].number.startswith("Unbekannt (Beleg ")
+    assert [beleg.issue_date for beleg in auswahl.invalid_originals] == [
+        date(2026, 3, tag) for tag in (2, 3, 4, 5)
+    ]
+    assert all(
+        beleg.sha256 == sha256(b"Synthetisches PDF").hexdigest()
+        for beleg in auswahl.invalid_originals
+    )
 
 
 def test_verlauf_ist_pseudonym_paginierbar_und_ausstellergebunden(

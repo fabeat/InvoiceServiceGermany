@@ -4,22 +4,28 @@ from base64 import b64encode
 from contextlib import closing
 from datetime import datetime
 from hashlib import file_digest
+from itertools import chain
 from tempfile import TemporaryFile
 from typing import BinaryIO, Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi.responses import StreamingResponse
-from pypdf.errors import PdfReadError
 from sqlalchemy import Engine
 from starlette.types import Receive, Scope, Send
 
 from invoices.archive import ArchiveError, LocalArchive
 from invoices.documents.accounting import AccountingZip
-from invoices.documents.validation import embedded_xml
 from invoices.domain.periods import bounds
 from invoices.errors import Problem
-from invoices.export_contracts import ExportEntry, ExportIssue, ExportSummary, Selection
+from invoices.export_contracts import (
+    ExportEntry,
+    ExportIssue,
+    ExportSummary,
+    OriginalRef,
+    Selection,
+)
+from invoices.hybrid_reader import HybridReader
 from invoices.ledger import MissingInvoice
 from invoices.originals import original_pdf
 from invoices.persistence.exports import record_export, select_entries
@@ -78,31 +84,25 @@ def _check_originals(
     writer: ExportFormat | None = None,
 ) -> None:
     issues = selected.issues.copy()
-    for entry in selected.entries:
-        info = entry.info
-        try:
-            if not info.sha256:
-                raise ArchiveError("Missing digest")
-            pdf = original_pdf(db, archive, issuer_id, info, info.sha256)
-            xml = embedded_xml(pdf) if include_xml else None
-        except (
-            ArchiveError,
-            MissingInvoice,
-            OSError,
-            PdfReadError,
-            ValueError,
-            KeyError,
-            IndexError,
-        ):
-            issues.append(
-                ExportIssue(
-                    number=info.number,
-                    reason="Das Original ist nicht abrufbar oder konnte nicht geprüft werden.",
+    with HybridReader() as reader:
+        for item in chain(selected.invalid_originals, selected.entries):
+            info = item.info if isinstance(item, ExportEntry) else item
+            try:
+                if not info.sha256:
+                    raise ArchiveError("Missing digest")
+                pdf = original_pdf(db, archive, issuer_id, info, info.sha256)
+                credit = None if isinstance(info, OriginalRef) else info.original_id is not None
+                xml = reader.read(pdf, info.number, info.issue_date, credit)
+            except ArchiveError, MissingInvoice, OSError, ValueError:
+                issues.append(
+                    ExportIssue(
+                        number=info.number,
+                        reason="Das Original ist nicht abrufbar oder konnte nicht geprüft werden.",
+                    )
                 )
-            )
-            continue
-        if writer is not None and not issues:
-            writer.add(entry, pdf, xml)
+                continue
+            if writer is not None and not issues and isinstance(item, ExportEntry):
+                writer.add(item, pdf, xml if include_xml else None)
     if issues:
         raise ExportBlocked(issues)
 

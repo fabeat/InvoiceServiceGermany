@@ -59,6 +59,24 @@ def snapshot(row: Invoice) -> IssuanceSnapshot:
     return frozen.model_copy(update={"issuer": frozen.issuer.model_copy(update={"logo": row.logo})})
 
 
+def event_checksum(
+    row: Invoice,
+    previous: str | None,
+    action: str,
+    actor: str,
+    at: int,
+    digest: str | None,
+    reference: str = "",
+) -> str:
+    data = (
+        f"{previous}|{row.id}|{row.issuer_id}|{action}|{actor}|{at}|{digest}|"
+        f"{row.request_hash}|{row.rules}|{row.original_id}|{row.replaces_id}"
+    )
+    if reference:
+        data += "|" + reference
+    return sha256(data.encode() + row.snapshot + (row.logo or b"")).hexdigest()
+
+
 def record(session: Session, row: Invoice, action: str, actor: str, reference: str = "") -> None:
     previous = session.scalar(
         select(Event.checksum)
@@ -67,13 +85,7 @@ def record(session: Session, row: Invoice, action: str, actor: str, reference: s
         .limit(1)
     )
     at = int(time())
-    data = (
-        f"{previous}|{row.id}|{row.issuer_id}|{action}|{actor}|{at}|{row.digest}|"
-        f"{row.request_hash}|{row.rules}|{row.original_id}|{row.replaces_id}"
-    )
-    if reference:
-        data += "|" + reference
-    digest = sha256(data.encode() + row.snapshot + (row.logo or b"")).hexdigest()
+    digest = event_checksum(row, previous, action, actor, at, row.digest, reference)
     session.add(
         Event(invoice_sequence=row.sequence, actor=actor, at=at, action=action, checksum=digest)
     )

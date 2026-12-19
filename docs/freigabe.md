@@ -15,6 +15,9 @@ Dokumentvalidierung allein belegt keine GoBD-Konformität.
   Betreiber festlegen. Vor einer Löschung längere Pflichten und offene
   Verfahren prüfen. Ein abgelaufenes Sperrende löst keine automatische
   Löschung aus.
+- [ ] Die [lokale Bestandsprüfung](archiv.md#lokalen-bestand-prüfen) je Aussteller
+  regelmäßig starten, Ergebnisse überwachen und die Berichte getrennt vor
+  Änderungen schützen. Vergleich nach Wiederherstellung protokollieren.
 - [ ] Grenzen lokaler Rechte, verketteter Ereignisprüfsummen und der jeweiligen
   Speicherlösung dokumentieren. Geschützten Index und Ereignisnachweise
   unabhängig sichern. Tatsächliche Anbieterbedingungen und erforderliche

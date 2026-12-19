@@ -22,8 +22,78 @@ Metadatenentfernung sind auch JPG, JPEG und PNG neu kodiert.
 Die Datenbank enthält das Original, Bezüge, Ereignisprüfsummen und bei S3 die
 technische Quittung. Datenbank und Archiv getrennt sichern und gemeinsam
 wiederherstellen. Lokale Dateirechte schützen nicht vor privilegierten Änderungen.
-Ein unabhängiger Nachweis für den Ereignisindex, regelmäßige Integritätsprüfungen
-des Gesamtbestands und ein praktischer Restore bleiben Teil der Betriebsfreigabe.
+Ein unabhängig geschützter Prüfbericht und ein praktischer Wiederherstellungstest
+bleiben Teil der Betriebsfreigabe.
+
+## Lokalen Bestand prüfen
+
+Die Anwendung schreibt Originale mit Modus `0400` in private Verzeichnisse.
+Lesen und erneutes Ablegen verlangen genau einen Dateilink und das Dienstkonto
+als Eigentümer. Zugriffe koordinieren sich über `flock` auf dem Verzeichnis
+des Ausstellers. Das Dateisystem muss POSIX-Rechte, Hardlinks, Verzeichnissperren
+und `fsync` unterstützen. Vor einem Update restaurierte oder mit anderen
+Rechten kopierte Bestände kontrollieren. Die Prüfung ändert keine Dateirechte
+und repariert keine Originale.
+
+Die Betreiber-CLI prüft jeweils ein an das lokale Ziel gebundenes Unternehmen.
+`DATABASE_URL` und `ARCHIVE_ROOT` müssen zur Installation passen. Aus einem
+privaten Arbeitsverzeichnis außerhalb des Archivs ausführen. Für jeden Lauf
+einen neuen Dateinamen wählen.
+
+```bash
+umask 077
+set -C
+invoices check-archive "$ISSUER_ID" > erstpruefung.json
+```
+
+Nach erfolgreicher Prüfung den Bericht getrennt und gegen Änderungen schützen.
+Für die nächste Kontrolle die letzte geschützte Fassung nur lesbar einbinden.
+
+```bash
+umask 077
+set -C
+invoices check-archive "$ISSUER_ID" --baseline /nachweise/vorher.json > folgepruefung.json
+```
+
+| Exitcode | Bedeutung und Reaktion |
+| --- | --- |
+| 0 | Kein Befund. Bericht prüfen und unabhängig sichern. |
+| 1 | Abweichungen oder offene Aufträge. Bericht sichern, Ursache klären, nach Abschluss bzw. Wiederherstellung erneut prüfen. |
+| 2 | Prüfung nicht durchführbar, etwa bei falschem Archivziel, ungültigem Vergleichsbericht oder nicht erreichbarer Datenbank. Konfiguration prüfen. |
+
+Der [JSON-Bericht](../schemas/archive-audit.v1.json) enthält Aussteller-ID,
+Zeitpunkte, Anzahlen und je erfolgreich geprüftem Beleg ID, Nummer, PDF-Prüfsumme
+und die letzte nachgerechnete Ereignisprüfsumme. Vertraulich behandeln.
+`--baseline` akzeptiert einen fehlerfreien Bericht desselben Ausstellers mit
+mindestens einem geprüften Beleg. Weitere Belege sind zulässig. Der Vergleich
+erkennt fehlende oder abweichende frühere Nachweise auch nach einem Rollback
+von Datenbank und Dateibestand. Die Echtheit der Vergleichsdatei muss der
+Betreiber sicherstellen.
+
+| Befund | Prüfung |
+| --- | --- |
+| `pending` | Ausstellung oder Archivierung läuft noch. |
+| `numbering` | Nummernfolge je Jahr einschließlich alter Aufträge, Zähler oder leerer gebundener Bestand stimmen nicht. |
+| `invalid_data`, `invalid_events` | Daten, Bezüge oder die verketteten Ereignisprüfsummen des ausgestellten Belegs stimmen nicht. |
+| `database_copy`, `invalid_original` | Datenbankkopie bzw. Archivdatei fehlt oder ist fehlerhaft. Die Datei durchläuft auch die [Hybridprüfung](buchhaltung.md#fehler-und-verlauf). |
+| `unexpected_file` | Zusätzliche Verzeichniseinträge ohne passende Belegzuordnung. `unexpected_files` nennt die Anzahl. |
+| `missing_evidence`, `changed_evidence` | Früherer Nachweis lässt sich nicht mehr vollständig bestätigen oder hat sich geändert. |
+
+**Betrieb.** Den Aufruf regelmäßig je Aussteller einplanen, beispielsweise
+nachts und nach jeder Wiederherstellung. Exitcodes überwachen und Fehler
+eskalieren. Die Anwendung installiert keinen Zeitgeber auf dem Host.
+Möglichst ohne parallele Schreibvorgänge prüfen. Datenbank und Dateisystem
+haben keinen gemeinsamen atomaren Lesestand. Bei paralleler Ausstellung
+auffällige Ergebnisse in einem ruhigen Zeitfenster nachprüfen.
+Einen fehlerhaften oder unvollständigen Lauf nie zum Vergleichsstand machen.
+
+Wer die VM einschließlich Datenbank, Archiv und aller Berichte kontrolliert,
+kann die Prüfgrundlage ändern. Getrennte Zugriffsrechte, unabhängige
+unveränderliche Sicherungen, Wiederherstellungsübungen sowie dokumentierte
+Kontrollen sind Aufgaben des Betreibers. Der Bericht ist weder ein
+Ersatz für die Originale noch ein umfassender Prüfungsexport. Siehe
+[Freigabeprüfung](freigabe.md) und
+[GoBD, Rz. 110–111](https://ao.bundesfinanzministerium.de/ao/2026/Anhaenge/BMF-Schreiben-und-gleichlautende-Laendererlasse/Anhang-33/inhalt.html).
 
 ## Archiv über die Betreiber-CLI wählen
 

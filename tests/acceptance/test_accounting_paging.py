@@ -4,11 +4,14 @@ from io import BytesIO
 from uuid import uuid4
 from zipfile import ZipFile
 
+import facturx
+from pypdf import PdfWriter
 from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
 from invoices.contracts import InvoiceRequest, IssuanceSnapshot
 from invoices.database import ApiKey, key_digest
+from invoices.documents.cii import build_xml
 from invoices.persistence import ArchiveSetting, Invoice, get_issuer
 from invoices.service import prepare_preview
 
@@ -25,11 +28,17 @@ def test_seiten_begrenzen_nur_die_anzeige(ui, engine, invoice):
             ArchiveSetting(issuer_id=issuer_id, mode="disabled", target="disabled", version=2)
         )
         preview = prepare_preview(InvoiceRequest.model_validate(invoice), issuer, date(2024, 2, 29))
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=300)
+        source = BytesIO()
+        writer.write(source)
         rows = []
         for n in range(1, 103):
             number = f"RE-2024-{n:06d}"
-            pdf = b"synthetic " + number.encode()
             saved = IssuanceSnapshot(**dict(preview), number=number)
+            pdf = facturx.generate_from_binary(
+                source.getvalue(), build_xml(saved), afrelationship="alternative"
+            )
             rows.append(
                 dict(
                     issuer_id=issuer_id,

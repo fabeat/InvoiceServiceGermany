@@ -1,0 +1,131 @@
+{
+  "$defs": {
+    "Digest": {
+      "pattern": "^[a-f0-9]{64}$",
+      "type": "string"
+    },
+    "Evidence": {
+      "additionalProperties": false,
+      "properties": {
+        "event_checksum": {
+          "$ref": "#/$defs/Digest"
+        },
+        "number": {
+          "pattern": "^RE-[0-9]{4}-[0-9]{6,}$",
+          "title": "Number",
+          "type": "string"
+        },
+        "sha256": {
+          "$ref": "#/$defs/Digest"
+        }
+      },
+      "required": [
+        "sha256",
+        "event_checksum",
+        "number"
+      ],
+      "title": "Evidence",
+      "type": "object"
+    },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "numbering",
+            "pending",
+            "invalid_data",
+            "invalid_events",
+            "database_copy",
+            "invalid_original",
+            "unexpected_file",
+            "changed_evidence",
+            "missing_evidence"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "invoice_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Invoice Id"
+        }
+      },
+      "required": [
+        "invoice_id",
+        "code"
+      ],
+      "title": "Finding",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "checked": {
+      "minimum": 0,
+      "title": "Checked",
+      "type": "integer"
+    },
+    "evidence": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Evidence"
+      },
+      "propertyNames": {
+        "format": "uuid"
+      },
+      "title": "Evidence",
+      "type": "object"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "finished_at": {
+      "format": "date-time",
+      "title": "Finished At",
+      "type": "string"
+    },
+    "issuer_id": {
+      "format": "uuid",
+      "title": "Issuer Id",
+      "type": "string"
+    },
+    "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+    },
+    "unexpected_files": {
+      "minimum": 0,
+      "title": "Unexpected Files",
+      "type": "integer"
+    },
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "issuer_id",
+    "started_at",
+    "finished_at",
+    "checked",
+    "unexpected_files",
+    "evidence",
+    "findings"
+  ],
+  "title": "AuditReport",
+  "type": "object"
+}

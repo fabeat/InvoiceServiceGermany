@@ -15,12 +15,13 @@ from invoices.export_contracts import (
     NUMBER_PATTERN,
     ExportEntry,
     ExportIssue,
+    OriginalRef,
     Selection,
 )
 from invoices.persistence.billing import Invoice, summary
 from invoices.persistence.export_history import ExportRecord, history, record_export
 
-__all__ = ["ExportRecord", "history", "record_export", "select_entries"]
+__all__ = ["ExportRecord", "export_entry", "history", "record_export", "select_entries"]
 
 _NUMBER = re.compile(NUMBER_PATTERN)
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -31,7 +32,7 @@ def _valid_number(number: str, issue_date: date) -> bool:
     return bool(match and int(match[1]) == issue_date.year and int(match[2]) > 0)
 
 
-def _entry(
+def export_entry(
     row: Invoice,
     issuer_id: UUID,
     related: Invoice | None,
@@ -144,11 +145,21 @@ def select_entries(db: Engine, issuer_id: UUID, start: date, end: date) -> Selec
     )
     entries: list[ExportEntry] = []
     issues: list[ExportIssue] = []
+    invalid_originals: list[OriginalRef] = []
     with Session(db) as session:
         for row, related_row in session.execute(query):
-            value = _entry(row, issuer_id, related_row)
+            value = export_entry(row, issuer_id, related_row)
             if isinstance(value, ExportIssue):
                 issues.append(value)
+                if row.status == "issued" and row.digest and _DIGEST.fullmatch(row.digest):
+                    invalid_originals.append(
+                        OriginalRef(
+                            id=row.id,
+                            number=value.number,
+                            issue_date=row.issue_date,
+                            sha256=row.digest,
+                        )
+                    )
             else:
                 entries.append(value)
-    return Selection(entries=entries, issues=issues)
+    return Selection(entries=entries, issues=issues, invalid_originals=invalid_originals)

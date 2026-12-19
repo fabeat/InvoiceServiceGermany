@@ -13,13 +13,15 @@ from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfWriter
 from sqlalchemy import Engine, update
 from sqlalchemy.orm import Session
 
 from invoices import accounting
 from invoices.api import create_app
 from invoices.archive_settings import ArchiveChange, freeze_archive, local_archive, update_settings
-from invoices.contracts import InvoiceRequest, IssuanceSnapshot, Issuer, IssuerSnapshot
+from invoices.contracts import InvoiceRequest, IssuanceSnapshot, Issuer, IssuerSnapshot, Preview
+from invoices.documents.finalize import validated_pdf
 from invoices.errors import Problem
 from invoices.persistence import Invoice, create_issuer
 from invoices.persistence.exports import history, record_export
@@ -39,6 +41,8 @@ def proxy(subject: str) -> dict[str, str]:
 def accounting_ui(
     engine: Engine, examples: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[TestClient, IssuerSnapshot, IssuerSnapshot]]:
+    # Keep local document validation active when veraPDF is unavailable.
+    monkeypatch.setattr("invoices.documents.validation.check_pdfa", lambda _: None)
     profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
     with Session(engine) as session, session.begin():
         first = create_issuer(session, profile)
@@ -63,6 +67,11 @@ def accounting_ui(
         create_app(engine, archive_root=tmp_path / "archive"), base_url=ORIGIN
     ) as client:
         yield client, first, second
+
+
+def synthetic_original(prepared: Preview, number: str) -> bytes:
+    snapshot = IssuanceSnapshot(**dict(prepared), number=number)
+    return validated_pdf(snapshot)
 
 
 @pytest.mark.parametrize(
@@ -213,14 +222,17 @@ def test_alle_originale_aus_der_vorschau_pruefen_ohne_exportverlauf(
     client, first, second = accounting_ui
     request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
     prepared = prepare_preview(request, first, date(2020, 3, 1))
-    original = b"Synthetisches Original"
+    originals = {
+        number: synthetic_original(prepared, number)
+        for number in ("RE-2020-000001", "RE-2020-000002", "RE-2020-000003")
+    }
     update_settings(engine, first.issuer_id, ArchiveChange(mode="disabled", version=1))
     with Session(engine) as session, session.begin():
         freeze_archive(session, first.issuer_id, local_archive(tmp_path / "archive"))
         for number, status, pdf in (
-            ("RE-2020-000001", "archive_pending", original),
+            ("RE-2020-000001", "archive_pending", originals["RE-2020-000001"]),
             ("RE-2020-000002", "issued", b"Beschaedigt"),
-            ("RE-2020-000003", "issued", original),
+            ("RE-2020-000003", "issued", originals["RE-2020-000003"]),
         ):
             snapshot = IssuanceSnapshot(**dict(prepared), number=number)
             session.add(
@@ -234,7 +246,7 @@ def test_alle_originale_aus_der_vorschau_pruefen_ohne_exportverlauf(
                     status=status,
                     snapshot=snapshot.model_dump_json().encode(),
                     pdf=pdf,
-                    digest=sha256(original).hexdigest(),
+                    digest=sha256(originals[number]).hexdigest(),
                     link_active=1,
                     rules="synthetisch",
                 )
@@ -314,7 +326,7 @@ def test_alle_originale_aus_der_vorschau_pruefen_ohne_exportverlauf(
             session.execute(
                 update(Invoice)
                 .where(Invoice.issuer_id == first.issuer_id, Invoice.number == "RE-2020-000002")
-                .values(pdf=original)
+                .values(pdf=originals["RE-2020-000002"])
             )
         checked.clear()
         success = client.get(form[1], params={"period": form[2]}, headers=proxy("editor"))
@@ -398,7 +410,7 @@ def test_zusammenfassung_und_zip_enthalten_den_betrag_des_ausstellers(
     client, first, _ = accounting_ui
     request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
     prepared = prepare_preview(request, first, date(2020, 3, 1))
-    original = b"Synthetisches Original"
+    original = synthetic_original(prepared, "RE-2020-000001")
     update_settings(engine, first.issuer_id, ArchiveChange(mode="disabled", version=1))
     with Session(engine) as session, session.begin():
         freeze_archive(session, first.issuer_id, local_archive(tmp_path / "archive"))
@@ -426,6 +438,104 @@ def test_zusammenfassung_und_zip_enthalten_den_betrag_des_ausstellers(
     with ZipFile(BytesIO(response.content)) as archive:
         assert archive.read("Rechnungen/RE-2020-000001.pdf") == original
         assert json.loads(archive.read("manifest.json"))["summary"]["gross_cents"] == 380800
+
+
+@pytest.mark.parametrize("format", ["kein_pdf", "leeres_pdf"])
+def test_original_ohne_hybriddokument_scheitert_trotz_passender_pruefsumme(
+    accounting_ui, engine: Engine, examples: Path, tmp_path: Path, format: str
+) -> None:
+    client, first, _ = accounting_ui
+    request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
+    prepared = prepare_preview(request, first, date(2020, 3, 1))
+    snapshot = IssuanceSnapshot(**dict(prepared), number="RE-2020-000001")
+    if format == "leeres_pdf":
+        output = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=100, height=100)
+        writer.write(output)
+        original = output.getvalue()
+    else:
+        original = b"Kein PDF"
+    update_settings(engine, first.issuer_id, ArchiveChange(mode="disabled", version=1))
+    with Session(engine) as session, session.begin():
+        freeze_archive(session, first.issuer_id, local_archive(tmp_path / "archive"))
+        session.add(
+            Invoice(
+                issuer_id=first.issuer_id,
+                issue_date=snapshot.issue_date,
+                number=snapshot.number,
+                reference=request.external_reference,
+                operation_key=str(uuid4()),
+                request_hash="a" * 64,
+                status="issued",
+                snapshot=snapshot.model_dump_json().encode(),
+                pdf=original,
+                digest=sha256(original).hexdigest(),
+                link_active=1,
+                rules="synthetisch",
+            )
+        )
+
+    check = client.get("/ui/accounting/check?period=2020-03", headers=proxy("viewer"))
+    assert check.status_code == 409
+    assert "RE-2020-000001" in check.text and "Das Original ist nicht abrufbar" in check.text
+    assert not history(engine, first.issuer_id).items
+    for include_xml in (False, True):
+        response = client.get(
+            "/ui/accounting/download",
+            params={"period": "2020-03", "include_xml": str(include_xml).lower()},
+            headers=proxy("viewer"),
+        )
+        assert response.status_code == 409
+        assert "RE-2020-000001" in response.text
+        assert "Das Original ist nicht abrufbar" in response.text
+        assert "application/zip" not in response.headers["content-type"]
+        item = history(engine, first.issuer_id).items[0]
+        assert (item.result, item.count, item.include_xml) == ("failed", 1, include_xml)
+    assert len(history(engine, first.issuer_id).items) == 2
+
+
+def test_ungueltiger_belegstand_und_beschaedigtes_original_zaehlen_einmal(
+    accounting_ui, engine: Engine, tmp_path: Path
+) -> None:
+    client, first, _ = accounting_ui
+    update_settings(engine, first.issuer_id, ArchiveChange(mode="disabled", version=1))
+    with Session(engine) as session, session.begin():
+        freeze_archive(session, first.issuer_id, local_archive(tmp_path / "archive"))
+        for number, status in (
+            ("RE-2020-000001", "issued"),
+            ("RE-2020-000002", "archive_pending"),
+        ):
+            session.add(
+                Invoice(
+                    issuer_id=first.issuer_id,
+                    issue_date=date(2020, 3, 1),
+                    number=number,
+                    operation_key=str(uuid4()),
+                    request_hash="a" * 64,
+                    status=status,
+                    snapshot=b"{}",
+                    pdf=b"Beschaedigt",
+                    digest=sha256(b"Original").hexdigest(),
+                    link_active=1,
+                    rules="synthetisch",
+                )
+            )
+
+    def assert_issues(response) -> None:
+        assert response.status_code == 409
+        issues = re.findall(r"<li><strong>([^<]+)</strong> · ([^<]+)</li>", response.text)
+        assert len(issues) == 3
+        reasons = [reason for number, reason in issues if number == "RE-2020-000001"]
+        assert any("Belegstand ist ungültig" in reason for reason in reasons)
+        assert any("Original ist nicht abrufbar" in reason for reason in reasons)
+        assert ("RE-2020-000002", "Die Archivierung läuft noch.") in issues
+
+    assert_issues(client.get("/ui/accounting/check?period=2020-03", headers=proxy("viewer")))
+    assert not history(engine, first.issuer_id).items
+    assert_issues(client.get("/ui/accounting/download?period=2020-03", headers=proxy("viewer")))
+    items = history(engine, first.issuer_id).items
+    assert len(items) == 1 and (items[0].result, items[0].count) == ("failed", 2)
 
 
 @pytest.mark.parametrize("status", [422, 503, 500])

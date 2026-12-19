@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from invoices.api import create_app
+from invoices.audit_contracts import AuditReport
 from invoices.contracts import Cancellation, InvoiceRequest, Issuer, IssueRequest
 from invoices.database import engine_for
 from invoices.export_contracts import ExportManifest
@@ -19,6 +20,7 @@ def main() -> None:
         "cancellation.v1": Cancellation.model_json_schema(),
         "issuer.v1": Issuer.model_json_schema(),
         "accounting-manifest.v1": ExportManifest.model_json_schema(),
+        "archive-audit.v1": AuditReport.model_json_schema(),
         "openapi.v1": create_app(engine_for("sqlite://")).openapi(),
     }
     reference = render_reference(contracts["openapi.v1"])
