@@ -8,7 +8,6 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from invoices import client, mailing
@@ -34,6 +33,23 @@ from invoices.persistence import create_issuer, get_issuer
 class SafeParser(argparse.ArgumentParser):
     def error(self, message: str) -> Never:
         self.exit(2, f"{self.prog}: Ungültige Eingabe. Hilfe mit --help aufrufen.\n")
+
+
+def _archive_report(issuer_id: UUID, baseline_path: Path | None) -> AuditReport:
+    url = database_url()
+    parsed = make_url(url)
+    if parsed.port is not None and not 1 <= parsed.port <= 65535:
+        raise ValueError("Invalid database port")
+    if parsed.get_backend_name() == "sqlite" and not Path(parsed.database or "").is_file():
+        raise ArchiveError("Missing SQLite database")
+    baseline = (
+        AuditReport.model_validate_json(baseline_path.read_bytes()) if baseline_path else None
+    )
+    engine = engine_for(url)
+    try:
+        return audit_local(engine, local_archive(), issuer_id, baseline)
+    finally:
+        engine.dispose()
 
 
 def main() -> None:
@@ -143,30 +159,21 @@ def main() -> None:
         except client.ClientError as error:
             parser.exit(2, f"{error}\n")
         return
-    url = database_url()
     if args.action == "check-archive":
-        parsed = make_url(url)
-        if parsed.get_backend_name() == "sqlite" and not Path(parsed.database or "").is_file():
-            parser.exit(2, "Keine lokale Datenbank für die Archivprüfung gefunden.\n")
-    engine = engine_for(url)
+        try:
+            report = _archive_report(args.issuer_id, args.baseline)
+        except Exception:
+            # Driver errors can expose credentials. Only completed reports may use exit code 1.
+            parser.exit(
+                2,
+                "Lokale Archivprüfung nicht möglich. Datenbank, Konto, Archivpfad und Vergleichsbericht prüfen.\n",
+            )
+        print(report.model_dump_json())
+        if report.findings:
+            parser.exit(1)
+        return
+    engine = engine_for(database_url())
     try:
-        if args.action == "check-archive":
-            try:
-                baseline = (
-                    AuditReport.model_validate_json(args.baseline.read_bytes())
-                    if args.baseline
-                    else None
-                )
-                report = audit_local(engine, local_archive(), args.issuer_id, baseline)
-            except ValueError, LookupError, OSError, ArchiveError, SQLAlchemyError:
-                parser.exit(
-                    2,
-                    "Lokale Archivprüfung nicht möglich. Konto, Archivpfad und Vergleichsbericht prüfen.\n",
-                )
-            print(report.model_dump_json())
-            if report.findings:
-                parser.exit(1)
-            return
         if args.action in {"migrate", "check-db"}:
             migrate(engine, check=args.action == "check-db")
             return

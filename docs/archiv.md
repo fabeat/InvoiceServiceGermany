@@ -35,6 +35,17 @@ und `fsync` unterstützen. Vor einem Update restaurierte oder mit anderen
 Rechten kopierte Bestände kontrollieren. Die Prüfung ändert keine Dateirechte
 und repariert keine Originale.
 
+Bei einem Abbruch vor dem Anlegen des endgültigen Dateinamens kann eine
+temporäre Datei zurückbleiben. Beim erneuten Speichern desselben Belegs
+verwendet der Dienst sie nur, wenn genau ein Kandidat zum Aussteller und
+zur Beleg-ID passt, die Datei privat und schreibgeschützt ist, nur einen
+Link hat und ihr Inhalt bytegenau dem auszustellenden Original entspricht.
+Nach einem Abbruch unmittelbar nach dem Anlegen des endgültigen Namens
+kann der Dienst den noch vorhandenen temporären Link auf dasselbe Original
+beim Wiederholen entfernen. Unklare, unvollständige oder abweichende
+Dateien bleiben für die Bestandsprüfung erhalten. Auffällige Einträge
+vor einer manuellen Bereinigung unabhängig sichern und untersuchen.
+
 Die Betreiber-CLI prüft jeweils ein an das lokale Ziel gebundenes Unternehmen.
 `DATABASE_URL` und `ARCHIVE_ROOT` müssen zur Installation passen. Aus einem
 privaten Arbeitsverzeichnis außerhalb des Archivs ausführen. Für jeden Lauf
@@ -59,7 +70,7 @@ invoices check-archive "$ISSUER_ID" --baseline /nachweise/vorher.json > folgepru
 | --- | --- |
 | 0 | Kein Befund. Bericht prüfen und unabhängig sichern. |
 | 1 | Abweichungen oder offene Aufträge. Bericht sichern, Ursache klären, nach Abschluss bzw. Wiederherstellung erneut prüfen. |
-| 2 | Prüfung nicht durchführbar, etwa bei falschem Archivziel, ungültigem Vergleichsbericht oder nicht erreichbarer Datenbank. Konfiguration prüfen. |
+| 2 | Prüfung nicht durchführbar, etwa bei falschem Archivziel, ungültigem Vergleichsbericht oder fehlerhafter Datenbankkonfiguration. Fehlermeldung auf Standardfehler prüfen. Es entsteht kein JSON-Bericht. |
 
 Der [JSON-Bericht](../schemas/archive-audit.v1.json) enthält Aussteller-ID,
 Zeitpunkte, Anzahlen und je erfolgreich geprüftem Beleg ID, Nummer, PDF-Prüfsumme

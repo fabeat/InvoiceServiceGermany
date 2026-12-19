@@ -64,7 +64,7 @@ class HybridReader(ExitStack):
             self.callback(process.kill)
         return parent
 
-    def read(self, pdf: bytes, number: str, issued: date, credit: bool | None) -> bytes:
+    def read(self, pdf: bytes, number: str, issued: date, credit: bool) -> bytes:
         try:
             if self._stream is None:
                 self._stream = self._start()
@@ -83,8 +83,7 @@ class HybridReader(ExitStack):
             header is None
             or header.findtext("{*}ID") != number
             or header.findtext("{*}IssueDateTime/{*}DateTimeString") != issued.strftime("%Y%m%d")
-            or credit is not None
-            and header.findtext("{*}TypeCode") != ("381" if credit else "380")
+            or header.findtext("{*}TypeCode") != ("381" if credit else "380")
         ):
             raise ValueError("Document does not match stored identity")
         return xml

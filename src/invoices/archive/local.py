@@ -87,6 +87,106 @@ def _read_file(directory: int, name: str) -> bytes:
         return content
 
 
+def _same_file(directory: int, name: str, info: os.stat_result) -> bool:
+    current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    return (current.st_dev, current.st_ino) == (info.st_dev, info.st_ino)
+
+
+def _temporary_pattern(invoice_id: UUID) -> re.Pattern[str]:
+    return re.compile(rf"\.{invoice_id.hex}\.[0-9a-f]{{32}}\.tmp")
+
+
+def _remove_temporary(directory: int, name: str, info: os.stat_result) -> None:
+    if not _same_file(directory, name, info):
+        raise ArchiveError("Temporary original has changed")
+    os.unlink(name, dir_fd=directory)
+    os.fsync(directory)
+
+
+def _create_temporary(
+    directory: int, invoice_id: UUID, pdf: bytes
+) -> tuple[str, os.stat_result, int]:
+    name = f".{invoice_id.hex}.{uuid4().hex}.tmp"
+    fd = os.open(
+        name,
+        os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        mode=0o600,
+        dir_fd=directory,
+    )
+    info = os.fstat(fd)
+    try:
+        with os.fdopen(fd, "wb", closefd=False) as target:
+            target.write(pdf)
+            target.flush()
+            os.fchmod(fd, 0o400)
+            os.fsync(fd)
+    except BaseException:
+        try:
+            _remove_temporary(directory, name, info)
+        finally:
+            os.close(fd)
+        raise
+    return name, info, fd
+
+
+def _recoverable_temporary(
+    directory: int, invoice_id: UUID, pdf: bytes
+) -> tuple[str, os.stat_result, int] | None:
+    """Find a unique, complete temporary file left before publication."""
+    pattern = _temporary_pattern(invoice_id)
+    name = None
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if pattern.fullmatch(entry.name):
+                # Even an incomplete second candidate makes recovery ambiguous.
+                if name is not None:
+                    return None
+                name = entry.name
+    if name is None:
+        return None
+    keep_open = False
+    try:
+        fd = os.open(name, _FILE_FLAGS, dir_fd=directory)
+    except OSError:
+        return None
+    try:
+        try:
+            _check_private(fd, directory=False)
+            info = os.fstat(fd)
+            if info.st_size != len(pdf):
+                return None
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                if source.read(len(pdf) + 1) != pdf:
+                    return None
+            _check_private(fd, directory=False)
+            if not _same_file(directory, name, info):
+                return None
+        except OSError, ArchiveError:
+            # Leave unrecognized or unsafe entries untouched for the inventory.
+            return None
+        # A previous process may have stopped before its file sync completed.
+        os.fsync(fd)
+        keep_open = True
+        return name, info, fd
+    finally:
+        if not keep_open:
+            os.close(fd)
+
+
+def _verify_temporary(fd: int, info: os.stat_result, pdf: bytes, *, links: int) -> None:
+    _check_private(fd, directory=False, links=links)
+    current = os.fstat(fd)
+    if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+        raise ArchiveError("Temporary original has changed")
+    if current.st_size != len(pdf):
+        raise ArchiveError("Temporary original has changed")
+    with os.fdopen(fd, "rb", closefd=False) as source:
+        source.seek(0)
+        if source.read(len(pdf) + 1) != pdf:
+            raise ArchiveError("Temporary original has changed")
+    _check_private(fd, directory=False, links=links)
+
+
 def _existing_original(directory: int, invoice_id: UUID, pdf: bytes) -> bool:
     """Verify an existing original and recover an interrupted publication if safe."""
     name = _filename(invoice_id)
@@ -101,7 +201,7 @@ def _existing_original(directory: int, invoice_id: UUID, pdf: bytes) -> bool:
         _check_private(source.fileno(), directory=False, links=links)
         temporary = None
         if links == 2:
-            pattern = re.compile(rf"\.{invoice_id.hex}\.[0-9a-f]{{32}}\.tmp")
+            pattern = _temporary_pattern(invoice_id)
             for entry in os.listdir(directory):
                 if not pattern.fullmatch(entry):
                     continue
@@ -115,8 +215,7 @@ def _existing_original(directory: int, invoice_id: UUID, pdf: bytes) -> bool:
             raise ArchiveError("An existing original has different content")
         _check_private(source.fileno(), directory=False, links=links)
         if temporary is not None:
-            os.unlink(temporary, dir_fd=directory)
-            os.fsync(directory)
+            _remove_temporary(directory, temporary, info)
             _check_private(source.fileno(), directory=False)
     return True
 
@@ -138,19 +237,13 @@ class LocalArchive:
                 if _existing_original(directory, invoice_id, pdf):
                     os.fsync(directory)
                     return expected
-                temporary = f".{invoice_id.hex}.{uuid4().hex}.tmp"
-                fd = os.open(
-                    temporary,
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                    mode=0o600,
-                    dir_fd=directory,
-                )
+                recovered = _recoverable_temporary(directory, invoice_id, pdf)
+                temporary, info, pinned = recovered or _create_temporary(directory, invoice_id, pdf)
                 try:
-                    with os.fdopen(fd, "wb") as target:
-                        target.write(pdf)
-                        target.flush()
-                        os.fchmod(target.fileno(), 0o400)
-                        os.fsync(target.fileno())
+                    # Keep the inode alive through cleanup so a replacement cannot reuse it.
+                    _verify_temporary(pinned, info, pdf, links=1)
+                    if not _same_file(directory, temporary, info):
+                        raise ArchiveError("Temporary original has changed")
                     try:
                         os.link(
                             temporary,
@@ -161,9 +254,20 @@ class LocalArchive:
                         )
                     except FileExistsError:
                         pass
+                    else:
+                        if not _same_file(directory, name, info) or not _same_file(
+                            directory, temporary, info
+                        ):
+                            raise ArchiveError("Temporary original has changed")
+                        if recovered is not None:
+                            _verify_temporary(pinned, info, pdf, links=2)
+                            _remove_temporary(directory, temporary, info)
                 finally:
-                    os.unlink(temporary, dir_fd=directory)
-                    os.fsync(directory)
+                    try:
+                        if recovered is None:
+                            _remove_temporary(directory, temporary, info)
+                    finally:
+                        os.close(pinned)
                 if _read_file(directory, name) != pdf:
                     raise ArchiveError("An existing original has different content")
         except (OSError, ValueError, TypeError) as exc:

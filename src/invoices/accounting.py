@@ -22,7 +22,6 @@ from invoices.export_contracts import (
     ExportEntry,
     ExportIssue,
     ExportSummary,
-    OriginalRef,
     Selection,
 )
 from invoices.hybrid_reader import HybridReader
@@ -91,8 +90,7 @@ def _check_originals(
                 if not info.sha256:
                     raise ArchiveError("Missing digest")
                 pdf = original_pdf(db, archive, issuer_id, info, info.sha256)
-                credit = None if isinstance(info, OriginalRef) else info.original_id is not None
-                xml = reader.read(pdf, info.number, info.issue_date, credit)
+                xml = reader.read(pdf, info.number, info.issue_date, info.original_id is not None)
             except ArchiveError, MissingInvoice, OSError, ValueError:
                 issues.append(
                     ExportIssue(

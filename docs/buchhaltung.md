@@ -114,8 +114,10 @@ Beim Download prüft der Dienst die Originale über denselben Weg
 wie beim Einzelabruf, auch bei deaktiviertem Archiv und verschlüsseltem S3.
 Auch ohne separate XML-Datei prüfen Vorprüfung und Download PDF-Struktur,
 Seiten, Zuordnung und Metadaten von `factur-x.xml`, XML-Schema, Profil,
-Belegnummer und Ausstellungsdatum. Bei gültigen Belegdaten prüfen sie auch
-die Belegart. Die vollständige fachliche Validierung und PDF/A-Prüfung
+Belegnummer, Ausstellungsdatum und Belegart. Der gespeicherte Stornobezug
+bestimmt die erwartete XML-Belegart auch bei fehlerhaftem Belegstand.
+Rechnungen und Neuausstellungen verwenden `380`, Vollstornos `381`.
+Die vollständige fachliche Validierung und PDF/A-Prüfung
 erfolgen bei der Ausstellung. Die reine Summenabfrage liest keine Dateien.
 Liegen gleichzeitig ein Datenfehler und ein Fehler am Original vor, können
 für dieselbe Nummer mehrere Gründe erscheinen. Sofern die Prüfsumme vorliegt,

@@ -12,6 +12,7 @@ from typing import Any
 from uuid import UUID
 from zipfile import ZipFile
 
+import facturx
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
@@ -20,8 +21,10 @@ from sqlalchemy.orm import Session
 
 from invoices.api import create_app
 from invoices.archive import ArchiveError
-from invoices.contracts import Issuer
+from invoices.contracts import IssuanceSnapshot, Issuer
 from invoices.database import SCOPES, issue_key
+from invoices.documents import render_invoice
+from invoices.documents.cii import build_xml
 from invoices.persistence import Invoice, create_issuer
 
 EXPORT = "/v1/exports/accounting"
@@ -436,3 +439,59 @@ def test_beschaedigte_steuer_und_teilweises_vollstorno_blockieren_export(
             other["number"],
         }
     assert download(client, token, "2026-03").status_code == 200
+
+
+def test_falsche_xml_belegart_und_defekter_belegstand_werden_gemeinsam_gemeldet(
+    accounting_api, invoice, engine: Engine
+) -> None:
+    client, keys, _ = accounting_api
+    token = keys["first"]
+    settings = client.put(
+        "/v1/issuer/archive", headers=auth(token), json={"mode": "disabled", "version": 1}
+    )
+    assert settings.status_code == 200
+    original = issue(client, token, invoice, "rechnung")
+    response = client.post(
+        f"/v1/invoices/{original['id']}/cancellations",
+        headers=auth(token, "storno"),
+        json={"reason": "Auftrag aufgehoben"},
+    )
+    assert response.status_code == 200
+    numbers = {original["number"], response.json()["number"]}
+    altered: dict[UUID, bytes] = {}
+    with Session(engine) as session, session.begin():
+        for row in session.scalars(
+            select(Invoice).where(Invoice.issuer_id == UUID(keys["issuer_id"]))
+        ):
+            saved = IssuanceSnapshot.model_validate_json(row.snapshot)
+            before, after = (b">381<", b">380<") if row.original_id else (b">380<", b">381<")
+            xml = build_xml(saved).replace(before, after, 1)
+            altered[row.id] = facturx.generate_from_binary(
+                render_invoice(saved), xml, afrelationship="alternative"
+            )
+            row.snapshot = b"{}"
+
+    only_data = download(client, token, "2026-04")
+    assert only_data.status_code == 409
+    reasons = only_data.json()["issues"]
+    assert len(reasons) == 2 and {issue["number"] for issue in reasons} == numbers
+    assert all("Belegstand ist ungültig" in issue["reason"] for issue in reasons)
+
+    with Session(engine) as session, session.begin():
+        for row in session.scalars(
+            select(Invoice).where(Invoice.issuer_id == UUID(keys["issuer_id"]))
+        ):
+            pdf = altered[row.id]
+            row.pdf = pdf
+            row.digest = sha256(pdf).hexdigest()
+    for include_xml in (False, True):
+        blocked = download(client, token, "2026-04", include_xml)
+        assert blocked.status_code == 409
+        issues = blocked.json()["issues"]
+        assert len(issues) == 4
+        for number in numbers:
+            problems = [item["reason"] for item in issues if item["number"] == number]
+            assert any("Belegstand ist ungültig" in problem for problem in problems)
+            assert any("Original ist nicht abrufbar" in problem for problem in problems)
+    attempts = client.get(EXPORT + "/history", headers=auth(token)).json()["items"]
+    assert len(attempts) == 3 and all(item["count"] == 2 for item in attempts)

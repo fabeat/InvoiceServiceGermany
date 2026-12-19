@@ -87,6 +87,7 @@ class ExportEntry:
 @dataclass(frozen=True)
 class OriginalRef:
     id: UUID
+    original_id: UUID | None
     number: str
     issue_date: date
     sha256: str

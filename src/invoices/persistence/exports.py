@@ -155,6 +155,7 @@ def select_entries(db: Engine, issuer_id: UUID, start: date, end: date) -> Selec
                     invalid_originals.append(
                         OriginalRef(
                             id=row.id,
+                            original_id=row.original_id,
                             number=value.number,
                             issue_date=row.issue_date,
                             sha256=row.digest,

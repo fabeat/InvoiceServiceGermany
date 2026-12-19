@@ -435,6 +435,34 @@ def test_verworfene_originale_bleiben_einzeln_pruefbar_und_ausstellergebunden(
     )
 
 
+def test_beschaedigte_belegstaende_behalten_belegart_und_ausstellergrenze(
+    engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
+) -> None:
+    erster, zweiter = aussteller
+    with Session(engine) as session, session.begin():
+        original = _beleg(session, erster, date(2026, 2, 1), "RE-2026-000001")
+        rechnung = _beleg(session, erster, date(2026, 3, 1), "RE-2026-000002")
+        storno = _beleg(session, erster, date(2026, 3, 2), "RE-2026-000003", original=original)
+        neu = _beleg(session, erster, date(2026, 3, 3), "RE-2026-000004", ersetzt=original)
+        fremdes_original = _beleg(session, zweiter, date(2026, 2, 1), "RE-2026-000001")
+        fremdes_storno = _beleg(
+            session, zweiter, date(2026, 3, 2), "RE-2026-000003", original=fremdes_original
+        )
+        for beleg in (rechnung, storno, neu, fremdes_storno):
+            beleg.snapshot = b"{"
+        eigene_bezuege = [(rechnung.id, None), (storno.id, original.id), (neu.id, None)]
+        fremder_bezug = (fremdes_storno.id, fremdes_original.id)
+
+    for aussteller_id, erwartet in (
+        (erster.issuer_id, eigene_bezuege),
+        (zweiter.issuer_id, [fremder_bezug]),
+    ):
+        auswahl = select_entries(engine, aussteller_id, date(2026, 3, 1), date(2026, 3, 31))
+        assert not auswahl.entries
+        assert len(auswahl.issues) == len(erwartet)
+        assert [(beleg.id, beleg.original_id) for beleg in auswahl.invalid_originals] == erwartet
+
+
 def test_verlauf_ist_pseudonym_paginierbar_und_ausstellergebunden(
     engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
 ) -> None:
