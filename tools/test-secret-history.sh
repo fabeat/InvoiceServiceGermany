@@ -70,6 +70,23 @@ rm probe.txt
 git reset -q HEAD -- probe.txt
 check
 
+# Git attributes can mark ordinary text as binary in both the index and history.
+(
+    init_repo "$scratch/binary-attribute"
+    echo 'probe.txt binary' > .gitattributes
+    echo initial > readme.txt
+    commit_all initial
+    binary_base=$(git rev-parse HEAD)
+    write_probe
+    git add probe.txt
+    echo clean > probe.txt
+    expect_failure 'leaks found: 1' check
+    git commit -qm binary-introduced
+    rm probe.txt
+    commit_all binary-removed
+    expect_failure 'leaks found: 1' env SECRETS_BASE="$binary_base" bash "$tools/check-secrets.sh"
+)
+
 write_probe
 commit_all introduced
 old=$(git rev-parse HEAD)
@@ -99,6 +116,52 @@ rm probe.txt
 commit_all removed-again
 expect_failure 'leaks found: 1' env SECRETS_BASE=all bash "$tools/check-secrets.sh"
 expect_failure 'leaks found: 1' env SECRETS_BASE="$old" bash "$tools/check-secrets.sh"
+
+# A staged configuration removed from the working tree cannot disable the rules.
+(
+    init_repo "$scratch/staged-config"
+    echo initial > readme.txt
+    commit_all initial
+    printf '[[rules]]\nid = "never-match"\nregex = "NOT-A-REAL-SECRET"\n' > .gitleaks.toml
+    write_probe
+    git add .gitleaks.toml probe.txt
+    rm .gitleaks.toml
+    echo clean > probe.txt
+    expect_failure 'leaks found: 1' check
+)
+
+# Neither a symlink nor a symlinked parent may expose files outside the repository.
+(
+    init_repo "$scratch/symlinks"
+    mkdir tracked "$scratch/outside"
+    echo clean > tracked/file.txt
+    commit_all initial
+    printf '%s="%s"\n' secret VERTRAULICH-123 > "$scratch/outside/file.txt"
+    rm -r tracked
+    ln -s "$scratch/outside" tracked
+    ln -s "$scratch/outside/file.txt" link.txt
+    git add link.txt
+    check
+)
+
+# A conflict leaves several index stages even after the working file is cleaned.
+(
+    init_repo "$scratch/conflict"
+    echo initial > file.txt
+    commit_all initial
+    git checkout -qb side
+    echo side > file.txt
+    commit_all side
+    git checkout -q main
+    echo main > file.txt
+    commit_all main
+    if git merge -q side >/dev/null 2>&1; then
+        echo "Expected a merge conflict." >&2
+        exit 1
+    fi
+    echo clean > file.txt
+    expect_failure 'requires a resolved Git index' check
+)
 
 # A shallow clone cannot establish that the requested range is complete.
 git clone -q --depth=1 "file://$PWD" "$scratch/shallow"

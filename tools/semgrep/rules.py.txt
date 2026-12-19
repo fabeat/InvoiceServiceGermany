@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 from decimal import Decimal
+from hashlib import sha256
 from logging import info as log_info
 from pathlib import Path
 
@@ -277,3 +278,81 @@ def query_result(session, issuer_id):
     another = session.scalars(select(Other)).all()[0]
     # ok: invoice-original-mutation
     another.pdf = b"changed"
+
+
+def guarded_else(session, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    if row.status == "reserved" and row.pdf is None:
+        # ok: invoice-original-mutation
+        row.pdf = b"first"
+        # ok: invoice-original-mutation
+        row.digest = sha256(row.pdf).hexdigest()
+    else:
+        # ruleid: invoice-original-mutation
+        row.pdf = b"second"
+        # ruleid: invoice-original-mutation
+        row.digest = "changed"
+        # ruleid: invoice-original-mutation
+        row.snapshot = b"changed"
+
+
+def identical_branches(session, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    if row.status == "reserved" and row.pdf is None:
+        # ok: invoice-original-mutation
+        row.pdf = b"same"
+        # ok: invoice-original-mutation
+        row.digest = "same"
+    else:
+        # ruleid: invoice-original-mutation
+        row.pdf = b"same"
+        # ruleid: invoice-original-mutation
+        row.digest = "same"
+
+
+def rebound_query(session, issuer_id):
+    older = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    older = session.query(Other).filter_by(issuer_id=issuer_id).one()
+    # ok: invoice-original-mutation
+    older.snapshot = b"allowed"
+    older = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    # ruleid: invoice-original-mutation
+    older.snapshot = b"changed"
+    older = session.query(Other).filter_by(issuer_id=issuer_id).one()
+    # ok: invoice-original-mutation
+    older.pdf = b"allowed"
+
+
+def rebound_scalar(session, issuer_id):
+    older = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    older = session.scalar(select(Other))
+    # ok: invoice-original-mutation
+    older.snapshot = b"allowed"
+    older = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    # ruleid: invoice-original-mutation
+    older.pdf = b"changed"
+
+
+def rebound_invoice(session, issuer_id):
+    older = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    older = session.query(Invoice).filter_by(issuer_id=issuer_id).one()
+    # ruleid: invoice-original-mutation
+    older.snapshot = b"changed"
+
+
+def after_later_flush(session, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    if row.status == "reserved" and row.pdf is None:
+        do_other()
+        session.flush()
+        # ruleid: invoice-original-mutation
+        row.pdf = b"changed"
+
+
+def after_later_commit(session, issuer_id):
+    row = session.scalar(select(Invoice).where(Invoice.issuer_id == issuer_id))
+    if row.status == "reserved" and row.pdf is None:
+        do_other()
+        session.commit()
+        # ruleid: invoice-original-mutation
+        row.digest = "changed"

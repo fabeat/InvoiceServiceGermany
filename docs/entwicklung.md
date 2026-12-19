@@ -43,8 +43,10 @@ Es gibt keinen Veröffentlichungsschritt.
 
 `just secrets` benötigt die vollständige Git-Historie. Der Scan prüft
 Änderungen in den einzelnen Commits, auch wenn eine spätere Änderung
-den Wert wieder entfernt. Hinzu kommen der Git-Index und eine temporäre
-Kopie regulärer Dateien im Arbeitsbaum einschließlich neuer, nicht
+den Wert wieder entfernt. Für den Index und die Historie werden auch
+Textdateien geprüft, die Git über `.gitattributes` als binär behandelt.
+Hinzu kommen die Dateien im Arbeitsbaum. Der Scan nutzt eine temporäre
+Kopie regulärer Dateien einschließlich neuer, nicht
 ignorierter Dateien. Symbolische Links werden dabei nicht verfolgt.
 
 - Bei Pull Requests beginnt die Prüfung nach dem Basis-Commit, bei Pushes
@@ -97,13 +99,17 @@ und Schreibzugriffe auf geschützte Felder über ORM-Objekte oder
 `Invoice.issuer_id == Invoice.issuer_id` schränkt die Auswahl nicht ein
 und wird gemeldet. Die Änderungsprüfung berücksichtigt auch Objekte aus
 `query(Invoice).filter_by(...).one()` und aus indizierten Ergebnislisten
-von `scalars(...).all()`. Projektionen einzelner Spalten und
+von `scalars(...).all()`. Wechselt eine Variable bei einer weiteren
+`query(...).filter_by(...).one()`-Abfrage auf ein anderes Modell,
+zählt dessen Änderung nicht als Änderung der Rechnung.
+Projektionen einzelner Spalten und
 dynamisch zusammengesetzte Abfragen können den Regeln entgehen.
 
 Beim Wiederanlauf alter P3-Aufträge darf der Worker PDF und Prüfsumme
 nur bei `reserved` und fehlender PDF erstmals speichern. Semgrep meldet
 in diesem Zweig wiederholte Zuweisungen und Schreibzugriffe nach
-`flush()` oder `commit()`. Bei einem
+`flush()` oder `commit()`. Im zugehörigen `else`-Zweig sind auch
+die ersten Zuweisungen an PDF und Prüfsumme unzulässig. Bei einem
 unzulässigen zweiten Versuch rollt er die Transaktion zurück. Der
 [Regressionstest](../tests/test_jobs.py) prüft dabei auch den Fehlerstatus,
 die Auftragsübernahme und das Ereignisprotokoll.

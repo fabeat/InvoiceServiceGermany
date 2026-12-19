@@ -176,108 +176,77 @@ rules:
 
   - id: invoice-original-mutation
     languages: [python]
+    mode: taint
     severity: ERROR
     message: Do not modify the stored fields of an issued original.
-    patterns:
-      - pattern: $ROW.$FIELD = $VALUE
-      - metavariable-regex:
-          metavariable: $FIELD
-          regex: '^(?:id|issuer_id|sequence|number|issue_date|reference|snapshot|logo|pdf|digest|rules|request_hash|operation_key|original_id|replaces_id)$'
-      - pattern-either:
-          - patterns:
-              - pattern: $ROW.$FIELD = $VALUE
-              - metavariable-regex:
-                  metavariable: $ROW
-                  regex: '^(?:invoice|original_invoice|issued_invoice)$'
-          - patterns:
-              - pattern-either:
-                  - pattern-inside: |
-                      $ROW = $SESSION.scalar($QUERY)
-                      ...
-                  - pattern-inside: |
-                      $ROW = $SESSION.scalars($QUERY).one_or_none()
-                      ...
-                  - pattern-inside: |
-                      $ROW = $SESSION.execute($QUERY).scalar_one_or_none()
-                      ...
-                  - pattern-inside: |
-                      $ROW = $SESSION.execute($QUERY).scalar_one()
-                      ...
-                  - pattern-inside: |
-                      $ROW = $SESSION.scalars($QUERY).one()
-                      ...
-                  - pattern-inside: |
-                      $ROW = $SESSION.scalars($QUERY).all()[$INDEX]
-                      ...
-              - metavariable-pattern:
-                  metavariable: $QUERY
-                  pattern: select(Invoice, ...)
-          - pattern-inside: |
-              $ROW = $SESSION.query(Invoice).$METHOD(...).one()
-              ...
-          - patterns:
-              - pattern-either:
-                  - pattern-inside: |
-                      $QUERY = $STATEMENT
-                      ...
-                      $ROW = $SESSION.scalar($QUERY)
-                      ...
-                  - pattern-inside: |
-                      $QUERY = $STATEMENT
-                      ...
-                      $ROW = $SESSION.execute($QUERY).scalar_one_or_none()
-                      ...
-              - metavariable-pattern:
-                  metavariable: $STATEMENT
-                  pattern: select(Invoice, ...)
-          - patterns:
-              - pattern-inside: |
-                  for $ROW in $SESSION.scalars($QUERY):
-                    ...
-              - metavariable-pattern:
-                  metavariable: $QUERY
-                  pattern: select(Invoice, ...)
-      - pattern-either:
-          - patterns:
-              - pattern: $ROW.$FIELD = $VALUE
-              - metavariable-regex:
-                  metavariable: $FIELD
-                  regex: '^(?:id|issuer_id|sequence|number|issue_date|reference|snapshot|logo|rules|request_hash|operation_key|original_id|replaces_id)$'
-          - patterns:
-              - pattern: $ROW.$FIELD = $VALUE
-              - metavariable-regex:
-                  metavariable: $FIELD
-                  regex: '^(?:pdf|digest)$'
-              - pattern-not-inside: |
-                  if $ROW.status == "reserved" and $ROW.pdf is None:
-                    ...
-          - patterns:
-              - pattern: $ROW.$FIELD = $VALUE
-              - metavariable-regex:
-                  metavariable: $FIELD
-                  regex: '^(?:pdf|digest)$'
-              - pattern-either:
-                  - pattern-inside: |
+    pattern-sources:
+      - pattern: select(Invoice, ...)
+      - pattern: $SESSION.query(Invoice)
+      - pattern: invoice
+      - pattern: original_invoice
+      - pattern: issued_invoice
+    pattern-sinks:
+      - patterns:
+          - pattern: $ROW.$FIELD = $VALUE
+          - metavariable-regex:
+              metavariable: $FIELD
+              regex: '^(?:id|issuer_id|sequence|number|issue_date|reference|snapshot|logo|pdf|digest|rules|request_hash|operation_key|original_id|replaces_id)$'
+          - pattern-either:
+              - patterns:
+                  - pattern: $ROW.$FIELD = $VALUE
+                  - metavariable-regex:
+                      metavariable: $FIELD
+                      regex: '^(?:id|issuer_id|sequence|number|issue_date|reference|snapshot|logo|rules|request_hash|operation_key|original_id|replaces_id)$'
+              - patterns:
+                  - pattern: $ROW.$FIELD = $VALUE
+                  - metavariable-regex:
+                      metavariable: $FIELD
+                      regex: '^(?:pdf|digest)$'
+                  - pattern-not-inside: |
                       if $ROW.status == "reserved" and $ROW.pdf is None:
                         ...
-                        $ROW.$FIELD = $FIRST
-                        ...
-                        $ROW.$FIELD = $VALUE
-                        ...
-                  - pattern-inside: |
-                      if $ROW.status == "reserved" and $ROW.pdf is None:
-                        ...
-                        $SESSION.flush(...)
-                        ...
-                        $ROW.$FIELD = $VALUE
-                        ...
-                  - pattern-inside: |
-                      if $ROW.status == "reserved" and $ROW.pdf is None:
-                        ...
-                        $SESSION.commit(...)
-                        ...
-                        $ROW.$FIELD = $VALUE
-                        ...
+              - patterns:
+                  - pattern: $ROW.$FIELD = $VALUE
+                  - metavariable-regex:
+                      metavariable: $FIELD
+                      regex: '^(?:pdf|digest)$'
+                  - pattern-either:
+                      - pattern-inside: |
+                          if $ROW.status == "reserved" and $ROW.pdf is None:
+                            ...
+                            $ROW.$FIELD = $FIRST
+                            ...
+                            $ROW.$FIELD = $VALUE
+                            ...
+                      - pattern-inside: |
+                          if $ROW.status == "reserved" and $ROW.pdf is None:
+                            ...
+                            $SESSION.flush(...)
+                            ...
+                            $ROW.$FIELD = $VALUE
+                            ...
+                      - pattern-inside: |
+                          if $ROW.status == "reserved" and $ROW.pdf is None:
+                            ...
+                            $SESSION.commit(...)
+                            ...
+                            $ROW.$FIELD = $VALUE
+                            ...
+          - focus-metavariable: $ROW
+      - patterns:
+          - pattern: |
+              if $GUARD.status == "reserved" and $GUARD.pdf is None:
+                ...
+              else:
+                ...
+                $ROW.$FIELD = $VALUE
+                ...
+          - metavariable-regex:
+              metavariable: $FIELD
+              regex: '^(?:pdf|digest)$'
+          - metavariable-comparison:
+              comparison: str($GUARD) == str($ROW)
+          - focus-metavariable: $ROW
 
   - id: invoice-original-update
     languages: [python]
