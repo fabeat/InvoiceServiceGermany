@@ -49,6 +49,25 @@ den Dienst stoppen, Datenbank und Archiv konsistent sichern und die
 [Upgrade-Hinweise](entwicklung.md) beachten. Nur eine Instanz migrieren lassen.
 Ein Volume allein ersetzt weder Backups noch den Schutz vor Veränderungen.
 
+## Update auf Steuersätze je Position
+
+Für bestehende Profile ohne `default_tax_rate` bleibt der automatische
+Regelsatz bei Regelbesteuerung erhalten. Die Kleinunternehmerregelung
+bleibt unverändert. Nach dem Update sind drei Punkte wichtig.
+
+1. **Offene Entwürfe neu erzeugen.** Mit der Steuerregelversion `de-2`
+   ändern sich die Fingerabdrücke. Vor einer Ausstellung die neue
+   Vorschau prüfen. Bei unklarem Ausgang eines früheren Auftrags zuerst
+   [den bestehenden Vorgang ermitteln](cli.md#nach-einer-unterbrechung). Vergebene Nummern und
+   ausgestellte Originale bleiben erhalten.
+2. **CSV-Import prüfen.** Die [Buchhaltungsübersicht](buchhaltung.md)
+   enthält je Beleg eine Zeile pro Steuersatz. Wiederholte Belegnummern
+   sind bei Mischbelegen zu erwarten. Für die Beleganzahl das Manifest
+   nutzen. Die Beträge aller zugehörigen Zeilen ergeben die Belegsumme.
+3. **Briefpapier prüfen.** Bei [Minimal und Schlicht](vorlagen.md)
+   haben sich Briefkopf und Adressfeld geändert. Für den Postversand
+   einen Probeausdruck in Originalgröße verwenden.
+
 ## Nativ mit uv
 
 Python 3.14, uv, ein POSIX-Dateisystem, Java 21 und die Werkzeuge aus

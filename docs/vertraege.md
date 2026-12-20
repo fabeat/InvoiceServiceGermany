@@ -75,6 +75,11 @@ und mindestens 50 Cent Steuer je Gruppe lehnt der Dienst die Vorschau und
 Ausstellung deshalb vor der Nummernvergabe mit HTTP 422 (`invalid_lines`) ab.
 Der Fehler verweist auf die erste Position der betroffenen Gruppe.
 
+Bei gemischten Sätzen steht der Prozentsatz im PDF neben dem Nettobetrag
+jeder Position. Bei einem einheitlichen Satz steht er im Summenblock.
+Im eingebetteten XML trägt jede Position ihren Steuersatz. Die
+[Buchhaltungs-CSV](buchhaltung.md) enthält eine Zeile je Beleg und Satz.
+
 ### Beispiel mit zwei Steuergruppen
 
 Beim [Beispielauftrag](../examples/invoice-mixed.json) übernimmt die erste
@@ -100,6 +105,9 @@ Auftrag und Schlüssel bleiben erhalten. Ein Vollstorno übernimmt die
 ursprüngliche Steueraufteilung.
 
 ## Gestaltung
+
+Der [Vorlagenvergleich](vorlagen.md) zeigt alle vier Entwürfe mit und
+ohne Logo sowie einen CLI-Aufruf für eine abweichende Gestaltung.
 
 Die [Profiländerung](api.md#operation-15) ersetzt `default_template` vollständig.
 Dafür sind `issuer:write` und die aktuelle Profilversion in

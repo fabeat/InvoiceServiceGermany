@@ -128,6 +128,7 @@ Hex-Wert wie `#203C68` eingeben. **Zurücksetzen** stellt die Farbe der
 gewählten Vorlage wieder her. **Profil speichern** übernimmt die Gestaltung
 für neue Rechnungen dieses Unternehmens.
 
+Der [Vorlagenvergleich](vorlagen.md) zeigt alle vier Designs mit und ohne Logo.
 Bei **Minimal** und **Schlicht** steht die Firmenanschrift rechts oben.
 Links oben erscheint das Logo, sofern eines hinterlegt ist. Die kleine
 Rücksendezeile steht direkt über der Empfängeranschrift. Für den Versand
