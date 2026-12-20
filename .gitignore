@@ -20,5 +20,6 @@ dist/
 .DS_Store
 /reference.pdf
 /entwurf.pdf
+/entwurf-*.pdf
 node_modules/
 coverage.xml

@@ -50,7 +50,10 @@ Dateisystem mit Unterstützung für harte Links.
 
 ## Vom Entwurf zum Original
 
-Der [Einstieg](../README.md#lokal-ausprobieren) richtet den Testzugang ein.
+Der [Schnellstart](../README.md#lokal-ausprobieren) widerruft den temporären
+Vorschauschlüssel am Ende. Für die folgenden Schritte einen eigenen
+[Testzugang](installation.md#docker-compose) mit den oben genannten Rechten
+einrichten und den Dienst starten.
 Nach der Vorschau die PDF und die Ausstellerdaten prüfen. Den Wert von
 `fingerprint` aus dem JSON-Ergebnis übernehmen. Vor dem bestätigten Aufruf
 eine frische Kennung pro Vorgang wählen und zusammen mit dem Fingerabdruck
