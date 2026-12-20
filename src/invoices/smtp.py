@@ -76,6 +76,8 @@ class _PinnedSMTP(smtplib.SMTP):
         self._implicit_tls = implicit_tls
 
     def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
+        # Older smtplib versions do not retain the host passed to connect() for STARTTLS.
+        self._host = host
         for family, address in self._addresses:
             sock = socket.socket(family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
             try:

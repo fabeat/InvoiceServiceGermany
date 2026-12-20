@@ -1,6 +1,7 @@
 """Exercise SMTP delivery with synthetic DNS, sockets and TLS."""
 
 import ipaddress
+import smtplib
 import socket
 import ssl
 from collections import deque
@@ -244,6 +245,20 @@ def test_zertifikatsfehler_verhindert_auth(server, wire, implicit):
     assert deliver(server) == "permanent"
     assert not any(command.startswith(b"AUTH ") for command in wire["sockets"][0].commands)
     assert wire["sockets"][0].closed
+
+
+def test_starttls_behaelt_host_bei_aelterem_smtplib(server, wire, monkeypatch):
+    def legacy_connect(client, host, port):
+        # Older connect() leaves the initially empty TLS hostname unchanged.
+        client._host = ""
+        client.sock = client._get_socket(host, port, client.timeout)
+        client.file = None
+        return client.getreply()
+
+    monkeypatch.setattr(smtplib.SMTP, "connect", legacy_connect)
+    assert deliver(server) == "sent"
+    assert wire["context"].hostnames == [server.host]
+    assert wire["sockets"][0].destination == ("8.8.8.8", server.port)
 
 
 @pytest.mark.parametrize(
