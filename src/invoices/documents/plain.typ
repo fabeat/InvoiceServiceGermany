@@ -1,5 +1,6 @@
 // Invoice values are passed to text() as data and are never evaluated.
 #import "standard.typ": issuer-address, metadata, positions
+#import "tax.typ": tax-summary
 #import "palette.typ": accent-colors, accent-rule
 #import "annex.typ": annexes
 
@@ -37,9 +38,7 @@
 
 #let summary = [
   #align(right)[
-    #text[Zwischensumme netto · #text(data.net)]
-    #linebreak()
-    #text[Umsatzsteuer #text(str(data.tax_rate)) % · #text(data.tax)]
+    #tax-summary(data)
     #v(2mm)
     #text(size: 15pt, weight: "bold")[Gesamtbetrag · #text(data.gross)]
   ]

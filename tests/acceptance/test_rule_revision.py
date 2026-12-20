@@ -13,7 +13,8 @@ def test_steuerrevision_bricht_alte_freigabe_und_erhaelt_ausgestellte_originale(
 ) -> None:
     client, tokens = ui
     auth = {"X-API-Key": tokens["first"]}
-    assert calculation.TAX_RULE_REVISION == "de-1"
+    assert calculation.TAX_RULE_REVISION == "de-2"
+    monkeypatch.setattr(calculation, "TAX_RULE_REVISION", "de-1")
     preview = client.post("/v1/invoices/preview", json=invoice, headers=auth)
     assert preview.status_code == 200
     old_digest = preview.headers["x-preview-fingerprint"]

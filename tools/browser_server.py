@@ -150,6 +150,18 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     result = run("export", "accounting", "--period", period, "--include-xml", "--output", target)
     assert result["sha256"] == sha256(target.read_bytes()).hexdigest()
     assert run("export", "history")["items"][0]["sha256"] == result["sha256"]
+    mixed = Path("examples/invoice-mixed.json").resolve()
+    approval = run("preview", mixed, "--output", "mixed-preview.pdf")
+    issued = run(
+        "issue",
+        mixed,
+        "--fingerprint",
+        approval["fingerprint"],
+        "--idempotency-key",
+        "issue-mixed",
+        "--confirm",
+    )
+    assert issued["tax_cents"] == 24000 and issued["gross_cents"] == 194000
     print("CLI and skill workflow passed")
 
 

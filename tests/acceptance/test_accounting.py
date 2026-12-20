@@ -557,3 +557,86 @@ def test_fremdes_original_mit_passender_pruefsumme_blockiert_export(
         )
         assert response.status_code == 503
         assert response.json()["code"] == "archive_unavailable"
+
+
+def test_mixed_tax_rates(accounting_api, examples: Path) -> None:
+    client, keys, _ = accounting_api
+    payload = json.loads((examples / "invoice-mixed.json").read_text())
+    payload["service_period"] = {"start": "2026-03-01", "end": "2026-03-31"}
+    response = client.patch(
+        "/v1/issuer",
+        headers=auth(keys["first"]) | {"X-Issuer-Version": "1"},
+        json={"default_tax_rate": "7.8"},
+    )
+    assert response.status_code == 200
+    receipt = issue(client, keys["first"], payload, "mixed")
+    assert receipt["net_cents"] == 170000
+    assert receipt["tax_cents"] == 12800
+    assert receipt["gross_cents"] == 182800
+    summary, rows, _ = unpack(
+        download(client, keys["first"], "2026", True), keys["issuer_id"], "2026", True
+    )
+    assert summary["invoice_count"] == 1
+    assert sorted(row[8:12] for row in rows) == [
+        ["1500,00", "7,8", "117,00", "1617,00"],
+        ["200,00", "5,5", "11,00", "211,00"],
+    ]
+
+    response = client.patch(
+        "/v1/issuer",
+        headers=auth(keys["first"]) | {"X-Issuer-Version": "2"},
+        json={"default_tax_rate": "reduced"},
+    )
+    assert response.is_success
+    assert issue(client, keys["first"], payload, "mixed") == receipt
+    credit = client.post(
+        f"/v1/invoices/{receipt['id']}/cancellations",
+        headers=auth(keys["first"], "cancel-mixed"),
+        json={"reason": "Auftrag aufgehoben"},
+    )
+    assert credit.status_code == 200 and credit.json()["tax_cents"] == -12800
+    summary, rows, files = unpack(
+        download(client, keys["first"], "2026", True), keys["issuer_id"], "2026", True
+    )
+    assert summary["invoice_count"] == summary["cancellation_count"] == 1
+    assert summary["net_cents"] == summary["tax_cents"] == summary["gross_cents"] == 0
+    assert len(rows) == 4
+    assert sorted(row[8:12] for row in rows if row[1] == "Storno") == [
+        ["-1500,00", "7,8", "-117,00", "-1617,00"],
+        ["-200,00", "5,5", "-11,00", "-211,00"],
+    ]
+    assert_originals(client, keys["first"], [receipt, credit.json()], files, True)
+
+
+def test_profile_rate_approval_and_small_business_limits(accounting_api, invoice) -> None:
+    client, keys, _ = accounting_api
+    token = keys["first"]
+
+    def patch(version: int, **changes: Any):
+        return client.patch(
+            "/v1/issuer", headers=auth(token) | {"X-Issuer-Version": str(version)}, json=changes
+        )
+
+    def preview():
+        return client.post("/v1/invoices/preview", json=invoice, headers=auth(token))
+
+    assert patch(1, default_tax_rate="8.25").is_success
+    approval = preview().headers["x-preview-fingerprint"]
+    assert patch(2, default_tax_rate="reduced").is_success
+    stale = client.post(
+        "/v1/invoices",
+        headers=auth(token, "changed") | {"X-Preview-Fingerprint": approval},
+        json=invoice,
+    )
+    assert stale.status_code == 409
+    assert (
+        "default_tax_rate"
+        not in client.get("/v1/issuer", headers=auth(keys["second"])).json()["profile"]
+    )
+    assert patch(3, tax_category="small_business").status_code == 422
+    assert patch(3, tax_category="small_business", default_tax_rate=None).is_success
+    invoice["lines"][0].update(tax_category="small_business", tax_rate="7")
+    rejected = preview()
+    assert rejected.status_code == 422 and rejected.json()["field"] == "body.lines.0.tax_rate"
+    del invoice["lines"][0]["tax_rate"]
+    assert preview().is_success

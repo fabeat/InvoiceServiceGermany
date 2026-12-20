@@ -2,6 +2,7 @@
 // Values arrive as JSON and are always passed to text(), never evaluated.
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
+#import "tax.typ": tax-summary
 #import "annex.typ": annexes
 #let ink = rgb("#172c40")
 #let blue = rgb("#156b83")
@@ -139,7 +140,13 @@
     ],
     [#text(size: value-size, item.quantity)],
     [#text(size: value-size, item.unit_price)],
-    [#text(size: value-size, item.net)],
+    [
+      #text(size: value-size, item.net)
+      #if data.mixed [
+        #linebreak()
+        #text(size: 8pt, fill: gray)[USt. #text(item.rate) %]
+      ]
+    ],
   )).flatten()
   table(
     columns: position-columns(wide),
@@ -158,14 +165,12 @@
 
 #let totals(data, modern) = {
   let summary = [
-    #text[Zwischensumme netto · #text(data.net)]
-    #linebreak()
-    #text[Umsatzsteuer #text(str(data.tax_rate)) % · #text(data.tax)]
+    #tax-summary(data)
     #v(2mm)
     #text(size: 15pt, weight: "bold", fill: if modern or data.accent != none { colors(data).strong } else { black })[Gesamtbetrag · #text(data.gross)]
   ]
   if modern {
-    align(right, block(fill: colors(data).soft, inset: 9pt, radius: 3pt, summary))
+    align(right, block(fill: colors(data).soft, inset: 9pt, radius: 3pt, breakable: true, summary))
   } else {
     align(right, summary)
   }

@@ -34,6 +34,71 @@ Originalnamen, Reihenfolge und Quellbytes müssen bei der Wiederholung gleich
 bleiben. Ohne Dateien genügt JSON. Grenzen, Konvertierung und vollständige
 Aufrufe stehen in der [Anlagenanleitung](anlagen.md).
 
+## Steuersätze
+
+Die Pflichtangabe `lines[].tax_category` bleibt mit dem Profil identisch.
+Für `standard` bestimmt der Dienst den Satz in dieser Reihenfolge.
+
+1. `lines[].tax_rate` überschreibt die Vorgabe für genau diese Position.
+2. Fehlt der Wert oder ist er `null`, gilt `profile.default_tax_rate`.
+3. Ohne Profilvorgabe verwendet der Dienst den automatischen Regelsatz.
+
+Mit `PATCH /v1/issuer` und der aktuellen `X-Issuer-Version` ändert
+`{"default_tax_rate":"7.8"}` den Standard. Ein Patch ohne dieses Feld lässt
+ihn bestehen. `{"default_tax_rate":null}` entfernt ihn. Beim Wechsel zu
+`small_business` eine bestehende Vorgabe im selben Patch entfernen.
+Für Kleinunternehmer sind Sätze im Profil und in den Positionen gesperrt.
+
+| Wert in JSON | Bedeutung |
+| --- | --- |
+| `"standard"` | Automatischer Regelsatz von 19 %, im zweiten Halbjahr 2020 von 16 % |
+| `"reduced"` | Automatischer ermäßigter Satz von 7 %, im zweiten Halbjahr 2020 von 5 % |
+| `"7.8"`, `"5.5"` | Feste Sätze, etwa für dafür geeignete land- und forstwirtschaftliche Umsätze |
+| `"8.25"` | Beispiel für einen selbst angegebenen festen Prozentsatz |
+
+Automatische Sätze gelten ab 2007. Überschreitet der Zeitraum einen
+Satzwechsel, lehnt der Dienst die automatische Ermittlung ab. Feste Sätze
+sind Dezimaltexte von `"0.01"` bis `"100"` mit höchstens zwei Nachkommastellen
+und Punkt. Ein fester Satz bleibt unabhängig vom Zeitraum unverändert.
+Das gilt auch für `"19"` im zweiten Halbjahr 2020. Die Wahl der passenden
+Besteuerung und die zeitliche Gültigkeit liegen beim Aussteller. Siehe
+[§ 12 UStG](https://www.gesetze-im-internet.de/ustg_1980/__12.html),
+[§ 24 UStG](https://www.gesetze-im-internet.de/ustg_1980/__24.html) und
+[§ 28 UStG](https://www.gesetze-im-internet.de/ustg_1980/__28.html).
+Die Auswahl eines Satzes bildet keine weiteren Besonderheiten eines
+Besteuerungsverfahrens ab. Steuerbefreiungen, Nullsteuersatz und Reverse
+Charge lassen sich nicht durch die Eingabe von null Prozent ersetzen.
+
+Die eingebundene Factur-X-Prüfung 7.10 rundet für einen Zweig der Regel
+`BR-CO-17` den Prozentsatz auf eine ganze Zahl. Bei einem Satz unter 0,5 %
+und mindestens 50 Cent Steuer je Gruppe lehnt der Dienst die Vorschau und
+Ausstellung deshalb vor der Nummernvergabe mit HTTP 422 (`invalid_lines`) ab.
+Der Fehler verweist auf die erste Position der betroffenen Gruppe.
+
+### Beispiel mit zwei Steuergruppen
+
+Beim [Beispielauftrag](../examples/invoice-mixed.json) übernimmt die erste
+Position die Profilvorgabe. Mit `default_tax_rate` gleich `"7.8"` ergeben
+sich folgende Summen.
+
+| Satz | Positionen | Netto | Steuer | Brutto |
+| --- | --- | ---: | ---: | ---: |
+| 7,8 % | 1 und 3 | 1.500,00 € | 117,00 € | 1.617,00 € |
+| 5,5 % | 2 | 200,00 € | 11,00 € | 211,00 € |
+| Gesamt | 1 bis 3 | 1.700,00 € | 128,00 € | 1.828,00 € |
+
+Mit dem unveränderten [Beispielprofil](../examples/issuer.json) gilt für
+Position 1 stattdessen der Regelsatz. Dann ergeben sich 240,00 € Steuer
+und 1.940,00 € brutto. Der Dienst rundet zunächst jedes Positionsnetto,
+fasst gleiche Prozentsätze zusammen und rundet die Steuer je Gruppe
+kaufmännisch auf Cent. Auch `"7.80"` und `"7.8"` bilden eine Gruppe.
+
+Die Vorschau bindet die Profilversion und die Steuerregeln. Vor dem Update
+erstellte Vorschauen müssen wegen der neuen Regelversion `de-2` erneuert werden.
+Bereits ausgestellte Originale, Nummern und Wiederholungen mit identischem
+Auftrag und Schlüssel bleiben erhalten. Ein Vollstorno übernimmt die
+ursprüngliche Steueraufteilung.
+
 ## Gestaltung
 
 Die [Profiländerung](api.md#operation-15) ersetzt `default_template` vollständig.

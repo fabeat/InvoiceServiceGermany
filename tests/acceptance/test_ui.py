@@ -58,6 +58,7 @@ def test_ausgeschaltete_oberflaeche_hat_keine_wege(
             "/ui/issuer.css",
             "/ui/design.css",
             "/ui/design.js",
+            "/ui/tax-rate.js",
             f"/ui/invoices/{uuid4()}",
         ):
             assert client.get(path, headers=proxy()).status_code == 404
@@ -127,6 +128,7 @@ def test_identitaet_und_api_schluessel_bleiben_getrennt(ui, invoice) -> None:
         "/ui/issuer.css",
         "/ui/design.css",
         "/ui/design.js",
+        "/ui/tax-rate.js",
         "/ui/issuer",
         f"/ui/invoices/{document}",
         f"/ui/invoices/{document}/pdf",
@@ -469,6 +471,7 @@ def test_ui_assets_sind_nur_fuer_angemeldete_nutzer_verfuegbar(ui) -> None:
         ("/ui/issuer.css", "text/css"),
         ("/ui/design.css", "text/css"),
         ("/ui/design.js", "text/javascript"),
+        ("/ui/tax-rate.js", "text/javascript"),
     ]:
         result = client.get(url, headers=proxy("viewer-123"))
         assert result.status_code == 200 and result.content
@@ -592,6 +595,7 @@ def test_form_settings_follow_profile_without_changing_scope(
     assert client.get(url, headers=proxy()).json() == {
         "scope": scope,
         "template": design,
+        "default_tax_rate": None,
         **changes,
     }
 

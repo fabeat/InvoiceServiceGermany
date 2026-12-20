@@ -803,6 +803,61 @@ async function checkFlow(page, origin, observations) {
   await preview(page);
 }
 
+async function checkTaxRates(page, origin) {
+  await page.goto(`${origin}/ui/issuer`);
+  const mode = page.locator("#issuer-tax-rate-mode");
+  const custom = page.locator("#issuer-tax-rate-custom");
+  await mode.selectOption("custom");
+  await custom.fill("8,25");
+  await checkWidth(page, 320, 740);
+  await page.locator('#issuer-form button[type="submit"]').click();
+  await page.getByText("Profil gespeichert.").waitFor();
+  await page.reload();
+  assert.equal(await mode.inputValue(), "custom");
+  assert.equal(await custom.inputValue(), "8,25");
+  await page.goto(`${origin}/ui/new`);
+  await page.locator('[data-mode="json"]').click();
+  const data = JSON.parse(await readFile(new URL("../examples/invoice-mixed.json", import.meta.url), "utf8"));
+  await page.locator("#json-input").fill(JSON.stringify(data));
+  await page.locator('[data-mode="form"]').click();
+  const choices = page.locator('[data-line="tax_rate_mode"]');
+  assert.match(await choices.first().locator("option:checked").innerText(), /8,25/);
+  assert.equal(await choices.nth(1).inputValue(), "5.5");
+  assert.equal(await choices.nth(2).inputValue(), "7.8");
+  await choices.nth(2).selectOption("custom");
+  const field = page.locator('[data-line="tax_rate_custom"]').nth(2);
+  await field.fill("8,256");
+  assert.equal(await field.evaluate(input => input.checkValidity()), false);
+  await field.fill("6,75");
+  await checkWidth(page, 320, 740);
+  await page.locator('[data-mode="json"]').click();
+  const edited = JSON.parse(await page.locator("#json-input").inputValue());
+  assert.equal(Object.hasOwn(edited.lines[0], "tax_rate"), false);
+  assert.deepEqual(edited.lines.map(line => line.tax_rate), [undefined, "5.5", "6.75"]);
+  await page.locator('[data-mode="form"]').click();
+  assert.equal(await field.inputValue(), "6,75");
+  await checkWidth(page, 1366, 900);
+  const payload = await preview(page);
+  assert.deepEqual(payload.lines, edited.lines);
+  const settings = await page.context().newPage();
+  try {
+    await settings.goto(`${origin}/ui/issuer`);
+    await settings.locator("#issuer-tax-rate-mode").selectOption("7.8");
+    await settings.locator('#issuer-form button[type="submit"]').click();
+    await settings.getByText("Profil gespeichert.").waitFor();
+  } finally {
+    await settings.close();
+  }
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.locator("#tax-update").waitFor();
+  assert.ok(await page.locator("#preview-panel").isHidden());
+  assert.match(await choices.first().locator("option:checked").innerText(), /7,8/);
+  assert.equal(await choices.nth(1).inputValue(), "5.5");
+  assert.equal(await field.inputValue(), "6,75");
+  await preview(page);
+}
+
 async function checkAccounting(page, origin) {
   await page.goto(`${origin}/ui/`);
   await page.getByRole("link", { name: "Buchhaltung", exact: true }).click();
@@ -1016,6 +1071,8 @@ async function main() {
     observations.attachmentFlow = true;
     await checkAttachments(page, server.origin, observations);
     await checkAccounting(page, server.origin);
+    observations.attachmentFlow = false;
+    await checkTaxRates(page, server.origin);
     await page.goto(`${server.origin}/ui/smtp`);
     await page.locator("#smtp-mode").selectOption("disabled");
     const removal = page.locator("#smtp-confirm-removal");

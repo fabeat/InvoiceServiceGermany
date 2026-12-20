@@ -14,6 +14,7 @@ from zipfile import ZipFile
 import pytest
 
 from invoices.contracts import (
+    CalculatedInvoice,
     Customer,
     InvoiceLine,
     InvoiceRequest,
@@ -64,7 +65,13 @@ def _entry(
         customer=customer,
         service_start=date(2026, 3, 1),
         service_end=date(2026, 3, 31),
-        tax_rate=19,
+        totals=CalculatedInvoice(
+            line_net_cents=(10001,),
+            net_cents=10001,
+            tax_cents=1900,
+            gross_cents=11901,
+            tax_rate_percent=19,
+        ),
         related_number=related_number,
     )
 
@@ -138,7 +145,7 @@ def _original(
                 "gross_cents": sign * totals.gross_cents,
             }
         ),
-        tax_rate=totals.tax_rate_percent,
+        totals=totals,
     )
     snapshot = IssuanceSnapshot(
         issuer=IssuerSnapshot(issuer_id=_ISSUER, version=1, profile=profile),
@@ -354,7 +361,6 @@ def test_in_sich_stimmige_falsche_betraege_werden_abgewiesen(cancellation: bool)
     ("field", "value"),
     [
         ("customer", "Andere Kanzlei"),
-        ("tax_rate", 16),
         ("service_start", date(2026, 3, 2)),
         ("service_end", date(2026, 3, 30)),
     ],
@@ -475,3 +481,41 @@ def test_kleinunternehmer_ohne_steuer_und_falsche_stornovorzeichen() -> None:
     wrong = entry.info.model_copy(update={"net_cents": -entry.info.net_cents})
     with pytest.raises(ValueError):
         check_export_values(document, replace(entry, info=wrong))
+
+
+def test_changed_tax_rate_and_line_amounts_are_rejected() -> None:
+    document, entry = _original()
+    for changes in ({"tax_rate_percent": 16}, {"line_net_cents": (10002,)}):
+        with pytest.raises(ValueError, match="Export values do not match"):
+            check_export_values(
+                document, replace(entry, totals=entry.totals.model_copy(update=changes))
+            )
+
+
+@pytest.mark.parametrize("part", ["group", "line", "tax", "rate", "type"])
+def test_tax_structure_must_match_original(part: str) -> None:
+    document, entry = _original()
+    line = document.find(".//{*}IncludedSupplyChainTradeLineItem")
+    header = document.find(".//{*}ApplicableHeaderTradeSettlement")
+    assert line is not None and header is not None
+    settlement = line.find("{*}SpecifiedLineTradeSettlement")
+    assert settlement is not None
+    if part == "group":
+        node = header.find("{*}ApplicableTradeTax")
+        assert node is not None
+        header.append(node)
+    elif part == "line":
+        transaction = document.find("{*}SupplyChainTradeTransaction")
+        assert transaction is not None
+        transaction.append(line)
+    elif part == "tax":
+        node = settlement.find("{*}ApplicableTradeTax")
+        assert node is not None
+        settlement.append(node)
+    else:
+        tag = "RateApplicablePercent" if part == "rate" else "TypeCode"
+        node = settlement.find(f"{{*}}ApplicableTradeTax/{{*}}{tag}")
+        assert node is not None
+        node.text = "7.8" if part == "rate" else "OTH"
+    with pytest.raises(ValueError, match="Export values do not match"):
+        check_export_values(document, entry)

@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from invoices.api import create_app
-from invoices.contracts import Cancellation, InvoiceRequest, Issuer, IssueRequest
+from invoices.contracts import CalculatedInvoice, Cancellation, InvoiceRequest, Issuer, IssueRequest
 from invoices.database import engine_for
 
 
@@ -207,3 +207,92 @@ def test_ungueltige_akzente_in_profil_und_auftrag(examples, accent):
         assert not Draft202012Validator(model.model_json_schema()).is_valid(data)
         with pytest.raises(ValidationError):
             model.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [
+        "standard",
+        "reduced",
+        "7.8",
+        "5.5",
+        "0.01",
+        "0.10",
+        "9",
+        "8.25",
+        "19.00",
+        "100",
+        "100.00",
+        None,
+    ],
+)
+def test_tax_rate_contracts(examples: Path, rate: str | None) -> None:
+    data = json.loads((examples / "invoice-mixed.json").read_text())
+    data["lines"][0]["tax_rate"] = rate
+    profile = json.loads((examples / "issuer.json").read_text()) | {"default_tax_rate": rate}
+    for model, payload in ((Issuer, profile), (InvoiceRequest, data), (IssueRequest, data)):
+        Draft202012Validator(model.model_json_schema()).validate(payload)
+        parsed = model.model_validate(payload).model_dump(mode="json")
+        if rate is None:
+            assert "default_tax_rate" not in parsed
+            assert not parsed.get("lines") or "tax_rate" not in parsed["lines"][0]
+        elif model is Issuer:
+            assert parsed["default_tax_rate"] == rate
+        else:
+            assert parsed["lines"][0]["tax_rate"] == rate
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [
+        "",
+        "0",
+        "0.00",
+        "07",
+        "100.01",
+        "101",
+        "-1",
+        "5.000",
+        "7,8",
+        "7.8\n",
+        " 7.8",
+        "1e1",
+        "NaN",
+        "exempt",
+        19,
+        True,
+    ],
+)
+def test_invalid_tax_rate_contracts(examples: Path, rate: object) -> None:
+    data = json.loads((examples / "invoice.json").read_text())
+    data["lines"][0]["tax_rate"] = rate
+    profile = json.loads((examples / "issuer.json").read_text()) | {"default_tax_rate": rate}
+    for model, payload in ((Issuer, profile), (InvoiceRequest, data), (IssueRequest, data)):
+        assert not Draft202012Validator(model.model_json_schema()).is_valid(payload)
+        with pytest.raises(ValidationError):
+            model.model_validate(payload)
+
+
+def test_incomplete_or_ambiguous_tax_breakdown_is_rejected() -> None:
+    data = {
+        "line_net_cents": (100, 100),
+        "net_cents": 200,
+        "tax_cents": 26,
+        "gross_cents": 226,
+        "tax_rate_percent": None,
+        "line_tax_rates": ("19", "7"),
+        "tax_groups": (
+            {"rate_percent": "19", "net_cents": 100, "tax_cents": 19},
+            {"rate_percent": "7", "net_cents": 100, "tax_cents": 7},
+        ),
+    }
+    assert CalculatedInvoice.model_validate(data).rates == ("19", "7")
+    for patch in (
+        {"line_tax_rates": None},
+        {"line_tax_rates": ("19",)},
+        {"tax_groups": None},
+        {"line_tax_rates": ("7", "19")},
+        {"tax_rate_percent": 19},
+    ):
+        with pytest.raises(ValidationError):
+            CalculatedInvoice.model_validate(data | patch)

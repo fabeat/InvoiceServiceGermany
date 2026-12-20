@@ -60,18 +60,29 @@ def check_export_values(document: ET.Element, entry: ExportEntry) -> None:
     """Compare a safely parsed original with the values used in the accounting export."""
     mismatch = "Export values do not match the original document"
 
-    def value(path: str) -> str | None:
-        nodes = document.findall(path, _NS)
+    def value(path: str, root: ET.Element = document) -> str | None:
+        nodes = root.findall(path, _NS)
         if len(nodes) > 1:
             raise ValueError(mismatch)
         return (nodes[0].text or "") if nodes else None
 
-    def decimal_value(path: str, expected: Decimal) -> None:
-        text = value(path)
+    def decimal_value(path: str, expected: Decimal, root: ET.Element = document) -> None:
+        text = value(path, root)
         if text is None or _DECIMAL.fullmatch(text) is None or Decimal(text) != expected:
             raise ValueError(mismatch)
 
+    def amount_value(path: str, cents: int, root: ET.Element = document) -> None:
+        decimal_value(path, Decimal(f"{cents // 100}.{cents % 100:02d}"), root)
+
+    def check_rate(node: ET.Element, rate: str) -> None:
+        if value("ram:TypeCode", node) != "VAT" or value("ram:CategoryCode", node) != (
+            "E" if rate == "0" else "S"
+        ):
+            raise ValueError(mismatch)
+        decimal_value("ram:RateApplicablePercent", Decimal(rate), node)
+
     info = entry.info
+    totals = entry.totals
     sign = -1 if info.original_id is not None else 1
     net, tax, gross = (
         sign * amount for amount in (info.net_cents, info.tax_cents, info.gross_cents)
@@ -81,26 +92,46 @@ def check_export_values(document: ET.Element, entry: ExportEntry) -> None:
         or net <= 0
         or tax < 0
         or gross != net + tax
-        or (entry.tax_rate == 0 and tax != 0)
+        or (totals.tax_rate_percent == 0 and tax != 0)
+        or (net, tax, gross) != (totals.net_cents, totals.tax_cents, totals.gross_cents)
     ):
         raise ValueError(mismatch)
 
     amounts = f"{_SETTLEMENT}/ram:SpecifiedTradeSettlementHeaderMonetarySummation"
-    tax_group = f"{_SETTLEMENT}/ram:ApplicableTradeTax"
     for path, cents in (
         (f"{amounts}/ram:LineTotalAmount", net),
         (f"{amounts}/ram:TaxBasisTotalAmount", net),
         (f"{amounts}/ram:TaxTotalAmount", tax),
         (f"{amounts}/ram:GrandTotalAmount", gross),
         (f"{amounts}/ram:DuePayableAmount", gross),
-        (f"{tax_group}/ram:BasisAmount", net),
-        (f"{tax_group}/ram:CalculatedAmount", tax),
     ):
-        decimal_value(path, Decimal(f"{cents // 100}.{cents % 100:02d}"))
-    decimal_value(f"{tax_group}/ram:RateApplicablePercent", Decimal(entry.tax_rate))
+        amount_value(path, cents)
+
+    groups = document.findall(f"{_SETTLEMENT}/ram:ApplicableTradeTax", _NS)
+    if len(groups) != len(totals.groups):
+        raise ValueError(mismatch)
+    for node, group in zip(groups, totals.groups, strict=True):
+        check_rate(node, group.rate_percent)
+        amount_value("ram:BasisAmount", group.net_cents, node)
+        amount_value("ram:CalculatedAmount", group.tax_cents, node)
+
+    # Equal header totals can hide a swap of rates between equally priced lines.
+    lines = document.findall(f"{_TRANSACTION}/ram:IncludedSupplyChainTradeLineItem", _NS)
+    if len(lines) != len(totals.line_net_cents):
+        raise ValueError(mismatch)
+    for line, rate, cents in zip(lines, totals.rates, totals.line_net_cents, strict=True):
+        settlement = "ram:SpecifiedLineTradeSettlement"
+        taxes = line.findall(f"{settlement}/ram:ApplicableTradeTax", _NS)
+        if len(taxes) != 1:
+            raise ValueError(mismatch)
+        check_rate(taxes[0], rate)
+        amount_value(
+            f"{settlement}/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount",
+            cents,
+            line,
+        )
     if (
         value(f"{_SETTLEMENT}/ram:InvoiceCurrencyCode") != "EUR"
-        or value(f"{tax_group}/ram:CategoryCode") != ("E" if entry.tax_rate == 0 else "S")
         or value(f"{_AGREEMENT}/ram:BuyerTradeParty/ram:Name") != entry.customer
         or value(f"{_AGREEMENT}/ram:BuyerReference") != info.reference
         or value(f"{_SETTLEMENT}/ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString")
@@ -176,23 +207,25 @@ class AccountingZip:
             if xml is not None:
                 self._write(f"XML/{info.number}.xml", xml)
                 self._xml_count += 1
-            self._csv.writerow(
-                (
-                    info.number,
-                    document_type,
-                    info.issue_date.strftime("%d.%m.%Y"),
-                    entry.service_start.strftime("%d.%m.%Y"),
-                    entry.service_end.strftime("%d.%m.%Y"),
-                    _text_cell(entry.customer),
-                    _text_cell(info.reference),
-                    _text_cell(entry.related_number),
-                    _euros(info.net_cents),
-                    entry.tax_rate,
-                    _euros(info.tax_cents),
-                    _euros(info.gross_cents),
-                    pdf_path,
+            sign = -1 if info.original_id is not None else 1
+            for group in entry.totals.groups:
+                self._csv.writerow(
+                    (
+                        info.number,
+                        document_type,
+                        info.issue_date.strftime("%d.%m.%Y"),
+                        entry.service_start.strftime("%d.%m.%Y"),
+                        entry.service_end.strftime("%d.%m.%Y"),
+                        _text_cell(entry.customer),
+                        _text_cell(info.reference),
+                        _text_cell(entry.related_number),
+                        _euros(sign * group.net_cents),
+                        group.rate_percent.replace(".", ","),
+                        _euros(sign * group.tax_cents),
+                        _euros(sign * (group.net_cents + group.tax_cents)),
+                        pdf_path,
+                    )
                 )
-            )
             self._count += 1
         except Exception:
             self.close()

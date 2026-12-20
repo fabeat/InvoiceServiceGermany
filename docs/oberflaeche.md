@@ -117,6 +117,11 @@ Je nach Berechtigung stehen **Ausstellerprofil**, **Archivierung** und
 **E-Mail-Versand** zur Verfügung. Der erste zugelassene Bereich öffnet sich
 direkt. Ohne Einstellungsrechte ist der Firmenname kein Link.
 
+Unter **Ausstellerprofil → Steuern und Zahlung** den **Standardsteuersatz**
+auswählen. **Keine Vorgabe** verwendet bei ausgewiesener Umsatzsteuer
+den Regelsatz. **Eigener Satz** akzeptiert Komma oder Punkt und bis zu
+zwei Nachkommastellen. Bei der Kleinunternehmerregelung entfällt die Auswahl.
+
 Unter **Ausstellerprofil** (`/ui/issuer`) im Abschnitt **Gestaltung** eine
 Vorlage auswählen. Für die Akzentfarbe das Farbfeld öffnen oder einen
 Hex-Wert wie `#203C68` eingeben. **Zurücksetzen** stellt die Farbe der
@@ -150,6 +155,13 @@ prüfen.
 - Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
   Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
   oder Archivierung ist, führt ein Link zum laufenden Vorgang.
+
+**Wie im Profil** übernimmt für jede Position die aktuelle Vorgabe.
+Abweichende Sätze bleiben bei einem Wechsel der Vorgabe erhalten. Vor
+der Ausstellung die neue Vorschau prüfen. Bei den festen Sätzen für
+Land- und Forstwirtschaft und bei eigenen Werten die Gültigkeit selbst
+prüfen. Die [Steuersatzregeln](vertraege.md#steuersätze) beschreiben
+die automatische Zuordnung und die Grenzen der Prüfung.
 
 Neue Rechnungen übernehmen die Gestaltung aus dem Ausstellerprofil.
 Unter **Gestaltung für diese Rechnung anpassen** können Sie für einen

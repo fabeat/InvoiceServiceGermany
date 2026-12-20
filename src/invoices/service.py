@@ -1,5 +1,6 @@
 import hashlib
 from datetime import date, timedelta
+from decimal import Decimal
 from io import BytesIO
 
 from PIL import Image
@@ -31,18 +32,32 @@ def _prepare_attachments(request: InvoiceRequest) -> InvoiceRequest:
     return request.model_copy(update={"attachments": prepared})
 
 
+class UnsupportedTaxGroup(calculation.InvalidLines):
+    """A correctly calculated group that the bundled CII rules cannot represent."""
+
+
 def prepare_preview(request: InvoiceRequest, issuer: IssuerSnapshot, today: date) -> Preview:
     if "template" not in request.model_fields_set:
         request = request.model_copy(update={"template": issuer.profile.invoice_template})
     days = request.payment_terms_days
     if days is None:
         days = issuer.profile.payment_terms_days
+    totals = calculate(request, issuer.profile)
+    # The pinned Factur-X BR-CO-17 rounds the rate to an integer for its zero-rate
+    # branch. Reject only incompatible groups, before the user approves a preview.
+    for group in totals.groups:
+        if Decimal(group.rate_percent) < Decimal("0.5") and group.tax_cents >= 50:
+            raise UnsupportedTaxGroup(
+                "Tax group incompatible with BR-CO-17",
+                line_index=totals.rates.index(group.rate_percent),
+                field="tax_rate",
+            )
     return Preview(
         request=_prepare_attachments(request),
         issuer=issuer,
         issue_date=today,
         due_date=today + timedelta(days=days),
-        totals=calculate(request, issuer.profile),
+        totals=totals,
     )
 
 

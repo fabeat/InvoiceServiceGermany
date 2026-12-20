@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from invoices.contracts import InvoiceView, Record
+from invoices.contracts import CalculatedInvoice, InvoiceView, Record
 from invoices.errors import Error
 
 NUMBER_PATTERN = r"RE-([0-9]{4})-([0-9]{6,})"
@@ -80,7 +80,7 @@ class ExportEntry:
     customer: str
     service_start: date
     service_end: date
-    tax_rate: int
+    totals: CalculatedInvoice
     related_number: str | None
 
 

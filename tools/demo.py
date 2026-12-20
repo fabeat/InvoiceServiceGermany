@@ -16,11 +16,16 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 
 
-def run(directory: Path, small: bool, design: str, *, multipage: bool = False) -> None:
+def run(
+    directory: Path, small: bool, design: str, *, multipage: bool = False, mixed: bool = False
+) -> None:
     engine = engine_for(f"sqlite:///{directory / 'demo.db'}")
     migrate(engine)
     profile = json.loads((EXAMPLES / "issuer.json").read_text())
-    payload = json.loads((EXAMPLES / "invoice.json").read_text())
+    source = "invoice-mixed.json" if mixed else "invoice.json"
+    payload = json.loads((EXAMPLES / source).read_text())
+    if mixed:
+        profile["default_tax_rate"] = "7.8"
     payload["template"]["id"] = design
     if small:
         profile["tax_category"] = "small_business"
@@ -60,6 +65,11 @@ def run(directory: Path, small: bool, design: str, *, multipage: bool = False) -
             ):
                 raise ValueError("Invalid archive response")
             folder = ROOT / "data/demo" / profile["tax_category"]
+            if mixed:
+                folder /= "gemischt"
+                expected = 182800 if name == "rechnung" else -182800
+                if info["gross_cents"] != expected:
+                    raise ValueError("Unexpected mixed-rate total")
             if design != "classic":
                 folder /= design
             if multipage:
@@ -78,5 +88,8 @@ if __name__ == "__main__":
         for template in ("classic", "modern", "minimal", "plain"):
             with TemporaryDirectory() as work:
                 run(Path(work).resolve(), small_business, template)
+    for template in ("classic", "modern", "minimal", "plain"):
+        with TemporaryDirectory() as work:
+            run(Path(work).resolve(), False, template, mixed=True)
     with TemporaryDirectory() as work:
         run(Path(work).resolve(), False, "plain", multipage=True)

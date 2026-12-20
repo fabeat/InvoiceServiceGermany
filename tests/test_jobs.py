@@ -27,7 +27,9 @@ PDF = b"%PDF-1.7\nSynthetic validated invoice\n%%EOF"
 
 
 @pytest.fixture
-def prepared(engine: Engine, examples: Path) -> Preview:
+def prepared(engine: Engine, examples: Path, monkeypatch: pytest.MonkeyPatch) -> Preview:
+    # P3 fixtures simulate the revision that could still render legacy reservations.
+    monkeypatch.setattr("invoices.domain.calculation.TAX_RULE_REVISION", "de-1")
     profile = Issuer.model_validate_json((examples / "issuer.json").read_text())
     request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_text())
     with Session(engine) as session, session.begin():

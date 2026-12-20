@@ -117,7 +117,7 @@ def export_entry(
         customer=saved.request.customer.name,
         service_start=saved.request.service_period.start,
         service_end=saved.request.service_period.end,
-        tax_rate=totals.tax_rate_percent,
+        totals=totals,
         related_number=related.number if related is not None else None,
     )
 

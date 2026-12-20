@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% from "design.html" import design %}
+{% from "tax-rate.html" import tax_rate %}
 {% block title %}Neue Rechnung{% endblock %}
 {% block assets %}<link rel="stylesheet" href="/ui/design.css">{% endblock %}
 {% block content %}
@@ -15,7 +16,7 @@
   <noscript><div class="notice notice-error">Für die Eingabe und Vorschau muss JavaScript aktiviert sein.</div></noscript>
   <div id="recovery" class="notice notice-info" role="status" hidden></div>
   <div id="editor-workspace" class="editor-workspace">
-  <form id="invoice-form" inert method="post" action="/ui/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}">
+  <form id="invoice-form" inert method="post" action="/ui/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}" data-default-tax-rate='{{ default_tax_rate | tojson }}'>
     <div class="editor-toolbar">
       <div class="mode-switch" role="group" aria-label="Eingabemethode">
         <button type="button" class="mode-button active" data-mode="form" aria-pressed="true">Formular</button>
@@ -23,6 +24,7 @@
       </div>
       <span class="toolbar-note">{{ icon('lock', 15) }} Geschützte Eingabe</span>
     </div>
+    <p id="tax-update" class="notice notice-info" role="status" hidden></p>
     <div id="form-fields">
       <section class="panel form-panel">
         <div class="panel-heading"><div class="section-title"><span class="section-number">01</span><div><h2>Rechnungsempfänger</h2><p>Anschrift und Empfängerart</p></div></div></div>
@@ -57,6 +59,7 @@
               <div class="field"><label>Menge<input data-line="quantity" required inputmode="decimal" value="1" maxlength="11"></label></div>
               <div class="field"><label>Einheit<select data-line="unit"><option value="HUR">Stunden</option><option value="C62">Stück</option></select></label></div>
               <div class="field"><label>Einzelpreis netto (€)<input data-line="price" required inputmode="decimal" placeholder="0,00"></label></div>
+              {{ tax_rate() }}
             </div>
           </div>
         </template>

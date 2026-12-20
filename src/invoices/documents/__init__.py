@@ -29,6 +29,7 @@ _TEMPLATES = {
         _DIRECTORY / "classic.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "tax.typ",
         _DIRECTORY / "annex.typ",
     ),
     "modern": (
@@ -36,6 +37,7 @@ _TEMPLATES = {
         _DIRECTORY / "standard.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "tax.typ",
         _DIRECTORY / "annex.typ",
     ),
     "plain": (
@@ -43,6 +45,7 @@ _TEMPLATES = {
         _DIRECTORY / "standard.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "tax.typ",
         _DIRECTORY / "annex.typ",
     ),
     "minimal": (
@@ -50,6 +53,7 @@ _TEMPLATES = {
         _DIRECTORY / "standard.typ",
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
+        _DIRECTORY / "tax.typ",
         _DIRECTORY / "annex.typ",
     ),
 }
@@ -152,13 +156,27 @@ def _payload(preview: Preview) -> dict[str, Any]:
                 + (" Std." if line.unit == "HUR" else " Stk."),
                 "unit_price": _money(line.unit_net_cents),
                 "net": _money(net),
+                "rate": rate.replace(".", ","),
             }
-            for line, net in zip(preview.request.lines, preview.totals.line_net_cents, strict=True)
+            for line, net, rate in zip(
+                preview.request.lines,
+                preview.totals.line_net_cents,
+                preview.totals.rates,
+                strict=True,
+            )
         ],
         "net": _money(preview.totals.net_cents),
         "tax": _money(preview.totals.tax_cents),
         "gross": _money(preview.totals.gross_cents),
-        "tax_rate": preview.totals.tax_rate_percent,
+        "mixed": len(preview.totals.groups) > 1,
+        "groups": [
+            {
+                "rate": group.rate_percent.replace(".", ","),
+                "net": _money(group.net_cents),
+                "tax": _money(group.tax_cents),
+            }
+            for group in preview.totals.groups
+        ],
         "small_business": issuer.tax_category == "small_business",
     }
 

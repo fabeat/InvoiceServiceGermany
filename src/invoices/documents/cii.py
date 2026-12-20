@@ -83,8 +83,8 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
         _ram(note, "Content", f"Stornogrund: {snapshot.original.reason}")
 
     transaction = ET.SubElement(root, "rsm:SupplyChainTradeTransaction")
-    for index, (line, net) in enumerate(
-        zip(request.lines, totals.line_net_cents, strict=True), start=1
+    for index, (line, net, rate) in enumerate(
+        zip(request.lines, totals.line_net_cents, totals.rates, strict=True), start=1
     ):
         item = _ram(transaction, "IncludedSupplyChainTradeLineItem")
         _ram(_ram(item, "AssociatedDocumentLineDocument"), "LineID", str(index))
@@ -104,7 +104,7 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
         tax = _ram(settlement, "ApplicableTradeTax")
         _ram(tax, "TypeCode", "VAT")
         _ram(tax, "CategoryCode", category)
-        _ram(tax, "RateApplicablePercent", str(totals.tax_rate_percent))
+        _ram(tax, "RateApplicablePercent", rate)
         _ram(
             _ram(settlement, "SpecifiedTradeSettlementLineMonetarySummation"),
             "LineTotalAmount",
@@ -141,14 +141,15 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
         payment = _ram(settlement, "SpecifiedTradeSettlementPaymentMeans")
         _ram(payment, "TypeCode", "58")
         _ram(_ram(payment, "PayeePartyCreditorFinancialAccount"), "IBANID", issuer.iban)
-    tax = _ram(settlement, "ApplicableTradeTax")
-    _ram(tax, "CalculatedAmount", _money(totals.tax_cents))
-    _ram(tax, "TypeCode", "VAT")
-    if exempt:
-        _ram(tax, "ExemptionReason", _EXEMPTION)
-    _ram(tax, "BasisAmount", _money(totals.net_cents))
-    _ram(tax, "CategoryCode", category)
-    _ram(tax, "RateApplicablePercent", str(totals.tax_rate_percent))
+    for group in totals.groups:
+        tax = _ram(settlement, "ApplicableTradeTax")
+        _ram(tax, "CalculatedAmount", _money(group.tax_cents))
+        _ram(tax, "TypeCode", "VAT")
+        if exempt:
+            _ram(tax, "ExemptionReason", _EXEMPTION)
+        _ram(tax, "BasisAmount", _money(group.net_cents))
+        _ram(tax, "CategoryCode", category)
+        _ram(tax, "RateApplicablePercent", group.rate_percent)
     period = _ram(settlement, "BillingSpecifiedPeriod")
     _date(_ram(period, "StartDateTime"), request.service_period.start)
     _date(_ram(period, "EndDateTime"), request.service_period.end)

@@ -9,7 +9,7 @@ class Error(Record):
     )
     message: str = Field(
         description="Verständliche Fehlerbeschreibung auf Deutsch.",
-        examples=["Bitte prüfen Sie Steuerkategorie und Nettobeträge."],
+        examples=["Bitte prüfen Sie Steuerkategorie, Steuersatz und Nettobeträge."],
     )
     field: str | None = Field(
         description="Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null.",

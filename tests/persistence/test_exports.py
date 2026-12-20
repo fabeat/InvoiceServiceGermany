@@ -121,7 +121,7 @@ def test_auswahl_ist_einschliesslich_sortiert_und_ausstellergebunden(
         "RE-2026-000001",
     ]
     assert all(eintrag.customer for eintrag in auswahl.entries)
-    assert all(eintrag.tax_rate == 19 for eintrag in auswahl.entries)
+    assert all(eintrag.totals.tax_rate_percent == 19 for eintrag in auswahl.entries)
     assert all(eintrag.service_start <= eintrag.service_end for eintrag in auswahl.entries)
     assert (
         len(select_entries(engine, zweiter.issuer_id, date(2026, 3, 1), date(2026, 3, 31)).entries)
@@ -216,7 +216,7 @@ def test_steuer_und_positionen_werden_aus_dem_belegstand_berechnet(
             .encode()
         )
     auswahl = select_entries(engine, erster.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
-    assert [eintrag.tax_rate for eintrag in auswahl.entries] == [16, 19]
+    assert [eintrag.totals.tax_rate_percent for eintrag in auswahl.entries] == [16, 19]
     assert [problem.number for problem in auswahl.issues] == [
         "RE-2026-000003",
         "RE-2026-000004",

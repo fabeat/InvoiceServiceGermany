@@ -17,6 +17,10 @@
       ],
       "type": "string"
     },
+    "TaxRate": {
+      "pattern": "^(?:standard|reduced|100(?:[.]0{1,2})?|[1-9][0-9]?(?:[.][0-9]{1,2})?|0[.](?:[1-9][0-9]?|0[1-9]))(?![\\s\\S])",
+      "type": "string"
+    },
     "Template": {
       "additionalProperties": false,
       "properties": {
@@ -72,6 +76,23 @@
       ],
       "title": "Country",
       "type": "string"
+    },
+    "default_tax_rate": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaxRate"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
+      "examples": [
+        "standard",
+        "reduced",
+        "7.8"
+      ]
     },
     "default_template": {
       "anyOf": [

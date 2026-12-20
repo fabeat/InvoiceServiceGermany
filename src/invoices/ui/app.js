@@ -1,5 +1,6 @@
 import { createDesign } from "./design.js";
 import { fieldLabel, postInvoice, postJson, RequestError, showMessage } from "./http.js";
+import { createTaxRate, validRate } from "./tax-rate.js";
 
 function goToInvoice(view) {
   if (!view || typeof view.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id)) {
@@ -142,6 +143,9 @@ if (invoiceForm) {
   const templateIds = new Set(Array.from(invoiceForm.querySelectorAll('input[name="template"]'), input => input.value));
   let operationKey = null;
   let taxCategory = invoiceForm.dataset.taxCategory;
+  let defaultTaxRate = JSON.parse(invoiceForm.dataset.defaultTaxRate);
+  const lineRates = new WeakMap();
+  const taxUpdate = document.getElementById("tax-update");
   let mode = "form";
   let revision = 0;
   let previewUrl = null;
@@ -324,6 +328,10 @@ if (invoiceForm) {
     if (line) {
       const item = lines.querySelectorAll(".line-item")[Number(line[1])];
       if (line[2] === "tax_category") return null;
+      if (line[2] === "tax_rate") {
+        return item?.querySelector('[data-line="tax_rate_custom"]:not([disabled])') ||
+          item?.querySelector('[data-line="tax_rate_mode"]') || null;
+      }
       const field = line[2] === "unit_net_cents" ? "price" : line[2] || "quantity";
       return item?.querySelector(`[data-line="${field}"]`) || null;
     }
@@ -407,7 +415,7 @@ if (invoiceForm) {
     }
   }
 
-  async function refreshSettings(updateTax = false) {
+  async function refreshSettings(updateTax = false, beforePreview = false) {
     if (!settingsRequest) {
       settingsRequest = (async () => {
         const response = await fetch("/ui/form-settings", { cache: "no-store", redirect: "error" });
@@ -419,10 +427,24 @@ if (invoiceForm) {
     }
     try {
       const settings = await settingsRequest;
-      const changed = updateTax && taxCategory !== settings.tax_category;
-      if (updateTax) {
+      if (!updateTax && (uncertainIssue || dialogBusy || issueDialog.open)) return false;
+      const changed = taxCategory !== settings.tax_category;
+      const applyCategory = updateTax || beforePreview;
+      const rateChanged = (!changed || applyCategory) && defaultTaxRate !== (settings.default_tax_rate ?? null);
+      if (updateTax || (changed && applyCategory) || rateChanged) {
         taxCategory = settings.tax_category;
+        defaultTaxRate = settings.default_tax_rate ?? null;
         document.getElementById("terms").placeholder = `Standard · ${settings.payment_terms_days} Tage`;
+        for (const item of lines.querySelectorAll(".line-item")) {
+          const control = lineRates.get(item);
+          control.setDefault(defaultTaxRate);
+          control.enable(taxCategory === "standard");
+        }
+        if ((changed && applyCategory) || rateChanged) {
+          if (updateTax) clearPreview();
+          else invalidate();
+          showMessage(taxUpdate, "Die Steuervorgaben im Ausstellerprofil wurden aktualisiert. Bitte prüfen Sie die Positionen. Ihre Eingaben bleiben erhalten.");
+        }
       }
       const sameTemplate = settings.template?.id === defaultTemplate?.id &&
         (settings.template?.accent ?? null) === (defaultTemplate?.accent ?? null);
@@ -430,13 +452,16 @@ if (invoiceForm) {
         defaultTemplate = settings.template;
         if (!designOverridden) {
           design.set(defaultTemplate);
-          if (mode === "form") invalidate();
+          if (mode === "form") {
+            if (updateTax) clearPreview();
+            else invalidate();
+          }
         }
         showMessage(designUpdate, !designOverridden && mode === "form"
           ? "Die Gestaltungsvorgabe wurde aus dem Ausstellerprofil aktualisiert."
           : "Die Gestaltungsvorgabe im Ausstellerprofil wurde geändert. Ihre Eingabe bleibt erhalten.");
       }
-      return changed;
+      return changed && applyCategory;
     } finally {
       settingsRequest = null;
     }
@@ -456,7 +481,7 @@ if (invoiceForm) {
       try {
         changed = await refreshSettings(true);
         if (changed) {
-          const category = taxCategory === "standard" ? "Regelbesteuerung" : "Kleinunternehmerregelung";
+          const category = taxCategory === "standard" ? "Umsatzsteuer ausweisen" : "Kleinunternehmerregelung";
           const jsonHint = mode === "json" ? " Bitte prüfen Sie die Steuerkategorie in der JSON-Eingabe." : "";
           message = `Die Steuerkategorie wurde geändert (${category}).${jsonHint} ${message}`;
         }
@@ -502,6 +527,15 @@ if (invoiceForm) {
       price: line.unit_net_cents ? (`${Math.floor(line.unit_net_cents / 100)},${String(line.unit_net_cents % 100).padStart(2, "0")}`) : ""
     };
     Object.entries(values).forEach(([name, value]) => { item.querySelector(`[data-line="${name}"]`).value = value; });
+    const rateRoot = item.querySelector("[data-tax-rate]");
+    const rate = createTaxRate(rateRoot, true);
+    rate.setDefault(defaultTaxRate);
+    rate.set(line.tax_rate);
+    rate.enable(taxCategory === "standard");
+    lineRates.set(item, rate);
+    if (Object.hasOwn(line, "tax_rate") && line.tax_rate === null) item.dataset.explicitNullRate = "true";
+    rateRoot.addEventListener("input", () => { delete item.dataset.explicitNullRate; });
+    rateRoot.addEventListener("change", () => { delete item.dataset.explicitNullRate; });
     item.querySelector(".remove-line").addEventListener("click", () => {
       if (uncertainIssue) return;
       item.remove();
@@ -575,13 +609,18 @@ if (invoiceForm) {
         field("details").setCustomValidity(error);
         throw new RequestError(error, 422, "invalid_input", `body.lines.${index}.details`);
       }
+      const rate = lineRates.get(item).read();
+      if (rate !== null && !validRate(rate)) {
+        throw new RequestError("Bitte prüfen Sie den Steuersatz der Position.", 422, "invalid_input", `body.lines.${index}.tax_rate`);
+      }
       return {
         description: field("description").value.trim(),
         ...(details.trim() ? { details } : {}),
         quantity: normalized,
         unit: field("unit").value,
         unit_net_cents: parsePrice(field("price"), allowBlank, index),
-        tax_category: taxCategory
+        tax_category: taxCategory,
+        ...(rate !== null ? { tax_rate: rate } : item.dataset.explicitNullRate && taxCategory === "standard" ? { tax_rate: null } : {})
       };
     });
     const template = designOverridden ? design.read() : undefined;
@@ -636,11 +675,12 @@ if (invoiceForm) {
           !(typeof template.accent === "string" && /^#[0-9a-f]{6}$/i.test(template.accent))) ||
         data.customer.country !== "DE" || !["business", "private"].includes(data.customer.capacity) ||
         !Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 100 ||
-        !data.lines.every(line => keys(line, ["description", "details", "quantity", "unit", "unit_net_cents", "tax_category"]) &&
+        !data.lines.every(line => keys(line, ["description", "details", "quantity", "unit", "unit_net_cents", "tax_category", "tax_rate"]) &&
           typeof line.description === "string" &&
           (line.details == null || (typeof line.details === "string" && line.details.trim() && !detailsError(line.details))) &&
           typeof line.quantity === "string" &&
           ["HUR", "C62"].includes(line.unit) && line.tax_category === taxCategory &&
+          (line.tax_rate == null || (taxCategory === "standard" && validRate(line.tax_rate))) &&
           Number.isSafeInteger(line.unit_net_cents) && line.unit_net_cents >= 0 && line.unit_net_cents <= 999999999) ||
         (days != null && (!Number.isInteger(days) || days < 0 || days > 365))) {
       throw new Error("Diese JSON-Daten lassen sich nicht vollständig im Formular darstellen.");
@@ -703,7 +743,9 @@ if (invoiceForm) {
   });
   function onEdit(event) {
     if (event.target.classList.contains("attachment-description") || event.target.classList.contains("strip-metadata")) return;
-    if (typeof event.target.setCustomValidity === "function") event.target.setCustomValidity("");
+    if (typeof event.target.setCustomValidity === "function" && event.target.dataset.line !== "tax_rate_custom") {
+      event.target.setCustomValidity("");
+    }
     if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
     invalidate();
   }
@@ -716,7 +758,12 @@ if (invoiceForm) {
     clearEditorError();
     previewBusy = true;
     try {
-      await refreshSettings();
+      if (await refreshSettings(false, true)) {
+        const category = taxCategory === "standard" ? "Umsatzsteuer ausweisen" : "Kleinunternehmerregelung";
+        const hint = mode === "json" ? " Bitte prüfen Sie die Steuerkategorie in der JSON-Eingabe." : "";
+        showEditorError(`Die Steuerkategorie wurde geändert (${category}).${hint} Bitte prüfen Sie die Positionen und erstellen Sie eine neue Vorschau.`, mode === "json" ? "json" : null);
+        return;
+      }
     } catch {
       showEditorError("Die Ausstellereinstellungen konnten nicht geladen werden. Bitte prüfen Sie die Anmeldung.");
       return;

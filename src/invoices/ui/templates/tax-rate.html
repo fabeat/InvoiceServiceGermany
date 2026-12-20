@@ -1,0 +1,18 @@
+{% macro tax_rate(profile=false) %}
+  <div class="tax-rate field span-all" data-tax-rate {% if profile %}id="issuer-tax-rate"{% endif %}>
+    <label>{{ "Standardsteuersatz" if profile else "Steuersatz" }}
+      <select data-line="tax_rate_mode" {% if profile %}id="issuer-tax-rate-mode"{% endif %}>
+        {% if profile %}<option value="">Keine Vorgabe</option>{% else %}<option value="">Wie im Profil</option>{% endif %}
+        <option value="standard">Regelsatz · 19 % (2020 zeitweise 16 %)</option>
+        <option value="reduced">Ermäßigter Satz · 7 % (2020 zeitweise 5 %)</option>
+        <option value="7.8">Landwirtschaft · 7,8 %</option>
+        <option value="5.5">Forstwirtschaft · 5,5 %</option>
+        <option value="custom">Eigener Satz</option>
+      </select>
+    </label>
+    <label class="tax-rate-custom" hidden>Eigener Steuersatz in Prozent
+      <input data-line="tax_rate_custom" {% if profile %}id="issuer-tax-rate-custom"{% endif %} inputmode="decimal" placeholder="z. B. 8,25">
+    </label>
+    <small class="field-help tax-rate-help" data-rate-help>Regel- und ermäßigter Satz richten sich nach dem Leistungszeitraum.</small>
+  </div>
+{% endmacro %}

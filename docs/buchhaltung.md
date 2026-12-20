@@ -12,11 +12,11 @@
    Ausgabeformat. Erste Ausgabe ist ein unverschlüsseltes ZIP mit unveränderten
    Original-PDFs einschließlich Anlagen, CSV und Manifest mit Prüfsummen.
    Auf Wunsch das im PDF enthaltene Original-XML separat aufnehmen.
-   Eine Zeile je Beleg mit Nummer, Art, Datum, Leistungszeitraum, Empfänger,
+   Eine Zeile je Beleg und Steuersatz mit Nummer, Art, Datum, Leistungszeitraum, Empfänger,
    Referenzen, Netto, Steuersatz, Steuer, Brutto und PDF-Pfad.
 3. **Vollständigkeit.** Eine Rechnung vom März über 119 EUR bleibt im März.
    Ihr Vollstorno vom April erscheint im April mit −119 EUR und Originalbezug.
-   Eine Neuausstellung erhält eine eigene Zeile mit Bezug zum ersetzten Beleg.
+   Eine Neuausstellung verweist auf den ersetzten Beleg.
    Kein ZIP bei offenen Archivierungen oder fehlenden bzw. ungeprüften
    Originalen. Betroffene Belegnummern und Gründe gemeinsam melden.
    Nach dem Abruf die temporäre Datei verwerfen. Pro Unternehmen nur Verlauf
@@ -91,7 +91,16 @@ ausgewählten Belege, unabhängig von Seiten und Suchfiltern.
 
 Die CSV ist nach Ausstellungsdatum und Belegfolge sortiert. Belegart und
 Bezugsbeleg unterscheiden Storno und Neuausstellung. Der Steuersatz ist in
-Prozent angegeben. Freie Textfelder mit möglichem Formelanfang erhalten für
+Prozent mit Dezimalkomma angegeben. Pro Beleg steht eine Zeile für jeden
+unterschiedlichen Steuersatz in der CSV. Netto, Steuer und Brutto beziehen
+sich jeweils auf diese Gruppe. Beim Vollstorno stehen die Beträge mit
+umgekehrtem Vorzeichen in der CSV. Die Belegnummer und der PDF-Pfad
+können sich daher wiederholen. PDF und optionales XML kommen je Beleg
+nur einmal im ZIP vor. Die Anzahl im Manifest zählt Belege. Für die
+[Beispielrechnung](vertraege.md#beispiel-mit-zwei-steuergruppen) mit
+Profilvorgabe 7,8 % entstehen zwei CSV-Zeilen und eine Rechnung.
+
+Freie Textfelder mit möglichem Formelanfang erhalten für
 Tabellenprogramme ein vorangestelltes Apostroph. Die Originaldaten bleiben
 im ZUGFeRD-Beleg erhalten. Das Manifest enthält keine Prüfsumme über sich
 selbst. Die Prüfsumme des gesamten ZIP steht im HTTP-Header `Content-Digest`
@@ -105,7 +114,7 @@ nicht mit. Bereits in der Übersicht werden bekannte Status- und Datenfehler
 gemeldet. Mit **Alle Originale prüfen** lassen sich auch bei einer noch laufenden
 Archivierung weitere fehlende oder beschädigte Originale erkennen. Die
 Prüfung erzeugt weder ein ZIP noch einen Verlaufseintrag. Vor der Ausgabe
-vergleicht der Dienst die gespeicherten Positionsbeträge, den Steuersatz
+vergleicht der Dienst die gespeicherten Positionsbeträge, die Sätze und Steuergruppen
 und die Summen mit der Berechnung aus den damaligen Beleg- und Ausstellerdaten.
 Vollstornos müssen mit dem Original übereinstimmen, auch wenn dieses außerhalb
 des gewählten Zeitraums liegt. Neuausstellungen dürfen andere Beträge haben.

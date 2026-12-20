@@ -78,6 +78,20 @@
           <div><dt>Umsatzsteuer</dt><dd>{{ invoice.tax_cents|money }}</dd></div>
           <div class="total-row"><dt>Bruttobetrag</dt><dd>{{ invoice.gross_cents|money }}</dd></div>
         </dl>
+        {% if snapshot %}
+        <div class="tax-groups" aria-labelledby="tax-groups-title">
+          <h3 id="tax-groups-title">Umsatzsteuer nach Satz</h3>
+          {% for group in snapshot.totals.groups %}
+          <div class="tax-group">
+            <strong>{{ group.rate_percent | replace('.', ',') }} %{% if snapshot.issuer.profile.tax_category == 'small_business' %} · Kleinunternehmerregelung{% endif %}</strong>
+            <dl class="totals">
+              <div><dt>Netto</dt><dd>{{ (0 - group.net_cents if invoice.original_id else group.net_cents)|money }}</dd></div>
+              <div><dt>Umsatzsteuer</dt><dd>{{ (0 - group.tax_cents if invoice.original_id else group.tax_cents)|money }}</dd></div>
+            </dl>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
       </div>
     </aside>
   </div>
@@ -85,13 +99,14 @@
   <section class="panel positions-panel">
     <div class="panel-heading"><div><h2>Positionen</h2><p>Angaben aus dem gespeicherten Auftrag</p></div></div>
     <div class="table-scroll"><table>
-      <thead><tr><th scope="col">Bezeichnung</th><th scope="col">Menge</th><th scope="col">Einheit</th><th scope="col" class="amount">Netto</th></tr></thead>
+      <thead><tr><th scope="col">Bezeichnung</th><th scope="col">Menge</th><th scope="col">Einheit</th><th scope="col">Steuersatz</th><th scope="col" class="amount">Netto</th></tr></thead>
       <tbody>
         {% for line in snapshot.request.lines %}
         <tr>
           <td class="position-text"><strong>{{ line.description }}</strong>{% if line.details is defined and line.details %}<div class="position-details">{{ line.details }}</div>{% endif %}</td>
           <td data-label="Menge">{{ line.quantity }}</td>
           <td data-label="Einheit">{% if line.unit == 'HUR' %}Stunden{% else %}Stück{% endif %}</td>
+          <td data-label="Steuersatz">{{ snapshot.totals.rates[loop.index0] | replace('.', ',') }} %</td>
           <td class="amount nowrap" data-label="Netto">{{ (0 - snapshot.totals.line_net_cents[loop.index0] if invoice.original_id else snapshot.totals.line_net_cents[loop.index0])|money }}</td>
         </tr>
         {% endfor %}

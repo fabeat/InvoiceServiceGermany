@@ -286,3 +286,23 @@ def test_rendererfehler_bleibt_lokal_und_verraet_keine_daten(api, invoice, monke
     assert_problem(response, 500, "preview_failed")
     assert "vertrauliche Rechnung" not in response.text
     assert client.get("/v1/issuer", headers=headers(tokens["a"])).json()["version"] == 1
+
+
+def test_small_rate_checks_group_before_approval(api, invoice) -> None:
+    client, tokens = api
+    token = tokens["a"]
+    line = invoice["lines"][0] | {"quantity": "1", "unit_net_cents": 245000, "tax_rate": "0.01"}
+    invoice["lines"] = [line, line.copy()]
+    preview = "/v1/invoices/preview"
+    assert client.post(preview, json=invoice, headers=headers(token)).is_success
+    invoice["lines"][1]["unit_net_cents"] = 255000
+    for url in (preview, "/v1/invoices"):
+        result = client.post(
+            url, json=invoice, headers=headers(token, **{"Idempotency-Key": "low-rate"})
+        )
+        assert_problem(result, 422, "invalid_lines")
+        assert result.json()["field"] == "body.lines.0.tax_rate"
+        assert "BR-CO-17" in result.json()["message"]
+    for row in invoice["lines"]:
+        row["tax_rate"] = "0.50"
+    assert client.post(preview, json=invoice, headers=headers(token)).is_success

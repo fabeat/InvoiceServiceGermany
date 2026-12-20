@@ -387,8 +387,8 @@ Das Downgrade verweigert das Verwerfen gespeicherter Archivwahlen.
 
 `just proof` prüft den [Referenzfall](../tools/proof.py) und durchläuft
 die [FastAPI-Routen](../tools/demo.py) mit einer temporären SQLite-Datenbank
-je Steuerfall. Für Regelbesteuerung und Kleinunternehmer entstehen Rechnung
-und Vollstorno in allen vier Vorlagen unter `data/demo/`. Der Lauf enthält
+je Steuerfall. Für Regelbesteuerung, Mischbelege und Kleinunternehmer
+entstehen Rechnung und Vollstorno in allen vier Vorlagen unter `data/demo/`. Der Lauf enthält
 auch mehrseitige Belege mit Positionsbeschreibungen. Alle Beispiele sind
 synthetisch.
 

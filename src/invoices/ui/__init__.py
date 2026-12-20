@@ -255,6 +255,10 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     def design_script() -> Response:
         return asset("design.js", "text/javascript")
 
+    @router.get("/tax-rate.js")
+    def tax_rate_script() -> Response:
+        return asset("tax-rate.js", "text/javascript")
+
     @router.get("/design.css")
     def design_style() -> Response:
         return asset("design.css", "text/css")
@@ -500,6 +504,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             today=today,
             defaults=_defaults(user, today),
             scope=user.scope,
+            default_tax_rate=user.issuer.profile.default_tax_rate,
             casefold=_attachment_casefold(),
         )
 
@@ -513,6 +518,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
                 "scope": user.scope,
                 "template": profile.invoice_template.model_dump(),
                 "tax_category": profile.tax_category,
+                "default_tax_rate": profile.default_tax_rate,
                 "payment_terms_days": profile.payment_terms_days,
             },
             headers={"Cache-Control": "no-store"},

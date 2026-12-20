@@ -114,12 +114,20 @@ von Schritt 2 entsteht ein weiteres Testunternehmen.
 ### Fachliche Grenzen
 
 Der Dienst verarbeitet inländische Leistungen in Euro mit Nettopreisen in Cent,
-Mengen in Stunden oder Stück und bis zu vier Nachkommastellen. Alle Positionen
-verwenden dieselbe Steuerkategorie wie der Aussteller. Unterstützt sind
-Regelbesteuerung und Kleinunternehmer. Bei Regelbesteuerung rechnet der Dienst
-ab 2007 mit 19 %, im zweiten Halbjahr 2020 mit 16 %. Zeiträume über einen
-Satzwechsel hinweg werden abgewiesen. Die steuerliche Einordnung und der
-Leistungszeitpunkt liegen in der Verantwortung des Ausstellers.
+Mengen in Stunden oder Stück und bis zu vier Nachkommastellen.
+
+Den **Standardsteuersatz** legen Sie im Ausstellerprofil fest. Jede Position
+kann den Standard übernehmen oder einen eigenen Satz verwenden. Zur Auswahl
+stehen der Regel- und der ermäßigte Satz, feste Werte für Land- und Forstwirtschaft
+(7,8 % und 5,5 %) und eine eigene Eingabe. Die [Beispielrechnung](examples/invoice-mixed.json)
+zeigt mehrere Sätze. Der Dienst rundet die Umsatzsteuer einmal je Steuersatz
+und weist die Gruppen in PDF, ZUGFeRD-XML und Buchhaltungsexport aus.
+
+Die [Regeln für Steuersätze](docs/vertraege.md#steuersätze) erläutern historische
+Sätze, feste Prozentsätze und die Grenzen der Dokumentprüfung. Die Zuordnung zum
+Umsatz und die Gültigkeit im Leistungszeitraum prüft der Aussteller. Bei der
+Kleinunternehmerregelung ist die Satzauswahl gesperrt. Weitere Steuerbefreiungen,
+Nullsteuersatz und Reverse Charge werden derzeit nicht unterstützt.
 
 ## Mitarbeit
 
