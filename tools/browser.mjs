@@ -411,6 +411,7 @@ async function checkArchiveCancel(page) {
 
 async function checkSmtp(page) {
   await page.locator('a[href="/ui/smtp"]').click();
+  await page.waitForLoadState("load");
   await checkWidth(page, 320, 740);
   assert.equal(await page.locator("#smtp-mode").inputValue(), "disabled");
   await page.locator("#smtp-mode").selectOption("company");
@@ -987,9 +988,11 @@ async function main() {
     await page.goto(`${server.origin}/ui/`);
     assert.equal(await page.locator('a[href="/ui/archive"], a[href="/ui/smtp"]').count(), 0);
     await page.locator("a.issuer-chip").click();
+    await page.waitForLoadState("load");
     const settings = page.locator(".settings-nav");
     assert.equal(await settings.locator('[aria-current="page"]').innerText(), "Ausstellerprofil");
     await settings.locator('a[href="/ui/archive"]').click();
+    await page.waitForLoadState("load");
     assert.equal(await settings.locator('[aria-current="page"]').innerText(), "Archivierung");
     await checkWidth(page, 320, 740);
     const archive = page.locator("#archive-mode");
