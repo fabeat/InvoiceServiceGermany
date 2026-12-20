@@ -55,9 +55,7 @@ def binary_headers(disposition: str, example: str) -> dict[str, Any]:
     }
 
 
-type InvoiceId = Annotated[
-    UUID, Path(description="ID des Belegs im Unternehmen des API-Schlüssels.")
-]
+type InvoiceId = Annotated[UUID, Path(description="ID des Belegs im ausgewählten Unternehmen.")]
 
 type Key = Annotated[
     str,
@@ -177,9 +175,16 @@ def download(
 
 
 def billing_routes(
-    db: Engine, archive: LocalArchive, authorize: Callable[[Scope], Callable[..., IssuerSnapshot]]
+    db: Engine,
+    archive: LocalArchive,
+    authorize: Callable[[Scope], Callable[..., IssuerSnapshot]],
+    prefix: str = "/v1",
 ) -> APIRouter:
-    router = APIRouter(prefix="/v1/invoices")
+    router = APIRouter(prefix=prefix + "/invoices")
+
+    def invoice_path(request: Request) -> str:
+        return prefix.format(**request.path_params) + "/invoices"
+
     reader = Depends(authorize("invoice:read"))
 
     location = {"description": "Relative URL für die Statusabfrage.", "schema": {"type": "string"}}
@@ -211,6 +216,7 @@ def billing_routes(
             "Rechnung verbindlich ausstellen",
             "Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.",
             example=INVOICE_EXAMPLE,
+            api_prefix=prefix,
             multipart_model=IssueRequest,
         ),
     )
@@ -233,6 +239,7 @@ def billing_routes(
             key,
             bind(request, payload),
             expected=expected,
+            prefix=invoice_path(request),
         )
 
     @router.post(
@@ -257,7 +264,15 @@ def billing_routes(
         if payload.email_to and "invoice:send" not in request.state.scopes:
             raise Problem(403, "forbidden", "Die Versandberechtigung fehlt.")
         return dispatch(
-            db, archive, request.state.actor, response, issuer, key, payload, original_id=invoice_id
+            db,
+            archive,
+            request.state.actor,
+            response,
+            issuer,
+            key,
+            payload,
+            original_id=invoice_id,
+            prefix=invoice_path(request),
         )
 
     sender = Depends(authorize("invoice:send"))
@@ -289,7 +304,7 @@ def billing_routes(
         issuer: Annotated[IssuerSnapshot, sender],
     ) -> DeliveryView:
         response.headers["Cache-Control"] = "no-store"
-        response.headers["Location"] = f"/v1/invoices/{invoice_id}/deliveries"
+        response.headers["Location"] = f"{invoice_path(request)}/{invoice_id}/deliveries"
         return mailing.enqueue(db, issuer.issuer_id, invoice_id, request.state.actor, key, payload)
 
     @router.get(

@@ -39,9 +39,9 @@ def test_vorschau_und_veraltete_nummer_schreiben_nichts(
         with Session(engine) as session:
             # Pending changes must not be flushed by a read or a rejected claim.
             session.add(IssuerRecord(id=uuid4(), current_version=1))
-            assert candidate_number(session, issuer_id, 2026) == "RE-2026-000001"
-            assert not claim_number(session, issuer_id, 2026, "RE-2026-000002")
-            assert not claim_number(session, issuer_id, 2026, "RE-2026-1")
+            assert candidate_number(session, issuer_id, 2026, "RE") == "RE-2026-000001"
+            assert not claim_number(session, issuer_id, 2026, "RE-2026-000002", "RE")
+            assert not claim_number(session, issuer_id, 2026, "RE-2026-1", "RE")
     finally:
         event.remove(engine, "before_cursor_execute", keine_schreibabfrage)
 
@@ -54,9 +54,9 @@ def test_veraltete_nummer_aendert_bestehenden_zaehler_nicht(
 ) -> None:
     issuer_id, _ = aussteller
     with Session(engine) as session, session.begin():
-        assert claim_number(session, issuer_id, 2026, "RE-2026-000001")
-        assert candidate_number(session, issuer_id, 2026) == "RE-2026-000002"
-        assert not claim_number(session, issuer_id, 2026, "RE-2026-000001")
+        assert claim_number(session, issuer_id, 2026, "RE-2026-000001", "RE")
+        assert candidate_number(session, issuer_id, 2026, "RE") == "RE-2026-000002"
+        assert not claim_number(session, issuer_id, 2026, "RE-2026-000001", "RE")
     with Session(engine) as session:
         assert session.get_one(Counter, (issuer_id, 2026)).value == 1
 
@@ -68,13 +68,13 @@ def test_abbruch_rollt_neuen_und_bestehenden_zaehler_zurueck(
     issuer_id, _ = aussteller
     if vorhanden:
         with Session(engine) as session, session.begin():
-            assert claim_number(session, issuer_id, 2026, "RE-2026-000001")
+            assert claim_number(session, issuer_id, 2026, "RE-2026-000001", "RE")
     number = "RE-2026-000002" if vorhanden else "RE-2026-000001"
     with Session(engine) as session:
-        assert claim_number(session, issuer_id, 2026, number)
+        assert claim_number(session, issuer_id, 2026, number, "RE")
         session.rollback()
     with Session(engine) as session:
-        assert candidate_number(session, issuer_id, 2026) == number
+        assert candidate_number(session, issuer_id, 2026, "RE") == number
         counter = session.get(Counter, (issuer_id, 2026))
         assert (counter.value if counter else None) == (1 if vorhanden else None)
 
@@ -84,12 +84,12 @@ def test_aussteller_und_jahre_haben_getrennte_zaehler(
 ) -> None:
     first, second = aussteller
     with Session(engine) as session, session.begin():
-        assert claim_number(session, first, 2026, "RE-2026-000001")
-        assert claim_number(session, first, 2026, "RE-2026-000002")
-        assert claim_number(session, first, 2027, "RE-2027-000001")
-        assert claim_number(session, second, 2026, "RE-2026-000001")
+        assert claim_number(session, first, 2026, "RE-2026-000001", "RE")
+        assert claim_number(session, first, 2026, "RE-2026-000002", "RE")
+        assert claim_number(session, first, 2027, "RE-2027-000001", "RE")
+        assert claim_number(session, second, 2026, "RE-2026-000001", "RE")
     with Session(engine) as session:
-        assert candidate_number(session, first, 2026) == "RE-2026-000003"
-        assert candidate_number(session, first, 2027) == "RE-2027-000002"
-        assert candidate_number(session, second, 2026) == "RE-2026-000002"
-        assert candidate_number(session, second, 2027) == "RE-2027-000001"
+        assert candidate_number(session, first, 2026, "RE") == "RE-2026-000003"
+        assert candidate_number(session, first, 2027, "RE") == "RE-2027-000002"
+        assert candidate_number(session, second, 2026, "RE") == "RE-2026-000002"
+        assert candidate_number(session, second, 2027, "RE") == "RE-2027-000001"

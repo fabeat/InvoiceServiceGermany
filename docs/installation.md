@@ -49,6 +49,25 @@ den Dienst stoppen, Datenbank und Archiv konsistent sichern und die
 [Upgrade-Hinweise](entwicklung.md) beachten. Nur eine Instanz migrieren lassen.
 Ein Volume allein ersetzt weder Backups noch den Schutz vor Veränderungen.
 
+## Plattformbetrieb
+
+[Einrichtung und Aufrufe](plattformen.md) für Dienste mit mehreren Unternehmen.
+Migration `0009` ergänzt Plattformen, Zuordnungen, Schlüssel und Ereignisse.
+Vor dem Update die Datenbank und das Archiv wie oben beschrieben sichern.
+Bestehende Unternehmen bleiben eigenständig. Kein Benutzer erhält durch das
+Update zusätzliche Rechte. Ein Rückbau der Migration ist nach der ersten
+Plattformanlage gesperrt. Alle geöffneten Formulare nach dem Update neu laden.
+
+## Update auf konfigurierbare Rechnungspräfixe
+
+Bestehende Profile und Belege ohne Präfixfeld behalten `RE`. Das Präfix
+liegt im versionierten Profil. Für die Sperre zählen die vorhandenen
+Nummernvergaben aller Jahre. Es ist keine Datenmigration erforderlich.
+Vor der ersten Ausstellung das [Rechnungspräfix](vertraege.md#rechnungspräfix)
+prüfen und offene Vorschauen neu erstellen, da das Profil in den
+Fingerabdruck einfließt. Den Dienst und die CLI zusammen aktualisieren.
+Exportprogramme müssen Dateinamen mit abweichenden Präfixen unterstützen.
+
 ## Update auf Steuersätze je Position
 
 Für bestehende Profile ohne `default_tax_rate` bleibt der automatische

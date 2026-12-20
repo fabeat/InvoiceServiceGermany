@@ -4,12 +4,12 @@
 {% from "tax-rate.html" import tax_rate %}
 {% block title %}Ausstellerprofil{% endblock %}
 {% block assets %}
-  <link rel="stylesheet" href="/ui/issuer.css">
-  <link rel="stylesheet" href="/ui/design.css">
-  <script src="/ui/issuer.js" type="module"></script>
+  <link rel="stylesheet" href="{{ root }}/issuer.css">
+  <link rel="stylesheet" href="{{ root }}/design.css">
+  <script src="{{ root }}/issuer.js" type="module"></script>
 {% endblock %}
 {% block content %}
-  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <a class="back-link" href="{{ root }}/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
     <div>
       <p class="eyebrow"><span class="eyebrow-line"></span> Einstellungen</p>
@@ -21,11 +21,11 @@
   <noscript><div class="notice notice-error">Zum Speichern muss JavaScript aktiviert sein.</div></noscript>
   <div id="issuer-conflict" class="notice notice-error" role="alert" hidden>
     <span></span> Ihre Eingaben bleiben hier sichtbar.
-    <a class="text-link" href="/ui/issuer" target="_blank" rel="noopener">Aktuellen Stand in neuem Tab öffnen</a>
+    <a class="text-link" href="{{ root }}/issuer" target="_blank" rel="noopener">Aktuellen Stand in neuem Tab öffnen</a>
     und die Änderungen dort prüfen und übernehmen.
   </div>
   <div class="detail-grid issuer-settings" inert>
-    <form id="issuer-form" class="panel form-panel" method="post" action="/ui/issuer" autocomplete="off" data-default-tax-rate='{{ issuer.default_tax_rate | tojson }}'>
+    <form id="issuer-form" class="panel form-panel" method="post" action="{{ root }}/issuer" autocomplete="off" data-default-tax-rate='{{ issuer.default_tax_rate | tojson }}'>
       <div class="panel-heading"><div><h2>Firmenangaben</h2><p>Name und Anschrift in Deutschland</p></div></div>
       <div class="form-grid">
         <div class="field span-all"><label for="issuer-name">Name oder Firmenname</label><input id="issuer-name" name="name" value="{{ issuer.name }}" required maxlength="160"></div>
@@ -43,6 +43,14 @@
           </select>
         </div>
         {{ tax_rate(true) }}
+        <div class="field span-all">
+          <label for="issuer-prefix">Rechnungspräfix</label>
+          <input id="issuer-prefix" name="invoice_prefix" value="{{ issuer.invoice_prefix }}" required minlength="1" maxlength="12" pattern="[A-Z](?:[A-Z0-9]|-(?=[A-Z0-9])){0,11}" spellcheck="false" autocapitalize="characters" aria-describedby="issuer-prefix-help issuer-prefix-example issuer-prefix-warning{% if invoice_prefix_locked %} issuer-prefix-lock{% endif %}" {% if invoice_prefix_locked %}readonly{% endif %}>
+          <p id="issuer-prefix-help" class="field-help">1 bis 12 Zeichen. Beginnen Sie mit einem Großbuchstaben (A–Z). Danach sind auch Ziffern und einzelne Bindestriche zwischen Zeichen erlaubt.</p>
+          <p id="issuer-prefix-example" class="field-help">Beispielnummer <code id="issuer-prefix-number" data-year="{{ invoice_year }}">{{ issuer.invoice_prefix }}-{{ invoice_year }}-000001</code></p>
+          <p class="field-help" id="issuer-prefix-warning">Das Rechnungspräfix kann nach Vergabe der ersten Rechnungsnummer nicht mehr geändert werden.</p>
+          <p id="issuer-prefix-lock" class="field-help" {% if not invoice_prefix_locked %}hidden{% endif %}>Das Präfix ist gesperrt. Die übrigen Profildaten können Sie weiterhin ändern.</p>
+        </div>
         <div class="field"><label for="issuer-terms">Zahlungsziel in Tagen</label><input id="issuer-terms" name="payment_terms_days" type="number" min="0" max="365" step="1" value="{{ issuer.payment_terms_days }}" required></div>
         <div class="field"><label for="issuer-iban">IBAN (optional)</label><input id="issuer-iban" name="iban" value="{{ issuer.iban or '' }}" placeholder="DE…" spellcheck="false"></div>
       </div>
@@ -54,7 +62,7 @@
         <button class="button button-primary" type="submit">{{ icon('check', 17) }} Profil speichern</button>
       </div>
     </form>
-    <form id="logo-form" class="panel form-panel" method="post" action="/ui/issuer/logo">
+    <form id="logo-form" class="panel form-panel" method="post" action="{{ root }}/issuer/logo">
       <div class="panel-heading"><div><h2>Logo</h2><p id="logo-status">{{ 'Logo hinterlegt' if has_logo else 'Kein Logo hinterlegt' }}</p></div></div>
       <div class="form-grid">
         <div class="field span-all">

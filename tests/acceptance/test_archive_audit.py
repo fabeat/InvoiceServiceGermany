@@ -48,6 +48,12 @@ def test_archivpruefung_isoliert_aussteller_und_belegt_originale(
     accounting_api, invoice, engine: Engine
 ) -> None:
     client, keys, root = accounting_api
+    updated = client.patch(
+        "/v1/issuer",
+        headers={**auth(keys["first"]), "X-Issuer-Version": "1"},
+        json={"invoice_prefix": "FG-RE"},
+    )
+    assert updated.status_code == 200
     first = issue(client, keys["first"], invoice, "erste")
     second = issue(client, keys["second"], invoice, "zweite")
     first_id, second_id = UUID(first["id"]), UUID(second["id"])
@@ -71,7 +77,8 @@ def test_archivpruefung_isoliert_aussteller_und_belegt_originale(
     assert set(report.evidence) == {first_id}
     evidence = report.evidence[first_id]
     pdf = (root / issuer_id.hex / f"{first_id.hex}.pdf").read_bytes()
-    assert evidence.number == first["number"]
+    assert evidence.number == first["number"] == "FG-RE-2026-000001"
+    assert AuditReport.model_validate_json(report.model_dump_json()) == report
     assert evidence.sha256 == first["sha256"] == sha256(pdf).hexdigest()
     assert evidence.event_checksum == checksum
     assert other_report.checked == 1 and not other_report.findings

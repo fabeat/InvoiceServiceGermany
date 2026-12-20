@@ -1,5 +1,10 @@
 # Rechnungen mit CLI und LLM-Skill
 
+Die [Plattformverwaltung](plattformen.md) verwendet die lokalen Betreiberbefehle
+`create-platform`, `link-issuer`, `create-platform-key` und `revoke-key`.
+Die folgenden Rechnungsbefehle erwarten einen Unternehmensschlüssel.
+Für Aufträge mit Plattformschlüssel die HTTP-Schnittstelle verwenden.
+
 Die Rechnungsbefehle von `invoices` sprechen mit derselben REST-API wie eine
 externe Integration. Sie verwenden ausschließlich die Rechte eines API-Schlüssels.
 Für die lokale Verwaltung von Ausstellern, Schlüsseln, Archiv und SMTP bleibt

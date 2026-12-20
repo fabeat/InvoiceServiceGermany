@@ -7,10 +7,10 @@ from uuid import UUID
 
 from pydantic import Field
 
-from invoices.contracts import CalculatedInvoice, InvoiceView, Record
+from invoices.contracts import INVOICE_NUMBER_PATTERN, CalculatedInvoice, InvoiceView, Record
 from invoices.errors import Error
 
-NUMBER_PATTERN = r"RE-([0-9]{4})-([0-9]{6,})"
+NUMBER_PATTERN = INVOICE_NUMBER_PATTERN
 PERIOD_PATTERN = r"^[1-9][0-9]{3}(-(0[1-9]|1[0-2]|Q[1-4]))?$"
 
 

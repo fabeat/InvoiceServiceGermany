@@ -13,14 +13,17 @@ from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from invoices.contracts import InvoiceRequest, IssueRequest, Scope
+from invoices.contracts import InvoiceRequest, IssueRequest
 from invoices.errors import Error
+from invoices.platform_contracts import PlatformScope
 from invoices.uploads import multipart_content
 
 INTRO = """Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.
 
-Jeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Der Schlüssel bestimmt das
-Unternehmen und die erlaubten Aktionen. API-Schlüssel nur über eine geschützte
+Jeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Ein Unternehmensschlüssel gilt für
+ein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeichnet
+`{external_id}` ein Unternehmen der eigenen Plattform. Das je Aufruf angegebene
+Recht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte
 Verbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.
 
 1. Mit `POST /v1/invoices/preview` einen Entwurf prüfen und `X-Preview-Fingerprint` aufheben.
@@ -76,7 +79,7 @@ INVOICE_EXAMPLE = {
 ERRORS = {
     401: "Der API-Schlüssel fehlt oder ist ungültig.",
     403: "Dem Schlüssel fehlt eine erforderliche Berechtigung.",
-    404: "Der Beleg oder die Anlage ist für dieses Unternehmen nicht vorhanden.",
+    404: "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden.",
     409: "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand.",
     413: "Die Anfrage überschreitet die zulässige Größe.",
     422: "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung.",
@@ -167,13 +170,14 @@ class Operation(TypedDict):
 
 
 def operation(
-    scope: Scope,
+    scope: PlatformScope,
     group: str,
     summary: str,
     description: str,
     *,
     example: dict[str, Any] | None = None,
     multipart_model: type[InvoiceRequest] | None = None,
+    api_prefix: str = "/v1",
 ) -> Operation:
     extra: dict[str, Any] = {"x-required-scope": scope}
     if example is not None:
@@ -184,7 +188,10 @@ def operation(
                     multipart_model, json.dumps(MULTIPART_EXAMPLE, ensure_ascii=False)
                 )
             )
-            description += "\n" + multipart_description(multipart_model)
+            example_prefix = api_prefix.replace("{external_id}", "firm_123")
+            description += "\n" + multipart_description(multipart_model).replace(
+                "$INVOICE_URL/v1/", f"$INVOICE_URL{example_prefix}/"
+            )
         extra["requestBody"] = {"content": content}
     return Operation(
         summary=summary,

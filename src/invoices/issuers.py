@@ -4,9 +4,19 @@ from pydantic import ConfigDict, Field, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from invoices.contracts import Issuer, IssuerSnapshot, Label, Record, TaxCategory, TaxRate, Template
+from invoices.contracts import (
+    InvoicePrefix,
+    Issuer,
+    IssuerSnapshot,
+    Label,
+    Record,
+    TaxCategory,
+    TaxRate,
+    Template,
+)
 from invoices.errors import Problem
-from invoices.persistence import Conflict, update_issuer
+from invoices.persistence import Conflict, get_issuer, update_issuer
+from invoices.persistence.issuers import InvoicePrefixLocked, profile_state
 from invoices.service import normalize_logo
 
 _STRIP_SPACE = r"[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
@@ -70,6 +80,11 @@ def _patch_schema(schema: dict[str, Any]) -> None:
 class IssuerPatch(Record):
     model_config = ConfigDict(json_schema_extra=_patch_schema)
 
+    invoice_prefix: InvoicePrefix | None = Field(
+        default=None,
+        description="Neues Rechnungspräfix vor der ersten Nummernvergabe. Eine spätere Änderung ergibt HTTP 409.",
+        examples=["FG-RE"],
+    )
     name: Label | None = Field(
         default=None,
         description="Neuer Name oder neue Firma des Ausstellers.",
@@ -124,15 +139,25 @@ class IssuerView(Record):
         examples=[1],
     )
     profile: Issuer = Field(description="Stammdaten der aktuellen Ausstellerfassung.")
+    invoice_prefix_locked: bool = Field(
+        description="Sobald eine Nummer vergeben wurde, bleibt das Präfix auch über den Jahreswechsel gesperrt.",
+        examples=[False],
+    )
     has_logo: bool = Field(
         description="Zeigt an, ob für diese Profilfassung ein geprüfter Logo-Upload vorliegt.",
         examples=[False],
     )
 
 
-def view(snapshot: IssuerSnapshot) -> IssuerView:
+def view(session: Session, snapshot: IssuerSnapshot) -> IssuerView:
+    version, locked = profile_state(session, snapshot.issuer_id)
+    if version != snapshot.version:
+        snapshot = get_issuer(session, snapshot.issuer_id, version)
     return IssuerView(
-        version=snapshot.version, profile=snapshot.profile, has_logo=snapshot.logo is not None
+        version=snapshot.version,
+        profile=snapshot.profile,
+        has_logo=snapshot.logo is not None,
+        invoice_prefix_locked=locked,
     )
 
 
@@ -141,9 +166,17 @@ def _save(
 ) -> IssuerView:
     if version != current.version:
         raise Conflict()
-    with Session(db) as session, session.begin():
-        updated = update_issuer(session, current.issuer_id, version, profile, logo)
-    return view(updated)
+    try:
+        with Session(db) as session, session.begin():
+            updated = update_issuer(session, current.issuer_id, version, profile, logo)
+            return view(session, updated)
+    except InvoicePrefixLocked:
+        raise Problem(
+            409,
+            "invoice_prefix_locked",
+            "Das Rechnungspräfix kann nach Vergabe der ersten Rechnungsnummer nicht mehr geändert werden.",
+            "body.invoice_prefix",
+        ) from None
 
 
 def change_profile(

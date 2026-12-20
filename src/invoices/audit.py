@@ -14,9 +14,10 @@ from invoices.archive_settings import destination_for
 from invoices.audit_contracts import AuditReport, Evidence, Finding
 from invoices.export_contracts import ExportIssue
 from invoices.hybrid_reader import HybridReader
-from invoices.persistence import Counter, Event, Invoice
+from invoices.persistence import Counter, Event, Invoice, get_issuer
 from invoices.persistence.archiving import read_setting
 from invoices.persistence.exports import export_entry
+from invoices.persistence.numbering import format_number
 
 
 def _chain(session: Session, row: Invoice) -> str | None:
@@ -93,6 +94,7 @@ def audit_local(
         setting = read_setting(session, issuer_id)
         if setting.mode != "local" or destination_for(session, issuer_id, archive) is not archive:
             raise ArchiveError("A bound local archive is required")
+        prefix = get_issuer(session, issuer_id).profile.invoice_prefix
         counters = dict(
             session.execute(
                 select(Counter.year, Counter.value).where(Counter.issuer_id == issuer_id)
@@ -115,7 +117,7 @@ def audit_local(
             files, unexpected = set(), 0
         for identifier, number, status, issued in rows:
             positions[issued.year] += 1
-            if number != f"RE-{issued.year}-{positions[issued.year]:06d}":
+            if number != format_number(prefix, issued.year, positions[issued.year]):
                 findings.append(Finding(invoice_id=identifier, code="numbering"))
             if status == "failed":
                 continue

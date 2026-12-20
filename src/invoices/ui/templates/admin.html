@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% from "icons.html" import icon %}
+{% set scope_labels = {
+  'issuer:create': 'Unternehmen anlegen',
+  'issuer:read': 'Ausstellerprofil lesen',
+  'issuer:write': 'Ausstellerprofil ändern',
+  'invoice:read': 'Rechnungen und Belege lesen',
+  'invoice:preview': 'Rechnungsvorschauen erstellen',
+  'invoice:issue': 'Rechnungen ausstellen',
+  'invoice:cancel': 'Rechnungen stornieren',
+  'invoice:send': 'Rechnungen per E-Mail versenden',
+  'archive:manage': 'Archivierung verwalten',
+  'smtp:manage': 'E-Mail-Versand konfigurieren'
+} %}
+{% macro scope_options(kind) %}
+  <fieldset class="admin-scopes">
+    <legend>Berechtigungen auswählen</legend>
+    {% for scope in scopes if kind == 'platform' or scope != 'issuer:create' %}
+    <label class="admin-scope-option">
+      <input type="checkbox" name="scopes" value="{{ scope }}">
+      <span>{{ scope_labels.get(scope, 'Unbekannte Berechtigung') }} <small>{{ scope }}</small></span>
+    </label>
+    {% endfor %}
+  </fieldset>
+{% endmacro %}
+{% macro key_list(kind) %}
+  <ul class="admin-key-list">
+    {% for key in keys if key.kind == kind %}
+    <li>
+      <div class="admin-key-info">
+        <span class="field-caption">Schlüsselkennung</span>
+        <code>{{ key.digest }}</code>
+        <div class="admin-key-labels">
+          {% for scope in key.scopes %}<span>{{ scope_labels.get(scope, 'Unbekannte Berechtigung') }}</span>{% endfor %}
+        </div>
+      </div>
+      <button class="button button-danger-outline button-small" type="button" data-revoke-kind="{{ kind }}" data-revoke-digest="{{ key.digest }}" disabled>Widerrufen</button>
+    </li>
+    {% else %}
+    <li class="admin-key-empty">Noch keine Schlüssel vorhanden.</li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+{% block title %}Unternehmensverwaltung{% endblock %}
+{% block assets %}<script src="/ui/admin.js" type="module"></script>{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> Plattformverwaltung</p>
+      <h1>Unternehmen und Schlüssel</h1>
+      <p class="lead">Verwalten Sie Unternehmen und Zugänge für {{ platform_name }}.</p>
+    </div>
+  </div>
+  <noscript><div class="notice notice-error">Für die Verwaltung muss JavaScript aktiviert sein.</div></noscript>
+  <div class="admin-layout" data-ui-root="{{ root }}">
+    <section class="panel" aria-labelledby="admin-companies-title">
+      <div class="panel-heading">
+        <div><h2 id="admin-companies-title">Unternehmen</h2><p>Das gewählte Unternehmen bestimmt den Bereich für Rechnungen und Firmenschlüssel.</p></div>
+      </div>
+      <div class="admin-panel-body">
+        {% if companies %}
+        <form id="admin-company-select" class="admin-select-form" method="post" action="{{ root }}/admin/select">
+          <div class="field">
+            <label for="admin-company-choice">Unternehmen auswählen</label>
+            <select id="admin-company-choice" name="external_id" required>
+              {% if not selected %}<option value="" selected disabled>Bitte auswählen</option>{% endif %}
+              {% for company in companies %}
+              <option value="{{ company.external_id }}" {% if selected and selected.external_id == company.external_id %}selected{% endif %}>{{ company.name }} · {{ company.external_id }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <button class="button button-primary" type="submit" disabled>Unternehmen öffnen</button>
+          <div class="notice notice-error" role="alert" hidden></div>
+        </form>
+        {% if selected %}
+        <p class="admin-current">{{ icon('check', 16) }} Aktuell ausgewählt <strong>{{ selected.name }}</strong></p>
+        <a class="text-link admin-open-company" href="/ui/c/{{ selected.issuer_id }}/">Rechnungen des Unternehmens öffnen {{ icon('arrow-right', 16) }}</a>
+        {% endif %}
+        {% else %}
+        <div class="admin-empty">
+          <strong>Noch kein Unternehmen vorhanden</strong>
+          <p>Legen Sie das erste Unternehmen an. Es wird anschließend ausgewählt.</p>
+        </div>
+        {% endif %}
+        <details class="admin-details" {% if not companies %}open{% endif %}>
+          <summary>{{ icon('plus', 17) }} Unternehmen anlegen</summary>
+          <form id="admin-company-form" method="post" action="{{ root }}/admin/companies" autocomplete="off">
+            <p class="field-help">Die Kennung bleibt dauerhaft mit diesem Unternehmen verbunden.</p>
+            <div class="form-grid">
+              <div class="field span-all">
+                <label for="admin-external-id">Kennung auf der Plattform</label>
+                <input id="admin-external-id" name="external_id" required maxlength="64" pattern="[a-z0-9](?:[a-z0-9_]|-){0,63}" aria-describedby="admin-external-help" spellcheck="false">
+                <p id="admin-external-help" class="field-help">Kleinbuchstaben, Ziffern, Bindestrich und Unterstrich. Beginnen Sie mit einem Buchstaben oder einer Ziffer.</p>
+              </div>
+              <div class="field span-all"><label for="admin-name">Name oder Firmenname</label><input id="admin-name" name="name" required maxlength="160"></div>
+              <div class="field span-all"><label for="admin-street">Straße und Hausnummer</label><input id="admin-street" name="street" required maxlength="160"></div>
+              <div class="field"><label for="admin-postal">Postleitzahl</label><input id="admin-postal" name="postal_code" required pattern="[0-9]{5}" maxlength="5" inputmode="numeric"></div>
+              <div class="field"><label for="admin-city">Ort</label><input id="admin-city" name="city" required maxlength="160"></div>
+              <input type="hidden" name="country" value="DE">
+              <div class="field"><label for="admin-tax">Steuernummer</label><input id="admin-tax" name="tax_number" required maxlength="18" pattern="[0-9](?:[0-9]|/| ){8,16}[0-9]"></div>
+              <div class="field">
+                <label for="admin-tax-category">Besteuerung</label>
+                <select id="admin-tax-category" name="tax_category" required>
+                  <option value="standard">Umsatzsteuer ausweisen</option>
+                  <option value="small_business">Kleinunternehmerregelung</option>
+                </select>
+              </div>
+              <div class="field span-all">
+                <label for="admin-prefix">Rechnungspräfix</label>
+                <input id="admin-prefix" name="invoice_prefix" value="RE" required maxlength="12" pattern="[A-Z](?:[A-Z0-9]|-(?=[A-Z0-9])){0,11}" spellcheck="false" aria-describedby="admin-prefix-help">
+                <p id="admin-prefix-help" class="field-help">1 bis 12 Zeichen. Beginnen Sie mit einem Großbuchstaben. Nach der ersten Nummernvergabe ist das Präfix gesperrt.</p>
+              </div>
+            </div>
+            <div class="notice notice-error" role="alert" hidden></div>
+            <div class="admin-form-actions"><button class="button button-primary" type="submit" disabled>Unternehmen anlegen</button></div>
+          </form>
+        </details>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="admin-platform-title">
+      <div class="panel-heading">
+        <div><h2 id="admin-platform-title">Plattformschlüssel</h2><p>Diese Schlüssel gehören zur Plattform {{ platform_name }}.</p></div>
+      </div>
+      <div class="admin-panel-body">
+        <p class="admin-explanation">Diese Rechte gelten für alle heutigen und künftigen Unternehmen der Plattform. Wählen Sie nur die Berechtigungen, die der Zugang benötigt.</p>
+        {{ key_list('platform') }}
+        <details class="admin-details">
+          <summary>{{ icon('plus', 17) }} Plattformschlüssel erstellen</summary>
+          <form id="admin-platform-key-form" data-kind="platform" method="post" action="{{ root }}/admin/keys">
+            {{ scope_options('platform') }}
+            <div class="notice notice-error" role="alert" hidden></div>
+            <div class="admin-form-actions"><button class="button button-primary" type="submit" disabled>Plattformschlüssel erstellen</button></div>
+          </form>
+        </details>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="admin-company-keys-title">
+      <div class="panel-heading">
+        <div><h2 id="admin-company-keys-title">Unternehmensschlüssel</h2>
+          <p>{% if selected %}Für {{ selected.name }}{% else %}Wählen Sie zuerst ein Unternehmen aus.{% endif %}</p>
+        </div>
+      </div>
+      <div class="admin-panel-body">
+        {% if selected %}
+        <p class="admin-explanation">Diese Schlüssel erlauben ausschließlich die gewählten Aktionen für <strong>{{ selected.name }}</strong>.</p>
+        {{ key_list('company') }}
+        <details class="admin-details">
+          <summary>{{ icon('plus', 17) }} Unternehmensschlüssel erstellen</summary>
+          <form id="admin-company-key-form" data-kind="company" method="post" action="{{ root }}/admin/keys">
+            {{ scope_options('company') }}
+            <div class="notice notice-error" role="alert" hidden></div>
+            <div class="admin-form-actions"><button class="button button-primary" type="submit" disabled>Unternehmensschlüssel erstellen</button></div>
+          </form>
+        </details>
+        {% else %}
+        <p class="admin-explanation">Nach der Auswahl können Sie Schlüssel für dieses Unternehmen erstellen und widerrufen.</p>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+  <dialog id="admin-key-dialog" class="dialog" aria-labelledby="admin-key-dialog-title">
+    <div class="dialog-heading"><span class="dialog-icon">{{ icon('lock', 20) }}</span></div>
+    <h2 id="admin-key-dialog-title">Schlüssel einmalig anzeigen</h2>
+    <p>Kopieren Sie den Schlüssel jetzt an einen sicheren Ort. Nach dem Schließen wird er nicht erneut angezeigt.</p>
+    <div class="field">
+      <label for="admin-key-secret">Neuer API-Schlüssel</label>
+      <textarea id="admin-key-secret" readonly rows="3" spellcheck="false" autocomplete="off"></textarea>
+    </div>
+    <p id="admin-copy-status" class="field-help" role="status"></p>
+    <div class="dialog-actions">
+      <button id="admin-copy-key" class="button button-secondary" type="button">Kopieren</button>
+      <button id="admin-close-key" class="button button-primary" type="button">Schließen und neu laden</button>
+    </div>
+  </dialog>
+  <dialog id="admin-revoke-dialog" class="dialog" aria-labelledby="admin-revoke-title">
+    <div class="dialog-heading"><span class="dialog-icon">{{ icon('lock', 20) }}</span></div>
+    <h2 id="admin-revoke-title">Schlüssel widerrufen?</h2>
+    <p id="admin-revoke-description"></p>
+    <code id="admin-revoke-id"></code>
+    <div class="notice notice-error" role="alert" hidden></div>
+    <div class="dialog-actions">
+      <button id="admin-cancel-revoke" class="button button-secondary" type="button">Abbrechen</button>
+      <button id="admin-confirm-revoke" class="button button-danger" type="button">Widerrufen</button>
+    </div>
+  </dialog>
+{% endblock %}

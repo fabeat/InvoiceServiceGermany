@@ -88,9 +88,10 @@ def test_pruefbericht_und_exitcodes(tmp_path: Path, examples: Path, monkeypatch,
     db = engine_for(url)
     migrate(db)
     with Session(db) as session, session.begin():
-        issuer = create_issuer(
-            session, Issuer.model_validate_json((examples / "issuer.json").read_bytes())
+        profile = Issuer.model_validate(
+            json.loads((examples / "issuer.json").read_bytes()) | {"invoice_prefix": "FG-RE"}
         )
+        issuer = create_issuer(session, profile)
     request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
     prepared = prepare_preview(request, issuer, DAY)
     identifier = ledger.issue(db, prepared, "a" * 64, "b" * 64, "synthetic", archive=archive)
@@ -111,6 +112,7 @@ def test_pruefbericht_und_exitcodes(tmp_path: Path, examples: Path, monkeypatch,
     assert not good.err
     report = AuditReport.model_validate_json(good.out)
     assert report.checked == 1 and not report.findings
+    assert report.evidence[identifier].number == "FG-RE-2026-000001"
     schema = examples.parent / "schemas/archive-audit.v1.json"
     jsonschema.validate(json.loads(good.out), json.loads(schema.read_bytes()))
     path = tmp_path / "protected.json"

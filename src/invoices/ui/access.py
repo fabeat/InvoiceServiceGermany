@@ -15,10 +15,23 @@ from pydantic import BaseModel, ConfigDict, StrictBool, TypeAdapter
 from invoices.errors import Problem
 
 
-class Grant(BaseModel):
+class Identity(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     provider: str
     sub: str
+
+    @property
+    def actor(self) -> str:
+        identity = json.dumps(["ui", self.provider, self.sub])
+        return hashlib.sha256(identity.encode()).hexdigest()
+
+
+class Admin(Identity):
+    role: Literal["admin"]
+    platform_id: UUID
+
+
+class Grant(Identity):
     issuer_id: UUID
     role: Literal["viewer", "editor"]
     manage_issuer: StrictBool = False
@@ -26,10 +39,7 @@ class Grant(BaseModel):
     manage_smtp: StrictBool = False
     send_invoice: StrictBool = False
 
-    @property
-    def actor(self) -> str:
-        identity = json.dumps(["ui", self.provider, self.sub])
-        return hashlib.sha256(identity.encode()).hexdigest()
+    platform_id: UUID | None = None
 
 
 def single(request: Request, name: str) -> str:
@@ -47,18 +57,20 @@ def denied() -> Problem:
 class Access:
     origin: str
     secret: bytes = field(repr=False)
-    grants: dict[str, Grant] = field(repr=False)
+    grants: dict[str, Grant | Admin] = field(repr=False)
 
-    def token(self, grant: Grant, nonce: str | None = None) -> str:
+    def token(self, grant: Grant | Admin, nonce: str | None = None) -> str:
         nonce = nonce or f"{int(time())}.{secrets.token_hex(16)}"
-        binding = (
-            f"ui-csrf|{self.origin}|{grant.actor}|{grant.issuer_id}|{grant.role}|"
-            f"{grant.manage_issuer}|{grant.manage_archive}|{grant.manage_smtp}|"
-            f"{grant.send_invoice}|{nonce}"
-        )
+        binding = f"ui-csrf|{self.origin}|{grant.actor}|{grant.platform_id}|{grant.role}|"
+        if isinstance(grant, Grant):
+            binding += (
+                f"{grant.issuer_id}|{grant.manage_issuer}|{grant.manage_archive}|"
+                f"{grant.manage_smtp}|{grant.send_invoice}|"
+            )
+        binding += nonce
         return nonce + "." + hmac.digest(self.secret, binding.encode(), "sha256").hex()
 
-    def authorize(self, request: Request) -> Grant:
+    def authorize(self, request: Request) -> Grant | Admin:
         proof = single(request, "X-UI-Proxy-Secret")
         host = single(request, "Host")
         if not hmac.compare_digest(self.secret, proof.encode()):
@@ -72,8 +84,24 @@ class Access:
         grant = self.grants.get(single(request, "Remote-Sub"))
         if grant is None:
             raise denied()
+        company_id = request.path_params.get("company_id")
+        if company_id is not None:
+            if not isinstance(grant, Admin):
+                raise denied()
+            # The database membership check follows before any access to company data.
+            grant = Grant(
+                provider=grant.provider,
+                sub=grant.sub,
+                issuer_id=company_id,
+                platform_id=grant.platform_id,
+                role="editor",
+                manage_issuer=True,
+                manage_archive=True,
+                manage_smtp=True,
+                send_invoice=True,
+            )
         if request.method == "POST":
-            if grant.role != "editor" or single(request, "Origin") != self.origin:
+            if grant.role == "viewer" or single(request, "Origin") != self.origin:
                 raise denied()
             media_type = single(request, "Content-Type").split(";", 1)[0].strip().lower()
             if getattr(request.scope.get("route"), "name", None) == "issuer_logo":
@@ -121,12 +149,14 @@ def _configuration() -> Access:
         or not re.fullmatch("[a-zA-Z0-9_-]{32,256}", secret)
     ):
         raise ValueError
-    grants: dict[str, Grant] = {}
-    for grant in TypeAdapter(list[Grant]).validate_json(os.environ["UI_ACCESS"]):
+    grants: dict[str, Grant | Admin] = {}
+    for grant in TypeAdapter(list[Grant | Admin]).validate_json(os.environ["UI_ACCESS"]):
         if (
             grant.provider != provider
+            or (isinstance(grant, Grant) and grant.platform_id is not None)
             or (
-                (
+                isinstance(grant, Grant)
+                and (
                     grant.manage_issuer
                     or grant.manage_archive
                     or grant.manage_smtp

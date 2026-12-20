@@ -24,7 +24,7 @@ Weboberfläche bedienen.
 | Aufgabe | Ergebnis |
 | --- | --- |
 | [Vorschau](docs/vertraege.md#beispielauftrag-für-vorschau-und-ausstellung) | PDF-Entwurf mit Fingerabdruck. Der Dienst vergibt keine Rechnungsnummer und speichert keinen Entwurf. |
-| [Ausstellung und Korrektur](docs/cli.md#vom-entwurf-zum-original) | Unveränderliches Original mit eigener Nummer je Unternehmen und Kalenderjahr. Ein Vollstorno erhält einen eigenen Beleg mit Originalbezug. |
+| [Ausstellung und Korrektur](docs/cli.md#vom-entwurf-zum-original) | Unveränderliches Original mit [wählbarem Rechnungspräfix](docs/vertraege.md#rechnungspräfix) und eigenem Zähler je Unternehmen und Kalenderjahr. Ein Vollstorno erhält einen eigenen Beleg mit Originalbezug. |
 | [Steuersätze](docs/vertraege.md#steuersätze) | Vorgabe je Unternehmen und Ausnahmen je Position. Der Dienst gruppiert gleiche Sätze und berechnet die Steuer je Gruppe. |
 | [Gestaltung](docs/vorlagen.md) und [Anlagen](docs/anlagen.md) | Vier Vorlagen, Logo und Akzentfarbe. PDF- und Bildanlagen erscheinen als zusätzliche Seiten. |
 | [Archivierung](docs/archiv.md) | Lokales Archiv, S3 mit Object Lock und optionaler Verschlüsselung oder Archivierung durch den Client. |
@@ -104,7 +104,10 @@ von Schritt 2 entsteht ein weiteres Testunternehmen.
 
 ## Integration und Betrieb
 
-- **REST-API** – Der Header `X-API-Key` legt Unternehmen und Rechte fest.
+- **REST-API** – Ein Unternehmensschlüssel bedient genau einen Aussteller.
+  Mit einem [Plattformschlüssel](docs/plattformen.md) kann ein Dienst über
+  dieselbe API mehrere eigene Unternehmen anlegen und abrechnen.
+  Beide verwenden den Header `X-API-Key`.
   Der Dienst berechnet Summen und Steuern. Für die Ausstellung einen
   `Idempotency-Key` pro Vorgang sichern und bei Wiederholungen beibehalten.
   [API-Referenz](docs/api.md) · [OpenAPI](schemas/openapi.v1.json) ·

@@ -3,9 +3,9 @@
 {% from "design.html" import design %}
 {% from "tax-rate.html" import tax_rate %}
 {% block title %}Neue Rechnung{% endblock %}
-{% block assets %}<link rel="stylesheet" href="/ui/design.css">{% endblock %}
+{% block assets %}<link rel="stylesheet" href="{{ root }}/design.css">{% endblock %}
 {% block content %}
-  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <a class="back-link" href="{{ root }}/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
     <div>
       <p class="eyebrow"><span class="eyebrow-line"></span> Belegverwaltung</p>
@@ -16,7 +16,7 @@
   <noscript><div class="notice notice-error">Für die Eingabe und Vorschau muss JavaScript aktiviert sein.</div></noscript>
   <div id="recovery" class="notice notice-info" role="status" hidden></div>
   <div id="editor-workspace" class="editor-workspace">
-  <form id="invoice-form" inert method="post" action="/ui/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}" data-default-tax-rate='{{ default_tax_rate | tojson }}'>
+  <form id="invoice-form" inert method="post" action="{{ root }}/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}" data-default-tax-rate='{{ default_tax_rate | tojson }}'>
     <div class="editor-toolbar">
       <div class="mode-switch" role="group" aria-label="Eingabemethode">
         <button type="button" class="mode-button active" data-mode="form" aria-pressed="true">Formular</button>
@@ -112,7 +112,7 @@
       <button type="button" class="error-link" id="editor-error-link" hidden>Zum Feld wechseln</button>
     </div>
     <div class="editor-actions">
-      <a class="button button-secondary" href="/ui/">Zur Übersicht</a>
+      <a class="button button-secondary" href="{{ root }}/">Zur Übersicht</a>
       <button class="button button-primary" type="submit" id="preview-button">{{ icon('eye', 19) }} Vorschau erstellen</button>
     </div>
   </form>
@@ -136,7 +136,7 @@
   </section>
   </div>
   <dialog id="issue-dialog" class="dialog" aria-labelledby="issue-title">
-    <form id="issue-form" method="post" action="/ui/issue">
+    <form id="issue-form" method="post" action="{{ root }}/issue">
       <div class="dialog-heading"><span class="dialog-icon">{{ icon('document', 21) }}</span><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">{{ icon('close', 19) }}</button></div>
       <h2 id="issue-title">Rechnung verbindlich ausstellen?</h2>
       <p>Es wird eine Belegnummer vergeben. Das ausgestellte Original bleibt unverändert erhalten.</p>

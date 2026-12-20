@@ -487,6 +487,10 @@ async function checkIssuer(page, origin) {
     assert.match(await error.innerText(), /IBAN .*invalid_issuer .*Vorgangs-ID/);
     await page.locator("#issuer-iban").fill("DE36 0000 0000 0000 0000 00");
     await page.locator("#issuer-name").fill("Büro Nord & Süd");
+    const prefix = page.locator("#issuer-prefix");
+    assert.equal(await prefix.inputValue(), "RE");
+    await prefix.fill("FG-RE");
+    assert.match(await page.locator("#issuer-prefix-number").innerText(), /^FG-RE-\d{4}-000001$/);
     await page.locator(".art-minimal").click();
     const color = page.locator("#issuer-template-color");
     const hex = page.locator("#issuer-template-accent");
@@ -527,6 +531,7 @@ async function checkIssuer(page, origin) {
   assert.equal(await page.locator("#issuer-version").innerText(), "3");
   await page.reload();
   assert.equal(await page.locator("#issuer-city").inputValue(), "Hamburg");
+  assert.equal(await page.locator("#issuer-prefix").inputValue(), "FG-RE");
   assert.ok(await page.locator("#issuer-template-minimal").isChecked());
   assert.equal(await page.locator("#issuer-template-color").inputValue(), "#3652ac");
   assert.equal(await page.locator("#issuer-iban").inputValue(), "DE36000000000000000000");
@@ -880,7 +885,7 @@ async function checkAccounting(page, origin) {
   assert.equal(await file.failure(), null);
   assert.match(file.suggestedFilename(), /^Buchhaltung_[0-9]{4}_Zwischenstand_[0-9-]+[.]zip$/);
   const bytes = await readFile(await file.path());
-  assert.ok(bytes.includes(Buffer.from("XML/RE-")));
+  assert.ok(bytes.includes(Buffer.from("XML/FG-RE-")));
   assert.ok(bytes.includes(Buffer.from("manifest.json")));
   await page.reload();
   await page.locator(".accounting-history details summary").first().click();
@@ -910,7 +915,7 @@ async function checkApiDocs(context, origin) {
   try {
     await page.goto(`${origin}/docs`);
     await page.getByText("Rechnung verbindlich ausstellen", { exact: true }).filter({ visible: true }).first().waitFor();
-    assert.equal(await page.locator(".opblock").count(), 20);
+    assert.equal(await page.locator(".opblock").count(), 42);
     await page.getByText("Buchhaltungs-ZIP herunterladen", { exact: true }).first().waitFor();
     await page.getByPlaceholder("Nach Schlagwort filtern").waitFor();
     await page.locator(".auth-wrapper").getByRole("button", { name: "Autorisieren" }).click();
@@ -922,7 +927,7 @@ async function checkApiDocs(context, origin) {
     await dialog.getByRole("button", { name: "Schließen" }).click();
     await dialog.waitFor({ state: "hidden" });
 
-    const operation = page.locator(".opblock").filter({ hasText: "PDF-Vorschau erstellen" });
+    const operation = page.locator(".opblock").filter({ hasText: "PDF-Vorschau erstellen" }).filter({ hasNotText: "/issuers/" });
     await operation.getByText("PDF-Vorschau erstellen", { exact: true }).click();
     await operation.getByText("invoice:preview", { exact: true }).first().waitFor();
     await operation.getByRole("button", { name: "Ausprobieren" }).click();
@@ -942,7 +947,7 @@ async function checkApiDocs(context, origin) {
     await search.waitFor();
     assert.equal(await search.getAttribute("aria-label"), "Suchen");
     await search.fill("PDF-Vorschau");
-    await page.getByRole("search").getByRole("menuitem", { name: "PDF-Vorschau erstellen" }).waitFor();
+    await page.getByRole("search").getByRole("menuitem", { name: "PDF-Vorschau erstellen" }).first().waitFor();
     assert.equal(await search.inputValue(), "PDF-Vorschau");
     await search.fill("");
     await page.locator("a[download]").filter({ hasText: "Herunterladen" }).waitFor();
@@ -953,6 +958,59 @@ async function checkApiDocs(context, origin) {
       try { return JSON.parse(text); } catch { return null; }
     }).find(value => value?.external_reference === example.external_reference);
     assert.deepEqual(sample, example);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkPlatform(context, server) {
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route(/^https?:/, async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== server.origin || !url.pathname.startsWith("/ui/")) return route.abort();
+    const response = await route.fetch({
+      headers: { ...route.request().headers(), "Remote-Sub": "admin", "X-UI-Proxy-Secret": server.secret },
+      maxRedirects: 0
+    });
+    await route.fulfill({ response });
+  });
+  try {
+    await page.goto(`${server.origin}/ui/admin`);
+    await checkWidth(page, 360, 800);
+    const form = page.locator("#admin-company-form");
+    for (const [field, value] of Object.entries({
+      external_id: "firm_123", name: "Musterkanzlei GmbH", street: "Musterweg 1",
+      postal_code: "20095", city: "Hamburg", tax_number: "22/123/45678", invoice_prefix: "KM"
+    })) await form.locator(`[name="${field}"]`).fill(value);
+    await form.getByRole("button").click();
+    await page.waitForURL(/\/ui\/c\/[a-f0-9-]+\/issuer$/);
+    const root = page.url().slice(0, -"/issuer".length);
+    assert.equal(await page.locator("#issuer-prefix").inputValue(), "KM");
+    await checkWidth(page, 360, 800);
+    await page.getByText("Unternehmen wechseln").click();
+    for (const kind of ["company", "platform"]) {
+      const keyForm = page.locator(`#admin-${kind}-key-form`);
+      await keyForm.locator("..").locator("summary").click();
+      await keyForm.locator('input[value="issuer:read"]').check();
+      await keyForm.locator('button[type="submit"]').click();
+      await page.locator("#admin-key-dialog").waitFor();
+      assert.ok((await page.locator("#admin-key-secret").inputValue()).startsWith(kind === "company" ? "isg_" : "isgp_"));
+      await page.locator("#admin-close-key").click();
+      const revoke = page.locator(`[data-revoke-kind="${kind}"]`);
+      await revoke.waitFor();
+      await checkWidth(page, 320, 740);
+      await revoke.click();
+      await page.locator("#admin-confirm-revoke").click();
+      await revoke.waitFor({ state: "detached" });
+    }
+    await page.locator("#admin-company-select button").click();
+    await page.waitForURL(root + "/");
+    await page.locator('a[href$="/new"]').first().click();
+    await page.waitForURL(root + "/new");
+    await page.locator("#preview-button").waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -973,6 +1031,7 @@ async function main() {
       viewport: { width: 1366, height: 900 }
     });
     const errors = [];
+    await checkPlatform(context, server);
     await checkApiDocs(context, server.origin);
     const observations = {
       issueKeys: [], issueIds: [], validationIssueKeys: [], statusKeys: [], savedId: null,
@@ -1068,6 +1127,10 @@ async function main() {
     await checkSmtp(page);
     await checkIssuer(page, server.origin);
     await checkFlow(page, server.origin, observations);
+    await page.goto(`${server.origin}/ui/issuer`);
+    assert.equal(await page.locator("#issuer-prefix").inputValue(), "FG-RE");
+    assert.ok(!(await page.locator("#issuer-prefix").isEditable()));
+    assert.ok(await page.locator("#issuer-prefix-lock").isVisible());
     observations.attachmentFlow = true;
     await checkAttachments(page, server.origin, observations);
     await checkAccounting(page, server.origin);

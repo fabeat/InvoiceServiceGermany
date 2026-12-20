@@ -259,6 +259,29 @@ def test_stornorechnung_zeigt_positive_betraege_mit_mindernder_wirkung(vorschau:
         assert absent not in text
 
 
+@pytest.mark.parametrize("vorschau", ["modern"], indirect=True)
+@pytest.mark.parametrize("storno", [False, True])
+def test_lange_rechnungsnummern_bleiben_in_der_modernen_vorlage_ganz(
+    vorschau: Preview, storno: bool
+) -> None:
+    nummer = "WWW-WWW-WWWW-2026-000001"
+    original = (
+        OriginalReference(
+            number="WWW-WWW-WWWW-2026-000002",
+            issue_date=date(2026, 12, 16),
+            reason="Falsche Zuordnung",
+        )
+        if storno
+        else None
+    )
+    snapshot = IssuanceSnapshot(**vorschau.model_dump(), number=nummer, original=original)
+    reader = PdfReader(BytesIO(render_invoice(snapshot)))
+    text = "\n".join(page.extract_text() for page in reader.pages)
+    assert nummer in text
+    if original:
+        assert original.number in text
+
+
 def test_nicht_darstellbare_zeichen_werden_vor_ausstellung_abgewiesen(vorschau: Preview) -> None:
     issuer = vorschau.issuer.profile.model_copy(update={"name": "李明 GmbH"})
     preview = vorschau.model_copy(
@@ -460,6 +483,23 @@ def _text_positions(reader: PdfReader) -> list[tuple[str, float, float, float]]:
         height = float(page.mediabox.height)
         page.extract_text(visitor_text=visit)
     return positions
+
+
+@pytest.mark.parametrize("vorschau", ["modern"], indirect=True)
+def test_ueberlange_altwerte_der_rechnungsnummer_bleiben_lesbar(vorschau: Preview) -> None:
+    nummer = "W" * 80
+    snapshot = IssuanceSnapshot(
+        **vorschau.model_dump(),
+        number=nummer,
+        original=OriginalReference(
+            number=nummer, issue_date=date(2026, 12, 16), reason="Falsche Zuordnung"
+        ),
+    )
+    reader = PdfReader(BytesIO(render_invoice(snapshot)))
+    positionen = [item for item in _text_positions(reader) if "W" in item[0]]
+    assert sum(text.count("W") for text, _, _, _ in positionen) == 160
+    assert len({round(y, 1) for _, _, y, _ in positionen}) > 2
+    assert all(23 <= x < 187 for _, x, _, _ in positionen)
 
 
 @pytest.mark.parametrize("vorschau", ["minimal", "plain"], indirect=True)

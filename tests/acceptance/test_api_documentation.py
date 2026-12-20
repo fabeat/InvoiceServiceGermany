@@ -15,14 +15,15 @@ from sqlalchemy.orm import Session
 
 from invoices.api import create_app
 from invoices.contracts import Issuer
-from invoices.database import SCOPES, engine_for, issue_key
+from invoices.database import PLATFORM_SCOPES, SCOPES, engine_for, issue_key, issue_platform_key
 from invoices.persistence import Base, create_issuer
+from invoices.persistence.platforms import create_platform
 
 
 @pytest.fixture
 def public_api(
     tmp_path: Path, examples: Path, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[tuple[FastAPI, TestClient, dict[str, str]]]:
+) -> Iterator[tuple[FastAPI, TestClient, dict[str, dict[str, str]]]]:
     monkeypatch.setenv("UI_ENABLED", "false")
     engine = engine_for(f"sqlite:///{tmp_path / 'documentation.db'}")
     try:
@@ -30,7 +31,16 @@ def public_api(
         profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
         with Session(engine) as session, session.begin():
             issuer = create_issuer(session, profile)
-            tokens = {scope: issue_key(session, issuer.issuer_id, (scope,)) for scope in SCOPES}
+            platform = create_platform(session, "Dokumentationsplattform")
+            tokens = {
+                "issuer": {
+                    scope: issue_key(session, issuer.issuer_id, (scope,)) for scope in SCOPES
+                },
+                "platform": {
+                    scope: issue_platform_key(session, platform, (scope,))
+                    for scope in PLATFORM_SCOPES
+                },
+            }
         app = create_app(engine, archive_root=tmp_path)
         # Without a context manager TestClient does not start background workers.
         with_client = TestClient(app)
@@ -69,10 +79,83 @@ def test_rest_dokumentation_beschreibt_alle_oeffentlichen_operationen(public_api
         assert summary and summary != default_title, (method, path)
         assert operation.get("description", "").strip(), (method, path)
         assert operation.get("tags") and all(tag.strip() for tag in operation["tags"])
-        assert operation.get("x-required-scope") in SCOPES, (method, path)
+        scopes = PLATFORM_SCOPES if path.startswith("/v1/issuers") else SCOPES
+        assert operation.get("x-required-scope") in scopes, (method, path)
         assert operation.get("security") == [{"APIKeyHeader": []}], (method, path)
         for parameter in operation.get("parameters", []):
             assert parameter.get("description", "").strip(), (method, path, parameter["name"])
+
+
+def test_plattformoperationen_beschreiben_dieselben_rechte_wie_ausstelleroperationen(
+    public_api,
+) -> None:
+    app, _, _ = public_api
+    schema = app.openapi()
+    paths = schema["paths"]
+    assert paths["/v1/issuers"]["get"]["x-required-scope"] == "issuer:read"
+    assert paths["/v1/issuers"]["post"]["x-required-scope"] == "issuer:create"
+    for path, methods in paths.items():
+        if path == "/v1/issuer" or path.startswith("/v1/issuer/"):
+            platform_path = "/v1/issuers/{external_id}" + path.removeprefix("/v1/issuer")
+        elif path.startswith("/v1/invoices") or path.startswith("/v1/exports/accounting"):
+            platform_path = "/v1/issuers/{external_id}" + path.removeprefix("/v1")
+        else:
+            continue
+        assert platform_path in paths, (path, platform_path)
+        for method, operation in methods.items():
+            assert (
+                paths[platform_path][method]["x-required-scope"] == operation["x-required-scope"]
+            ), (
+                method,
+                path,
+            )
+
+
+def test_profil_und_logo_nennen_die_passende_versionsquelle(public_api) -> None:
+    app, _, _ = public_api
+    paths = app.openapi()["paths"]
+    for path, method, source in (
+        ("/v1/issuer", "patch", "/v1/issuer"),
+        ("/v1/issuer/logo", "put", "/v1/issuer"),
+        ("/v1/issuers/{external_id}", "patch", "/v1/issuers/{external_id}"),
+        ("/v1/issuers/{external_id}/logo", "put", "/v1/issuers/{external_id}"),
+    ):
+        parameters = [
+            parameter
+            for parameter in paths[path][method]["parameters"]
+            if parameter["in"] == "header" and parameter["name"] == "X-Issuer-Version"
+        ]
+        assert len(parameters) == 1, (method, path)
+        parameter = parameters[0]
+        assert parameter["required"] is True
+        assert parameter["schema"]["type"] == "integer"
+        assert parameter["schema"]["minimum"] == 1
+        assert re.findall(r"\bGET\s+(/[^\s`.,;:)]+)", parameter["description"]) == [source], (
+            method,
+            path,
+        )
+
+
+def test_ausstelleranlage_dokumentiert_die_tatsaechliche_location(public_api) -> None:
+    app, client, tokens = public_api
+    operation = app.openapi()["paths"]["/v1/issuers"]["post"]
+    header = operation["responses"]["201"]["headers"]["Location"]
+    assert header["schema"]["type"] == "string"
+    assert "relativ" in header["description"].lower()
+    assert "profil" in header["description"].lower()
+    registration = operation["requestBody"]["content"]["application/json"]["example"]
+    response = client.post(
+        "/v1/issuers",
+        headers={"X-API-Key": tokens["platform"]["issuer:create"]},
+        json=registration,
+    )
+    assert response.status_code == 201, response.text
+    location = response.headers["Location"]
+    assert location == f"/v1/issuers/{registration['external_id']}"
+    Draft202012Validator(header["schema"]).validate(location)
+    profile = client.get(location, headers={"X-API-Key": tokens["platform"]["issuer:read"]})
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["profile"]["name"] == registration["name"]
 
 
 def test_rest_schemata_beschreiben_alle_felder(public_api) -> None:
@@ -105,17 +188,42 @@ def test_json_beispiele_entsprechen_schema_und_anforderungsmodell(public_api) ->
 def test_dokumentierte_rechte_entsprechen_http_zugriff(public_api) -> None:
     app, client, tokens = public_api
     for path, method, operation in operations(app.openapi()):
-        url = re.sub(r"\{[^}]+\}", "00000000-0000-0000-0000-000000000001", path)
+        platform = path.startswith("/v1/issuers")
+        correct_type = "platform" if platform else "issuer"
+        url = re.sub(
+            r"\{([^}]+)\}",
+            lambda match: (
+                "firm_123" if match[1] == "external_id" else "00000000-0000-0000-0000-000000000001"
+            ),
+            path,
+        )
         if any(param["name"] == "period" for param in operation.get("parameters", [])):
             url += "?period=2024-Q1"
         # Missing mandatory headers and incomplete bodies prevent any mutation.
         body = {"json": {}} if method in {"post", "put", "patch"} else {}
         assert client.request(method, url, **body).status_code == 401, (method, path)
-        for scope, token in tokens.items():
-            if scope == operation["x-required-scope"] and method != "get":
-                continue
-            response = client.request(method, url, headers={"X-API-Key": token}, **body)
-            if scope == operation["x-required-scope"]:
-                assert response.status_code in (200, 404), (method, path, scope)
-            else:
-                assert response.status_code == 403, (method, path, scope, response.status_code)
+        assert (
+            client.request(method, url, headers={"X-API-Key": "ungueltig"}, **body).status_code
+            == 401
+        )
+        for key_type, scoped_tokens in tokens.items():
+            for scope, token in scoped_tokens.items():
+                authorized = key_type == correct_type and scope == operation["x-required-scope"]
+                if authorized and method != "get":
+                    continue
+                response = client.request(method, url, headers={"X-API-Key": token}, **body)
+                if authorized:
+                    assert response.status_code in (200, 404), (
+                        method,
+                        path,
+                        scope,
+                        response.status_code,
+                    )
+                else:
+                    assert response.status_code == 403, (
+                        method,
+                        path,
+                        key_type,
+                        scope,
+                        response.status_code,
+                    )

@@ -154,6 +154,7 @@ ISSUER = {
     "version": 1,
     "profile": {
         "name": "Beispielstudio GmbH",
+        "invoice_prefix": "RE",
         "street": "Musterweg 1",
         "postal_code": "20095",
         "city": "Hamburg",
@@ -164,6 +165,7 @@ ISSUER = {
         "iban": None,
     },
     "has_logo": False,
+    "invoice_prefix_locked": False,
 }
 INVOICE = {
     "id": INVOICE_ID,
@@ -1110,10 +1112,10 @@ def test_schluessel_im_gueltigen_ausstellerprofil_wird_nicht_ausgegeben(
     assert err
 
 
-def _accounting_zip(*, include_xml: bool = True, fault: str = "") -> bytes:
-    files = {"Rechnungsuebersicht.csv": b"csv", "Rechnungen/RE-2024-000001.pdf": b"pdf"}
+def _accounting_zip(*, include_xml: bool = True, fault: str = "", prefix: str = "RE") -> bytes:
+    files = {"Rechnungsuebersicht.csv": b"csv", f"Rechnungen/{prefix}-2024-000001.pdf": b"pdf"}
     if include_xml:
-        files["XML/RE-2024-000001.xml"] = b"xml"
+        files[f"XML/{prefix}-2024-000001.xml"] = b"xml"
     metadata = {
         "schema_version": "1",
         "issuer_id": INVOICE_ID,
@@ -1140,10 +1142,11 @@ def _accounting_zip(*, include_xml: bool = True, fault: str = "") -> bytes:
     return out.getvalue()
 
 
-def test_export_cli_checks_download_and_preserves_existing_file(workflow_cli, tmp_path):
+@pytest.mark.parametrize("prefix", ["RE", "FG-RE"])
+def test_export_cli_checks_download_and_preserves_existing_file(workflow_cli, tmp_path, prefix):
     cli = workflow_cli
     output = tmp_path / "period.zip"
-    payload = _accounting_zip()
+    payload = _accounting_zip(prefix=prefix)
     args = ("export", "accounting", "--period", "2024", "--include-xml", "--output", str(output))
     for expected in [0, 2]:
         cli.transport.reply(

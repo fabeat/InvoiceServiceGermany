@@ -78,7 +78,7 @@ def test_datenbankfehler_liefert_optionalen_wartehinweis(
     def unavailable(*_: object) -> None:
         raise OperationalError("private query", {}, Exception("private data"))
 
-    monkeypatch.setattr("invoices.api.get_issuer", unavailable)
+    monkeypatch.setattr("invoices.api.Session.get", unavailable)
     for path, methods in app.openapi()["paths"].items():
         url = re.sub(r"\{[^}]+\}", "00000000-0000-4000-8000-000000000001", path)
         for method in methods:

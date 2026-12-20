@@ -89,6 +89,11 @@ ausgewählten Belege, unabhängig von Seiten und Suchfiltern.
 | `Rechnungsuebersicht.csv` | UTF-8 mit BOM, Semikolon, Dezimalkomma, Beträge in Euro |
 | `manifest.json` | [Schema v1](../schemas/accounting-manifest.v1.json) mit Konto, Zeitpunkt, Zeitraum, Zwischenstand, XML-Option, Anzahlen, Cent-Summen und SHA-256 pro Nutzdatei |
 
+Die Pfade enthalten die vollständige Belegnummer. Bei einem eigenen
+[Rechnungspräfix](vertraege.md#rechnungspräfix) lautet ein Pfad zum Beispiel
+`Rechnungen/FG-RE-2026-000001.pdf`. Für den Import den PDF-Pfad aus der CSV
+verwenden, da das Präfix selbst Bindestriche enthalten kann.
+
 Die CSV ist nach Ausstellungsdatum und Belegfolge sortiert. Belegart und
 Bezugsbeleg unterscheiden Storno und Neuausstellung. Der Steuersatz ist in
 Prozent mit Dezimalkomma angegeben. Pro Beleg steht eine Zeile für jeden

@@ -57,6 +57,9 @@ def _patch(client: TestClient, token: str, changes: dict[str, Any]):
 @pytest.mark.parametrize(
     "changes",
     [
+        {"invoice_prefix": "F"},
+        {"invoice_prefix": "FG-RE"},
+        {"invoice_prefix": "A12345678901"},
         {"name": "Neue Beispielkanzlei"},
         {"street": "Musterweg 2", "city": "Bremen"},
         {"postal_code": "01234"},
@@ -86,6 +89,23 @@ def test_gueltige_aenderungen_passen_zu_schema_und_api(patch_api, changes) -> No
     ("changes", "code"),
     [
         ({}, "empty_patch"),
+        ({"invoice_prefix": None}, "invalid_issuer"),
+        *[
+            ({"invoice_prefix": value}, "invalid_input")
+            for value in (
+                "",
+                "fg",
+                " FG",
+                "FG ",
+                "FG\n",
+                "FG--RE",
+                "-A",
+                "A-",
+                "1A",
+                "A/B",
+                "A" * 13,
+            )
+        ],
         ({"name": None}, "invalid_issuer"),
         ({"street": None}, "invalid_issuer"),
         ({"city": None}, "invalid_issuer"),

@@ -34,6 +34,38 @@ Originalnamen, Reihenfolge und Quellbytes müssen bei der Wiederholung gleich
 bleiben. Ohne Dateien genügt JSON. Grenzen, Konvertierung und vollständige
 Aufrufe stehen in der [Anlagenanleitung](anlagen.md).
 
+## Rechnungspräfix
+
+Jedes Unternehmen hat ein eigenes `profile.invoice_prefix`. Die Vorgabe
+`RE` gilt auch für vorhandene Profile ohne dieses Feld. Das Präfix beginnt
+mit einem Großbuchstaben von A bis Z und hat insgesamt 1 bis 12 Zeichen.
+Danach sind auch Ziffern und einzelne Bindestriche zwischen Buchstaben oder
+Ziffern zulässig. Leerzeichen, Kleinbuchstaben und `null` sind ungültig.
+
+`GET /v1/issuer` liefert neben dem Profil die aktuelle Version und
+`invoice_prefix_locked`. Vor der ersten Vergabe ändert ein Aufruf wie
+dieser das Präfix für den Aussteller des API-Schlüssels.
+
+```http
+PATCH /v1/issuer
+X-Issuer-Version: 1
+Content-Type: application/json
+
+{"invoice_prefix":"FG-RE"}
+```
+
+Die erste Nummer für 2026 lautet dann `FG-RE-2026-000001`. Zum Jahreswechsel
+beginnt nur der Zähler neu. Rechnungen, Stornos und Neuausstellungen nutzen
+dieselbe Folge. Vorschauen und vor dem Commit abgebrochene Ausstellungen
+verbrauchen keine Nummer und sperren das Präfix nicht.
+
+Ab der ersten gespeicherten Vergabe gilt `invoice_prefix_locked: true`, auch
+bei ausstehender Archivierung. Ein anderes Präfix führt zu HTTP 409 mit
+`invoice_prefix_locked`. Dabei wird der gesamte Änderungsauftrag abgelehnt.
+Für andere Profiländerungen das Feld weglassen oder unverändert mitsenden.
+Nach einer parallelen Ausstellung den Sperrstatus erneut abrufen, da die
+Nummernvergabe die Profilversion nicht erhöht.
+
 ## Steuersätze
 
 Die Pflichtangabe `lines[].tax_category` bleibt mit dem Profil identisch.
@@ -130,8 +162,10 @@ behalten die ursprüngliche Gestaltung.
 ## API
 
 Alle geschützten Routen unter `/v1` verwenden den Header `X-API-Key`. Ein
-Schlüssel gehört genau einem Aussteller und erhält explizite Rechte.
-Schlüssel und Aussteller werden lokal über die Betreiber-CLI verwaltet.
+Unternehmensschlüssel gehört genau einem Aussteller. Ein [Plattformschlüssel](plattformen.md)
+berechtigt zu den vergebenen Aktionen bei den Unternehmen seiner Plattform.
+Die Kennung im Pfad wählt dort den Aussteller. Der Dienst prüft die Zugehörigkeit.
+Schlüssel und Aussteller werden per Betreiber-CLI oder Plattformverwaltung gepflegt.
 Die [Referenz](api.md#übersicht) nennt Rechte, Antworten und Header je Route.
 
 1. Mit [POST /v1/invoices/preview](api.md#operation-6) eine flüchtige PDF

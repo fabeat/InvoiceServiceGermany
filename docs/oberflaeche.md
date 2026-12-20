@@ -36,6 +36,14 @@ Ein Benutzer kann je Installation genau einem Aussteller zugeordnet werden.
 
 ## Konfiguration
 
+Die Rollen kommen aus der Containerumgebung. Für die Verwaltung mehrerer
+Unternehmen siehe [Plattform einrichten](plattformen.md). Ein `admin` erhält
+eine Plattform und kann dort Unternehmen anlegen, zwischen ihnen wechseln
+und beide Schlüsselarten verwalten. Innerhalb eines ausgewählten Unternehmens
+hat er alle Bearbeitungsrechte einschließlich Archivierung und Versand.
+Die folgenden Einzelrechte betreffen den direkten Zugang zu einem Unternehmen.
+
+
 Beispiel für einen bestehenden Mandanten. UUID, Anbieter und die zwei
 `sub`-Werte ersetzen. Das gemeinsame Geheimnis separat als `UI_PROXY_SECRET`
 bereitstellen. Für diese Variable sind 32 bis 256 Zeichen aus Buchstaben, Ziffern,
@@ -116,6 +124,13 @@ Der Firmenname oben rechts öffnet die Einstellungen des Unternehmens.
 Je nach Berechtigung stehen **Ausstellerprofil**, **Archivierung** und
 **E-Mail-Versand** zur Verfügung. Der erste zugelassene Bereich öffnet sich
 direkt. Ohne Einstellungsrechte ist der Firmenname kein Link.
+
+Unter **Ausstellerprofil → Steuern und Zahlung** lässt sich das
+**Rechnungspräfix** bis zur ersten Nummernvergabe ändern. Das Feld zeigt
+eine Beispielnummer, etwa `FG-RE-2026-000001`. **Profil speichern** übernimmt
+den Wert. Eine Vorschau lässt das Feld offen. Sobald der Dienst die erste
+Nummer gespeichert hat, bleibt das Präfix auch nach einem Storno und im
+nächsten Kalenderjahr gesperrt. Die übrigen Profildaten bleiben bearbeitbar.
 
 Unter **Ausstellerprofil → Steuern und Zahlung** den **Standardsteuersatz**
 auswählen. **Keine Vorgabe** verwendet bei ausgewiesener Umsatzsteuer
@@ -243,14 +258,14 @@ Die [Browserprüfung](entwicklung.md#browserprüfung) beschreibt den Lauf mit
 Chromium. Der [Compose-Test](entwicklung.md#installationen-prüfen) prüft den
 Anmeldeweg mit einem lokalen Testanbieter.
 
-Im Zielsystem zusätzlich den echten Login mit beiden Rollen, Abmeldung,
+Im Zielsystem zusätzlich den echten Login mit allen eingerichteten Rollen, Abmeldung,
 gesperrtem Benutzer und fremdem Mandanten testen. Prüfen, dass weder der
 Backend-Port noch `/ui/` am API-Eingang erreichbar sind. Bei Ausfall von
 Tinyauth darf keine Anfrage zum Dienst durchgelassen werden.
 
 ## Archivwahl
 
-Nur `editor` mit explizitem `"manage_archive": true` in `UI_ACCESS` erhält
+Beim direkten Unternehmenszugang erhält nur `editor` mit explizitem `"manage_archive": true` in `UI_ACCESS`
 den Bereich **Archivierung** in den Einstellungen und Zugriff auf
 `/ui/archive`. Diese Berechtigung gilt unabhängig von der Profilpflege.
 Sie erlaubt das Ändern der Archivwahl bis zur ersten verbindlich gespeicherten

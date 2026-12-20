@@ -6,7 +6,6 @@ from typing import Never
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
@@ -17,17 +16,27 @@ from invoices.audit import audit_local
 from invoices.audit_contracts import AuditReport
 from invoices.contracts import Issuer
 from invoices.database import (
+    PLATFORM_SCOPES,
     SCOPES,
     ApiKey,
     database_url,
     engine_for,
     issue_key,
+    issue_platform_key,
     key_digest,
     migrate,
+    platform_event,
 )
 from invoices.errors import Problem
 from invoices.mail_contracts import SMTPChange
 from invoices.persistence import create_issuer, get_issuer
+from invoices.persistence.platforms import (
+    DuplicateCompany,
+    PlatformIssuer,
+    PlatformKey,
+    create_platform,
+    link_company,
+)
 
 
 class SafeParser(argparse.ArgumentParser):
@@ -88,6 +97,15 @@ def main() -> None:
             )
     for action in ("get-smtp", "set-smtp"):
         subs.add_parser(action).add_argument("issuer_id", type=UUID)
+    subs.add_parser("create-platform").add_argument("name")
+    link = subs.add_parser("link-issuer", allow_abbrev=False)
+    link.add_argument("platform_id", type=UUID)
+    link.add_argument("issuer_id", type=UUID)
+    link.add_argument("external_id")
+    link.add_argument("--confirm", action="store_true", required=True)
+    platform_key = subs.add_parser("create-platform-key")
+    platform_key.add_argument("platform_id", type=UUID)
+    platform_key.add_argument("--scope", choices=PLATFORM_SCOPES, action="append", required=True)
     key = subs.add_parser("create-key")
     key.add_argument("issuer_id", type=UUID)
     key.add_argument("--scope", choices=SCOPES, action="append", required=True)
@@ -200,15 +218,55 @@ def main() -> None:
                 profile = Issuer.model_validate_json(args.profile.read_bytes())
                 issuer = create_issuer(session, profile)
                 result = {"issuer_id": str(issuer.issuer_id)}
+            elif args.action == "create-platform":
+                name = args.name.strip()
+                if not name or len(name) > 120 or not name.isprintable():
+                    parser.error("Invalid platform name")
+                platform_id = create_platform(session, name)
+                platform_event(session, platform_id, "cli", "platform:create")
+                result = {"platform_id": str(platform_id)}
+            elif args.action == "link-issuer":
+                company = link_company(session, args.platform_id, args.issuer_id, args.external_id)
+                platform_event(session, args.platform_id, "cli", "company:link", args.issuer_id)
+                result = company.model_dump(mode="json")
+            elif args.action == "create-platform-key":
+                token = issue_platform_key(session, args.platform_id, tuple(args.scope))
+                result = {"key": token, "digest": key_digest(token)}
             elif args.action == "create-key":
                 get_issuer(session, args.issuer_id)
                 token = issue_key(session, args.issuer_id, tuple(args.scope))
+                if link_record := session.get(PlatformIssuer, args.issuer_id):
+                    platform_event(
+                        session,
+                        link_record.platform_id,
+                        "cli",
+                        "company-key:create",
+                        args.issuer_id,
+                        key_digest(token),
+                    )
 
                 result = {"key": token, "digest": key_digest(token)}
             else:
-                record = session.scalar(select(ApiKey).where(ApiKey.digest == args.digest))
+                record = session.get(ApiKey, args.digest) or session.get(PlatformKey, args.digest)
                 if record is None:
                     parser.error("Unknown key digest")
+                if isinstance(record, PlatformKey):
+                    platform_event(
+                        session,
+                        record.platform_id,
+                        "cli",
+                        "platform-key:revoke",
+                        digest=record.digest,
+                    )
+                elif link_record := session.get(PlatformIssuer, record.issuer_id):
+                    platform_event(
+                        session,
+                        link_record.platform_id,
+                        "cli",
+                        "company-key:revoke",
+                        record.issuer_id,
+                        record.digest,
+                    )
                 session.delete(record)
                 result = {"revoked": record.digest}
         print(json.dumps(result))
@@ -216,7 +274,7 @@ def main() -> None:
         parser.exit(2, "Die Archivkonfiguration ist ungültig.\n")
     except Problem as exc:
         parser.exit(2, f"{exc.message}\n")
-    except OSError, ValidationError, LookupError:
+    except OSError, ValidationError, LookupError, DuplicateCompany:
         parser.error("Invalid issuer profile, file or identifier")
     finally:
         engine.dispose()
