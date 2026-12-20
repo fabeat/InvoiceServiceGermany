@@ -204,7 +204,8 @@ jobs:
 
   proof:
     name: PDF proof and browser flows
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 has no Chromium dependency list for Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
