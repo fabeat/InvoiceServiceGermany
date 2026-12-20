@@ -48,11 +48,15 @@ async function stopServer(server) {
 }
 
 async function checkWidth(page, width, height) {
+  // A server-rendered entry can be visible before the reload has applied its stylesheet.
+  await page.waitForLoadState("load");
   await page.setViewportSize({ width, height });
-  assert.ok(
-    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
-    `Unexpected horizontal overflow at ${width}px`
-  );
+  const layout = await page.evaluate(() => ({
+    viewport: window.innerWidth,
+    content: document.documentElement.scrollWidth
+  }));
+  assert.equal(layout.viewport, width);
+  assert.ok(layout.content <= width + 1, `Unexpected content width of ${layout.content}px at ${width}px`);
 }
 
 async function preview(page) {
