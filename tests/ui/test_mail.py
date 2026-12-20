@@ -37,7 +37,6 @@ SERVER = {
     "sender": "rechnung@example.org",
     "sender_name": "Büro Beispiel",
 }
-PDF = b"%PDF-1.7\nSynthetic invoice original\n%%EOF"
 
 
 @dataclass
@@ -101,7 +100,7 @@ def mail_ui(tmp_path: Path, examples: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(smtp, "send", transport)
     # Only the test explicitly runs the worker, after arranging its transport outcome.
     monkeypatch.setattr("invoices.mail_worker.recover", lambda *_: None)
-    monkeypatch.setattr("invoices.ledger.validated_pdf", lambda _: PDF)
+    monkeypatch.setattr("invoices.documents.validation.check_pdfa", lambda _: None)
     engine = engine_for(f"sqlite:///{tmp_path / 'mail-test.db'}")
     migrate(engine)
     profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
@@ -470,7 +469,9 @@ def test_versandstatus_versuche_und_unklare_annahme(mail_ui, examples, tmp_path)
         assert row and row.attempts == 2 and row.status == "unknown"
     recover(mail_ui.engine, archive)
     assert mail_ui.transport.call_count == 2
-    assert mail_ui.transport.call_args.args[5] == PDF
+    original = client.get(f"/ui/invoices/{invoice_id}/pdf", headers=mail_ui.proxy("sender"))
+    assert original.status_code == 200
+    assert mail_ui.transport.call_args.args[5] == original.content
 
 
 def test_nicht_ausgestellte_belege_koennen_nicht_versendet_werden(mail_ui, examples):

@@ -546,7 +546,7 @@ def test_versand_prueft_auftrag_vor_uebergabe(
         monkeypatch.delenv("SMTP_ENCRYPTION_KEY")
     elif change == "original":
         monkeypatch.setattr(
-            mail_worker, "original_pdf", Mock(side_effect=ArchiveError("unavailable"))
+            mail_worker, "original_document", Mock(side_effect=ArchiveError("unavailable"))
         )
     elif change == "transport":
         api.sender.side_effect = RuntimeError("uncertain")
@@ -569,6 +569,82 @@ def test_versand_prueft_auftrag_vor_uebergabe(
         assert api.sender.call_args.args[1] == "test-rotated"
     elif change != "transport":
         api.sender.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "error", "bodies"),
+    [
+        ("disabled", "failed", "settings_changed", 0),
+        ("server", "failed", "settings_changed", 0),
+        ("sender", "failed", "settings_changed", 0),
+        ("password", "sent", None, 1),
+        ("key_missing", "retry", "delivery_unavailable", 0),
+        ("database", "retry", "delivery_unavailable", 0),
+        ("expired", "unknown", "acceptance_unclear", 0),
+    ],
+)
+def test_einstellungen_aendern_sich_waehrend_des_handshakes(
+    mail_api: MailAPI,
+    mail_invoice: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+    status: str,
+    error: str | None,
+    bodies: int,
+) -> None:
+    api = mail_api
+    config = {"mode": "company", "version": 1, "server": _server("alpha"), "password": "test"}
+    assert _configure(api, "manage", config).status_code == 200
+    issued = _issue(api, "first", "handshake", mail_invoice | {"email_to": "ziel@example.org"})
+    assert issued.status_code == 200, issued.text
+    invoice_id = issued.json()["id"]
+    client = Mock()
+    client.esmtp_features = {"auth": "PLAIN"}
+    client.connect.return_value = (220, b"")
+    client.mail.return_value = (250, b"")
+    client.rcpt.return_value = (250, b"")
+    client.getreply.return_value = (250, b"")
+    now = [int(time()) + 2]
+    monkeypatch.setattr(mail_worker, "time", lambda: now[0])
+    resolve = mail_worker.resolve
+
+    def failed_resolve(*_: object) -> Any:
+        raise OperationalError("SELECT", {}, Exception("Synthetic outage"))
+
+    def slow_resolve(*args: Any) -> Any:
+        now[0] += 300
+        return resolve(*args)
+
+    def finish_handshake(command: str) -> tuple[int, bytes]:
+        assert command == "DATA"
+        if change == "key_missing":
+            monkeypatch.delenv("SMTP_ENCRYPTION_KEY")
+        elif change == "database":
+            monkeypatch.setattr(mail_worker, "resolve", failed_resolve)
+        elif change == "expired":
+            monkeypatch.setattr(mail_worker, "resolve", slow_resolve)
+        elif change == "disabled":
+            assert _configure(api, "manage", {"mode": "disabled", "version": 2}).status_code == 200
+        else:
+            updated = config | {"version": 2}
+            if change == "password":
+                updated["password"] = "rotated"
+            elif change == "server":
+                updated["server"] = _server("beta")
+            else:
+                updated["server"] = _server("alpha") | {"sender": "andere@example.org"}
+            assert _configure(api, "manage", updated).status_code == 200
+        return 354, b""
+
+    client.docmd.side_effect = finish_handshake
+    monkeypatch.setattr(mail_worker.smtp, "send", smtp_send)
+    monkeypatch.setattr(mail_worker.smtp, "_resolve", lambda *_: [])
+    monkeypatch.setattr(mail_worker.smtp, "_PinnedSMTP", lambda *_: client)
+    mail_worker.recover(api.engine, LocalArchive(api.root))
+    [entry] = _history(api, "send", invoice_id)
+    assert (entry["status"], entry["error"]) == (status, error)
+    assert client.send.call_count == bodies
+    client.close.assert_called_once()
 
 
 @pytest.mark.parametrize(

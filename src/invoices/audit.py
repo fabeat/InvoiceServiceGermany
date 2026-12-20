@@ -64,7 +64,9 @@ def _inspect(
         findings.append(Finding(invoice_id=row.id, code="database_copy"))
     try:
         pdf = archive.read(row.issuer_id, row.id, row.digest or "")
-        reader.read(pdf, row.number, row.issue_date, row.original_id is not None)
+        reader.read(
+            pdf, row.number, row.issue_date, row.original_id is not None, str(row.issuer_id)
+        )
     except ArchiveError, ValueError:
         findings.append(Finding(invoice_id=row.id, code="invalid_original"))
     if len(findings) != start or not checksum or not row.digest:

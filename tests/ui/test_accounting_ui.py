@@ -276,11 +276,11 @@ def test_alle_originale_aus_der_vorschau_pruefen_ohne_exportverlauf(
     )
     assert form and form[2] == "2020-03"
     checked: list[str] = []
-    read_original = accounting.original_pdf
+    read_original = accounting.original_document
 
-    def track_original(db, archive, issuer_id, info, digest):
+    def track_original(db, archive, issuer_id, info, reader):
         checked.append(info.number)
-        return read_original(db, archive, issuer_id, info, digest)
+        return read_original(db, archive, issuer_id, info, reader)
 
     def forbidden(*args, **kwargs):
         raise AssertionError(
@@ -288,7 +288,7 @@ def test_alle_originale_aus_der_vorschau_pruefen_ohne_exportverlauf(
         )
 
     with monkeypatch.context() as patch:
-        patch.setattr(accounting, "original_pdf", track_original)
+        patch.setattr(accounting, "original_document", track_original)
         patch.setattr(accounting, "AccountingZip", forbidden)
         patch.setattr(accounting, "record_export", forbidden)
         patch.setattr("invoices.ui.summarize", forbidden)

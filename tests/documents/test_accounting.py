@@ -2,18 +2,33 @@
 
 import csv
 import json
+from dataclasses import replace
 from datetime import date, datetime
 from hashlib import sha256
 from io import BytesIO, StringIO
 from unittest.mock import Mock
 from uuid import UUID
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import pytest
 
-from invoices.contracts import InvoiceView
+from invoices.contracts import (
+    Customer,
+    InvoiceLine,
+    InvoiceRequest,
+    InvoiceView,
+    IssuanceSnapshot,
+    Issuer,
+    IssuerSnapshot,
+    OriginalReference,
+    ServicePeriod,
+    TaxCategory,
+)
 from invoices.documents import accounting
-from invoices.documents.accounting import AccountingZip
+from invoices.documents.accounting import AccountingZip, check_export_values
+from invoices.documents.cii import build_xml
+from invoices.domain import calculate
 from invoices.export_contracts import ExportEntry, ExportSummary
 
 _ISSUER = UUID(int=1)
@@ -65,6 +80,80 @@ def _summary() -> ExportSummary:
         tax_cents=1900,
         gross_cents=11901,
     )
+
+
+def _original(
+    *,
+    category: TaxCategory = "standard",
+    cancellation: bool = False,
+    replacement: bool = False,
+    reference: str | None = "Auftrag 42",
+) -> tuple[ET.Element, ExportEntry]:
+    entry = _entry(
+        cancellation=cancellation,
+        replacement=replacement,
+        reference=reference,
+        related_number="RE-2026-000009" if cancellation or replacement else None,
+    )
+    profile = Issuer(
+        name="Beispiel GmbH",
+        street="Musterweg 1",
+        postal_code="20095",
+        city="Hamburg",
+        country="DE",
+        tax_number="22/123/45678",
+        tax_category=category,
+    )
+    request = InvoiceRequest(
+        schema_version="1",
+        external_reference=entry.info.reference,
+        customer=Customer(
+            name=entry.customer,
+            street="Beispielweg 5",
+            postal_code="10115",
+            city="Berlin",
+            country="DE",
+            capacity="business",
+        ),
+        currency="EUR",
+        service_period=ServicePeriod(start=entry.service_start, end=entry.service_end),
+        lines=[
+            InvoiceLine(
+                description="Beratung",
+                quantity="1",
+                unit="HUR",
+                unit_net_cents=10001,
+                tax_category=category,
+            )
+        ],
+    )
+    totals = calculate(request, profile)
+    sign = -1 if cancellation else 1
+    entry = replace(
+        entry,
+        info=entry.info.model_copy(
+            update={
+                "net_cents": sign * totals.net_cents,
+                "tax_cents": sign * totals.tax_cents,
+                "gross_cents": sign * totals.gross_cents,
+            }
+        ),
+        tax_rate=totals.tax_rate_percent,
+    )
+    snapshot = IssuanceSnapshot(
+        issuer=IssuerSnapshot(issuer_id=_ISSUER, version=1, profile=profile),
+        request=request,
+        totals=totals,
+        issue_date=entry.info.issue_date,
+        due_date=entry.info.issue_date,
+        number=entry.info.number,
+        original=OriginalReference(
+            number="RE-2026-000009", issue_date=date(2026, 3, 31), reason="Falscher Auftrag"
+        )
+        if cancellation
+        else None,
+    )
+    return ET.fromstring(build_xml(snapshot)), entry
 
 
 def test_archiv_enthaelt_originale_csv_und_geprueftes_manifest() -> None:
@@ -231,3 +320,158 @@ def test_initialisierungsfehler_lassen_ausgabe_offen(
         AccountingZip(output)
     assert not output.closed
     assert temporary.closed == (stage == "wrapper")
+
+
+@pytest.mark.parametrize("category", ["standard", "small_business"])
+@pytest.mark.parametrize("kind", ["invoice", "cancellation", "replacement"])
+def test_exportwerte_stimmen_mit_original_ueberein(category: TaxCategory, kind: str) -> None:
+    document, entry = _original(
+        category=category, cancellation=kind == "cancellation", replacement=kind == "replacement"
+    )
+    check_export_values(document, entry)
+    if kind == "replacement":
+        # A replacement link is not encoded in the CII invoice.
+        check_export_values(document, replace(entry, related_number="RE-2026-000008"))
+
+
+@pytest.mark.parametrize("cancellation", [False, True])
+def test_in_sich_stimmige_falsche_betraege_werden_abgewiesen(cancellation: bool) -> None:
+    document, entry = _original(cancellation=cancellation)
+    sign = -1 if cancellation else 1
+    wrong = entry.info.model_copy(
+        update={
+            "net_cents": entry.info.net_cents + sign * 100,
+            "tax_cents": entry.info.tax_cents + sign * 19,
+            "gross_cents": entry.info.gross_cents + sign * 119,
+        }
+    )
+    with pytest.raises(ValueError) as error:
+        check_export_values(document, replace(entry, info=wrong))
+    assert str(error.value) == "Export values do not match the original document"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("customer", "Andere Kanzlei"),
+        ("tax_rate", 16),
+        ("service_start", date(2026, 3, 2)),
+        ("service_end", date(2026, 3, 30)),
+    ],
+)
+def test_abweichende_exportfelder_werden_abgewiesen(field: str, value: object) -> None:
+    document, entry = _original()
+    with pytest.raises(ValueError, match="^Export values do not match the original document$"):
+        check_export_values(document, replace(entry, **{field: value}))
+
+
+def test_referenzen_werden_mit_original_abgeglichen() -> None:
+    document, entry = _original(cancellation=True)
+    for wrong in (
+        replace(entry, info=entry.info.model_copy(update={"reference": None})),
+        replace(entry, related_number=None),
+        replace(entry, related_number="RE-2026-000008"),
+    ):
+        with pytest.raises(ValueError, match="^Export values do not match the original document$"):
+            check_export_values(document, wrong)
+
+
+def test_fehlende_externe_referenz_und_falscher_stornobezug() -> None:
+    document, entry = _original(reference=None)
+    check_export_values(document, entry)
+    settlement = document.find(".//{*}ApplicableHeaderTradeSettlement")
+    assert settlement is not None
+    namespace = settlement.tag.removesuffix("ApplicableHeaderTradeSettlement")
+    reference = ET.SubElement(settlement, f"{namespace}InvoiceReferencedDocument")
+    ET.SubElement(reference, f"{namespace}IssuerAssignedID").text = "RE-2026-000009"
+    with pytest.raises(ValueError, match="^Export values do not match the original document$"):
+        check_export_values(document, entry)
+
+    document, entry = _original(cancellation=True)
+    settlement = document.find(".//{*}ApplicableHeaderTradeSettlement")
+    assert settlement is not None
+    reference = settlement.find("{*}InvoiceReferencedDocument")
+    assert reference is not None
+    settlement.remove(reference)
+    with pytest.raises(ValueError, match="^Export values do not match the original document$"):
+        check_export_values(document, entry)
+    settlement.extend((reference, reference))
+    with pytest.raises(ValueError, match="^Export values do not match the original document$"):
+        check_export_values(document, entry)
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "LineTotalAmount",
+        "TaxBasisTotalAmount",
+        "TaxTotalAmount",
+        "GrandTotalAmount",
+        "DuePayableAmount",
+        "BasisAmount",
+        "CalculatedAmount",
+        "RateApplicablePercent",
+        "CategoryCode",
+    ],
+)
+def test_abweichende_xml_betragsfelder_werden_abgewiesen(tag: str) -> None:
+    document, entry = _original()
+    group = (
+        "SpecifiedTradeSettlementHeaderMonetarySummation"
+        if tag
+        in (
+            "LineTotalAmount",
+            "TaxBasisTotalAmount",
+            "TaxTotalAmount",
+            "GrandTotalAmount",
+            "DuePayableAmount",
+        )
+        else "ApplicableTradeTax"
+    )
+    node = document.find(f".//{{*}}ApplicableHeaderTradeSettlement/{{*}}{group}/{{*}}{tag}")
+    assert node is not None
+    node.text = "ungueltig"
+    with pytest.raises(ValueError, match="^Export values do not match the original document$"):
+        check_export_values(document, entry)
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "1e2", "", "100.001"])
+def test_ungueltige_dezimalwerte_werden_abgewiesen(value: str) -> None:
+    document, entry = _original()
+    node = document.find(".//{*}GrandTotalAmount")
+    assert node is not None
+    node.text = value
+    with pytest.raises(ValueError, match="^Export values do not match the original document$"):
+        check_export_values(document, entry)
+
+
+def test_fremdwaehrung_wird_abgewiesen() -> None:
+    document, entry = _original()
+    currency = document.find(".//{*}InvoiceCurrencyCode")
+    assert currency is not None
+    currency.text = "USD"
+    with pytest.raises(ValueError):
+        check_export_values(document, entry)
+
+
+def test_fehlende_und_doppelte_xml_felder_werden_abgewiesen() -> None:
+    document, entry = _original()
+    customer = document.find(".//{*}BuyerTradeParty")
+    assert customer is not None
+    name = customer.find("{*}Name")
+    assert name is not None
+    customer.remove(name)
+    with pytest.raises(ValueError):
+        check_export_values(document, entry)
+    customer.append(name)
+    ET.SubElement(customer, name.tag).text = entry.customer
+    with pytest.raises(ValueError):
+        check_export_values(document, entry)
+
+
+def test_kleinunternehmer_ohne_steuer_und_falsche_stornovorzeichen() -> None:
+    document, entry = _original(category="small_business", cancellation=True)
+    check_export_values(document, entry)
+    wrong = entry.info.model_copy(update={"net_cents": -entry.info.net_cents})
+    with pytest.raises(ValueError):
+        check_export_values(document, replace(entry, info=wrong))

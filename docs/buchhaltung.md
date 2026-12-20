@@ -114,7 +114,12 @@ Beim Download prüft der Dienst die Originale über denselben Weg
 wie beim Einzelabruf, auch bei deaktiviertem Archiv und verschlüsseltem S3.
 Auch ohne separate XML-Datei prüfen Vorprüfung und Download PDF-Struktur,
 Seiten, Zuordnung und Metadaten von `factur-x.xml`, XML-Schema, Profil,
-Belegnummer, Ausstellungsdatum und Belegart. Der gespeicherte Stornobezug
+Ausstellerkennung, Belegnummer, Ausstellungsdatum und Belegart.
+Die Angaben zu Empfänger, Leistungszeitraum, externer Referenz, Steuer und
+Summen müssen mit dem eingebetteten XML übereinstimmen. Bei Vollstornos
+wird zusätzlich die Nummer des Originalbelegs geprüft. Die Beträge stehen
+im Storno-XML positiv und im Buchhaltungsexport negativ. Bei einer Abweichung
+bricht der Export ohne ZIP-Datei ab. Der gespeicherte Stornobezug
 bestimmt die erwartete XML-Belegart auch bei fehlerhaftem Belegstand.
 Rechnungen und Neuausstellungen verwenden `380`, Vollstornos `381`.
 Die vollständige fachliche Validierung und PDF/A-Prüfung

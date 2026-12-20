@@ -25,6 +25,7 @@ from invoices.contracts import IssuanceSnapshot, Issuer
 from invoices.database import SCOPES, issue_key
 from invoices.documents import render_invoice
 from invoices.documents.cii import build_xml
+from invoices.domain.calculation import calculate
 from invoices.persistence import Invoice, create_issuer
 
 EXPORT = "/v1/exports/accounting"
@@ -495,3 +496,64 @@ def test_falsche_xml_belegart_und_defekter_belegstand_werden_gemeinsam_gemeldet(
             assert any("Original ist nicht abrufbar" in problem for problem in problems)
     attempts = client.get(EXPORT + "/history", headers=auth(token)).json()["items"]
     assert len(attempts) == 3 and all(item["count"] == 2 for item in attempts)
+
+
+def assert_export_blocked(response, number: str) -> None:
+    assert response.status_code == 409, response.text[:200]
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["code"] == "export_blocked"
+    assert any(issue["number"] == number and issue["reason"] for issue in body["issues"])
+
+
+@pytest.mark.parametrize("include_xml", [False, True])
+def test_konsistent_veraenderte_menge_und_betraege_blockieren_export(
+    accounting_api, invoice, engine: Engine, include_xml: bool
+) -> None:
+    client, keys, _ = accounting_api
+    original = issue(client, keys["first"], invoice, "rechnung")
+    with Session(engine) as session, session.begin():
+        row = session.scalars(select(Invoice).where(Invoice.id == UUID(original["id"]))).one()
+        saved = json.loads(row.snapshot)
+        saved["request"]["lines"][0]["quantity"] = "1"
+        snapshot = IssuanceSnapshot.model_validate_json(json.dumps(saved))
+        totals = calculate(snapshot.request, snapshot.issuer.profile)
+        assert totals.gross_cents != original["gross_cents"]
+        saved["totals"] = totals.model_dump(mode="json")
+        row.snapshot = json.dumps(saved).encode()
+
+    assert_export_blocked(
+        download(client, keys["first"], "2026-04", include_xml), original["number"]
+    )
+
+
+@pytest.mark.parametrize("include_xml", [False, True])
+def test_fremdes_original_mit_passender_pruefsumme_blockiert_export(
+    accounting_api, invoice, engine: Engine, include_xml: bool
+) -> None:
+    client, keys, _ = accounting_api
+    settings = client.put(
+        "/v1/issuer/archive", headers=auth(keys["first"]), json={"mode": "disabled", "version": 1}
+    )
+    assert settings.status_code == 200
+    original = issue(client, keys["first"], invoice, "erste-rechnung")
+    other = issue(client, keys["second"], invoice, "zweite-rechnung")
+    assert original["number"] == other["number"]
+    assert original["issue_date"] == other["issue_date"]
+    assert original["sha256"] != other["sha256"]
+    with Session(engine) as session, session.begin():
+        first = session.scalars(select(Invoice).where(Invoice.id == UUID(original["id"]))).one()
+        second = session.scalars(select(Invoice).where(Invoice.id == UUID(other["id"]))).one()
+        assert second.pdf and sha256(second.pdf).hexdigest() == other["sha256"]
+        first.pdf, first.digest = second.pdf, second.digest
+
+    assert_export_blocked(
+        download(client, keys["first"], "2026-04", include_xml), original["number"]
+    )
+    for extension in ("pdf", "xml"):
+        response = client.get(
+            f"/v1/invoices/{original['id']}/{extension}", headers=auth(keys["reader"])
+        )
+        assert response.status_code == 503
+        assert response.json()["code"] == "archive_unavailable"

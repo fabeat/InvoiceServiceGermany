@@ -40,8 +40,8 @@ def test_parser_verwirft_fehler_und_bleibt_fuer_naechsten_beleg_verfuegbar():
             (b"secret", NUMBER, DAY, False),
         ):
             with pytest.raises(ValueError, match="Invalid archived PDF|stored identity"):
-                reader.read(pdf, number, day, credit)
-        assert reader.read(PDF, NUMBER, DAY, False) == XML
+                reader.read(pdf, number, day, credit, "TEST-SELLER")
+        assert reader.read(PDF, NUMBER, DAY, False, "TEST-SELLER").xml == XML
 
 
 def test_parser_abbruch_und_neustart(monkeypatch):
@@ -51,8 +51,8 @@ def test_parser_abbruch_und_neustart(monkeypatch):
             child.close()
             patch.setattr(reader, "_start", lambda: reader.enter_context(parent))
             with pytest.raises(OSError):
-                reader.read(PDF, NUMBER, DAY, False)
-        assert reader.read(PDF, NUMBER, DAY, False) == XML
+                reader.read(PDF, NUMBER, DAY, False, "TEST-SELLER")
+        assert reader.read(PDF, NUMBER, DAY, False, "TEST-SELLER").xml == XML
 
 
 def test_interner_parserkanal_nimmt_mehrere_dokumente_an(monkeypatch):

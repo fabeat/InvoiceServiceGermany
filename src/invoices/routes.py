@@ -24,10 +24,9 @@ from invoices.contracts import (
 )
 from invoices.documents import render_preview
 from invoices.documents.cii import attachment_bytes
-from invoices.documents.validation import embedded_xml
 from invoices.errors import Error, Problem
 from invoices.mail_contracts import DeliveryView, SendRequest
-from invoices.originals import original_pdf
+from invoices.originals import original_document
 from invoices.service import fingerprint, prepare_preview
 from invoices.uploads import bind
 
@@ -153,16 +152,16 @@ def download(
     info = ledger.detail(db, issuer.issuer_id, invoice_id)
     if info.status != "issued" or not info.sha256:
         raise ledger.BillingConflict("Not issued")
-    pdf = original_pdf(db, archive, issuer.issuer_id, info, info.sha256)
+    original = original_document(db, archive, issuer.issuer_id, info)
     disposition = f'attachment; filename="{info.number}.{extension}"'
     media_type = f"application/{extension}"
     if attachment_id is None:
-        data = pdf if extension == "pdf" else embedded_xml(pdf)
+        data = original.pdf if extension == "pdf" else original.xml
     else:
         item = next((item for item in info.attachments if item.id == attachment_id), None)
         if item is None:
             raise ledger.MissingInvoice
-        data = attachment_bytes(embedded_xml(pdf), item)
+        data = attachment_bytes(original.xml, item)
         media_type = item.mime_type
         disposition = "attachment; filename*=UTF-8''" + quote(item.filename, safe="")
     return Response(

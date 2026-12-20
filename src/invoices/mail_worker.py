@@ -9,7 +9,7 @@ from invoices import ledger, smtp
 from invoices.archive import ArchiveError, LocalArchive
 from invoices.errors import Problem
 from invoices.mail_settings import resolve
-from invoices.originals import original_pdf
+from invoices.originals import original_document
 from invoices.persistence import Delivery, delivery
 
 
@@ -29,7 +29,7 @@ def _attempt(
     if info.status != "issued" or not info.sha256:
         return "permanent", "original_unavailable"
     try:
-        pdf = original_pdf(db, archive, issuer_id, info, info.sha256)
+        pdf = original_document(db, archive, issuer_id, info).pdf
     except ArchiveError:
         return "temporary", "original_unavailable"
 
@@ -53,16 +53,32 @@ def _attempt(
         if lease_deadline is None:
             return "unknown", "acceptance_unclear"
 
+    settings_changed = False
+
     def before_body() -> bool:
+        nonlocal settings_changed
         try:
             renewed = delivery.renew(db, issuer_id, delivery_id, token, int(time()))
+            if not renewed:
+                return False
+            with Session(db) as session:
+                try:
+                    current = resolve(session, issuer_id)
+                except Problem as error:
+                    if error.code != "smtp_disabled":
+                        raise smtp.BeforeBodyUnavailable from error
+                    changed = True
+                else:
+                    changed = current.fingerprint != target
         except OperationalError as error:
             if int(time()) >= lease_deadline:
                 return False
             raise smtp.BeforeBodyUnavailable from error
-        if not renewed:
+        # A slow check must not release a sender whose original lease expired.
+        if int(time()) >= lease_deadline:
             return False
-        return int(time()) < lease_deadline
+        settings_changed = changed
+        return not changed
 
     try:
         outcome = smtp.send(
@@ -78,6 +94,8 @@ def _attempt(
     except Exception:
         # An unexpected transport error may occur after the server accepted the message.
         return "unknown", "acceptance_unclear"
+    if settings_changed:
+        return "permanent", "settings_changed"
     if outcome == "check_unavailable":
         return "temporary", "delivery_unavailable"
     return outcome, {

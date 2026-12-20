@@ -2,17 +2,28 @@
 
 import csv
 import re
+from decimal import Decimal
 from hashlib import sha256
 from io import TextIOWrapper
 from tempfile import TemporaryFile
 from typing import BinaryIO
 from uuid import UUID
+from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from invoices.export_contracts import NUMBER_PATTERN, ExportEntry, ExportManifest, ExportSummary
 
 _NUMBER = re.compile(NUMBER_PATTERN)
 _FORMULA = re.compile(r"^[\s\ufeff]*[=+@-]")
+_DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+_NS = {
+    "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
+    "ram": "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+    "udt": "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
+}
+_TRANSACTION = "rsm:SupplyChainTradeTransaction"
+_AGREEMENT = f"{_TRANSACTION}/ram:ApplicableHeaderTradeAgreement"
+_SETTLEMENT = f"{_TRANSACTION}/ram:ApplicableHeaderTradeSettlement"
 _HEADERS = (
     "Belegnummer",
     "Belegart",
@@ -43,6 +54,76 @@ def _euros(cents: int) -> str:
     amount = abs(cents)
     sign = "-" if cents < 0 else ""
     return f"{sign}{amount // 100},{amount % 100:02d}"
+
+
+def check_export_values(document: ET.Element, entry: ExportEntry) -> None:
+    """Compare a safely parsed original with the values used in the accounting export."""
+    mismatch = "Export values do not match the original document"
+
+    def value(path: str) -> str | None:
+        nodes = document.findall(path, _NS)
+        if len(nodes) > 1:
+            raise ValueError(mismatch)
+        return (nodes[0].text or "") if nodes else None
+
+    def decimal_value(path: str, expected: Decimal) -> None:
+        text = value(path)
+        if text is None or _DECIMAL.fullmatch(text) is None or Decimal(text) != expected:
+            raise ValueError(mismatch)
+
+    info = entry.info
+    sign = -1 if info.original_id is not None else 1
+    net, tax, gross = (
+        sign * amount for amount in (info.net_cents, info.tax_cents, info.gross_cents)
+    )
+    if (
+        document.tag != f"{{{_NS['rsm']}}}CrossIndustryInvoice"
+        or net <= 0
+        or tax < 0
+        or gross != net + tax
+        or (entry.tax_rate == 0 and tax != 0)
+    ):
+        raise ValueError(mismatch)
+
+    amounts = f"{_SETTLEMENT}/ram:SpecifiedTradeSettlementHeaderMonetarySummation"
+    tax_group = f"{_SETTLEMENT}/ram:ApplicableTradeTax"
+    for path, cents in (
+        (f"{amounts}/ram:LineTotalAmount", net),
+        (f"{amounts}/ram:TaxBasisTotalAmount", net),
+        (f"{amounts}/ram:TaxTotalAmount", tax),
+        (f"{amounts}/ram:GrandTotalAmount", gross),
+        (f"{amounts}/ram:DuePayableAmount", gross),
+        (f"{tax_group}/ram:BasisAmount", net),
+        (f"{tax_group}/ram:CalculatedAmount", tax),
+    ):
+        decimal_value(path, Decimal(f"{cents // 100}.{cents % 100:02d}"))
+    decimal_value(f"{tax_group}/ram:RateApplicablePercent", Decimal(entry.tax_rate))
+    if (
+        value(f"{_SETTLEMENT}/ram:InvoiceCurrencyCode") != "EUR"
+        or value(f"{tax_group}/ram:CategoryCode") != ("E" if entry.tax_rate == 0 else "S")
+        or value(f"{_AGREEMENT}/ram:BuyerTradeParty/ram:Name") != entry.customer
+        or value(f"{_AGREEMENT}/ram:BuyerReference") != info.reference
+        or value(f"{_SETTLEMENT}/ram:BillingSpecifiedPeriod/ram:StartDateTime/udt:DateTimeString")
+        != entry.service_start.isoformat().replace("-", "")
+        or value(f"{_SETTLEMENT}/ram:BillingSpecifiedPeriod/ram:EndDateTime/udt:DateTimeString")
+        != entry.service_end.isoformat().replace("-", "")
+    ):
+        raise ValueError(mismatch)
+
+    references = document.findall(f"{_SETTLEMENT}/ram:InvoiceReferencedDocument", _NS)
+    if info.original_id is not None:
+        if (
+            not entry.related_number
+            or len(references) != 1
+            or (
+                value(f"{_SETTLEMENT}/ram:InvoiceReferencedDocument/ram:IssuerAssignedID")
+                != entry.related_number
+            )
+        ):
+            raise ValueError(mismatch)
+    elif references:
+        # Replacement links exist in the export record but are absent from the CII document.
+        raise ValueError(mismatch)
 
 
 class AccountingZip:

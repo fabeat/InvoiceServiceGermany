@@ -4,7 +4,9 @@ import socket
 import subprocess
 import sys
 from contextlib import ExitStack
+from dataclasses import dataclass
 from datetime import date
+from xml.etree import ElementTree as ET
 
 from invoices.document_check import _check_pdf, _safe_xml, parser_warnings
 
@@ -42,6 +44,13 @@ def _serve(stream: socket.socket) -> None:
         stream.sendall(xml)
 
 
+@dataclass(frozen=True, repr=False)
+class HybridDocument:
+    pdf: bytes
+    xml: bytes
+    root: ET.Element
+
+
 class HybridReader(ExitStack):
     """Reuse an isolated parser within one run. Never log document diagnostics."""
 
@@ -64,7 +73,9 @@ class HybridReader(ExitStack):
             self.callback(process.kill)
         return parent
 
-    def read(self, pdf: bytes, number: str, issued: date, credit: bool) -> bytes:
+    def read(
+        self, pdf: bytes, number: str, issued: date, credit: bool, seller_id: str
+    ) -> HybridDocument:
         try:
             if self._stream is None:
                 self._stream = self._start()
@@ -78,15 +89,22 @@ class HybridReader(ExitStack):
             raise
         if not xml:
             raise ValueError("Invalid archived PDF")
-        header = _safe_xml(xml).find("{*}ExchangedDocument")
+        root = _safe_xml(xml)
+        header = root.find("{*}ExchangedDocument")
+        # Invoice numbers are unique only within one issuer.
+        sellers = root.findall(
+            "{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeAgreement/{*}SellerTradeParty/{*}ID"
+        )
         if (
-            header is None
+            len(sellers) != 1
+            or sellers[0].text != seller_id
+            or header is None
             or header.findtext("{*}ID") != number
             or header.findtext("{*}IssueDateTime/{*}DateTimeString") != issued.strftime("%Y%m%d")
             or header.findtext("{*}TypeCode") != ("381" if credit else "380")
         ):
             raise ValueError("Document does not match stored identity")
-        return xml
+        return HybridDocument(pdf, xml, root)
 
 
 if __name__ == "__main__":

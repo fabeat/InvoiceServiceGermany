@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from hashlib import sha256
 from uuid import UUID
 
@@ -9,11 +10,12 @@ from invoices.archive import ArchiveError, LocalArchive
 from invoices.archive_settings import destination_for
 from invoices.contracts import InvoiceView
 from invoices.export_contracts import OriginalRef
+from invoices.hybrid_reader import HybridDocument, HybridReader
 from invoices.persistence.receipts import load_receipt
 from invoices.s3_config import S3Target
 
 
-def original_pdf(
+def _load_pdf(
     db: Engine, archive: LocalArchive, issuer_id: UUID, info: InvoiceView | OriginalRef, digest: str
 ) -> bytes:
     with Session(db) as session:
@@ -36,3 +38,22 @@ def original_pdf(
     target, receipt = remote
     with target.open() as storage:
         return storage.read(issuer_id, info.id, receipt)
+
+
+def original_document(
+    db: Engine,
+    archive: LocalArchive,
+    issuer_id: UUID,
+    info: InvoiceView | OriginalRef,
+    reader: HybridReader | None = None,
+) -> HybridDocument:
+    if not info.sha256:
+        raise ArchiveError("Missing digest")
+    pdf = _load_pdf(db, archive, issuer_id, info, info.sha256)
+    try:
+        with HybridReader() if reader is None else nullcontext(reader) as parser:
+            return parser.read(
+                pdf, info.number, info.issue_date, info.original_id is not None, str(issuer_id)
+            )
+    except OSError, ValueError:
+        raise ArchiveError("Invalid archived document") from None

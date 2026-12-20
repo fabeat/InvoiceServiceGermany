@@ -83,8 +83,9 @@ Konfiguration an. Die Erreichbarkeit wird erst beim Versand geprüft.
 Beide Änderungen entfernen die gespeicherten Firmenzugangsdaten des Kontos.
 In der Oberfläche muss die Löschung vor dem Speichern ausdrücklich bestätigt
 werden. Bei API und CLI genügt der versionierte Änderungsauftrag.
-Es gibt keinen automatischen Wechsel auf einen anderen Zugang. Vor der
-Übergabe prüft der Dienst die aktuelle Verbindung gegen den Auftrag. Eine
+Es gibt keinen automatischen Wechsel auf einen anderen Zugang. Vor dem
+Verbindungsaufbau und erneut unmittelbar vor der Übertragung des Nachrichteninhalts
+prüft der Dienst die aktuelle Verbindung gegen den Auftrag. Eine
 geänderte Absenderidentität, ein anderer Zugang oder deaktivierter Versand
 stoppen den Auftrag mit `settings_changed`. Eine reine Passwortänderung ist
 möglich. Eine bereits laufende SMTP-Übertragung kann nicht zurückgerufen werden.

@@ -15,7 +15,7 @@ from sqlalchemy import Engine
 from starlette.types import Receive, Scope, Send
 
 from invoices.archive import ArchiveError, LocalArchive
-from invoices.documents.accounting import AccountingZip
+from invoices.documents.accounting import AccountingZip, check_export_values
 from invoices.domain.periods import bounds
 from invoices.errors import Problem
 from invoices.export_contracts import (
@@ -26,7 +26,7 @@ from invoices.export_contracts import (
 )
 from invoices.hybrid_reader import HybridReader
 from invoices.ledger import MissingInvoice
-from invoices.originals import original_pdf
+from invoices.originals import original_document
 from invoices.persistence.exports import record_export, select_entries
 
 
@@ -87,10 +87,9 @@ def _check_originals(
         for item in chain(selected.invalid_originals, selected.entries):
             info = item.info if isinstance(item, ExportEntry) else item
             try:
-                if not info.sha256:
-                    raise ArchiveError("Missing digest")
-                pdf = original_pdf(db, archive, issuer_id, info, info.sha256)
-                xml = reader.read(pdf, info.number, info.issue_date, info.original_id is not None)
+                original = original_document(db, archive, issuer_id, info, reader)
+                if isinstance(item, ExportEntry):
+                    check_export_values(original.root, item)
             except ArchiveError, MissingInvoice, OSError, ValueError:
                 issues.append(
                     ExportIssue(
@@ -100,7 +99,7 @@ def _check_originals(
                 )
                 continue
             if writer is not None and not issues and isinstance(item, ExportEntry):
-                writer.add(item, pdf, xml if include_xml else None)
+                writer.add(item, original.pdf, original.xml if include_xml else None)
     if issues:
         raise ExportBlocked(issues)
 

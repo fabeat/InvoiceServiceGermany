@@ -12,6 +12,11 @@ Ein Konto ist der Aussteller. Ein Rechnungsempfänger hat keinen Zugriff auf die
 | `disabled` | Der Client archiviert. Der Dienst behält Rechnungsdaten und PDF, prüft den Hash und extrahiert das XML beim Abruf. |
 | `s3` | Versionierter Bucket mit Object Lock. Der Dienst fordert für jedes Objekt explizit `COMPLIANCE` und ein absolutes Sperrende an und prüft das Ergebnis. |
 
+Vor dem Einzelabruf, Versand und Buchhaltungsexport vergleicht der Dienst
+die Ausstellerkennung im eingebetteten XML mit dem berechtigten Unternehmen.
+Auch Rechnungsnummer, Datum und Belegart müssen übereinstimmen. Bei einer
+Abweichung gibt der Dienst das Original nicht heraus.
+
 Das Archiv enthält pro Beleg die vollständige ZUGFeRD-PDF, bei Bedarf
 [clientseitig verschlüsselt](#clientseitige-verschlüsselung-für-s3). Ihr XML bleibt extrahierbar.
 Darin enthaltene [PDF- und Bildanlagen](anlagen.md) teilen sich Aufbewahrung,
