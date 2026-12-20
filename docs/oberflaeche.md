@@ -128,6 +128,12 @@ Hex-Wert wie `#203C68` eingeben. **Zurücksetzen** stellt die Farbe der
 gewählten Vorlage wieder her. **Profil speichern** übernimmt die Gestaltung
 für neue Rechnungen dieses Unternehmens.
 
+Bei **Minimal** und **Schlicht** steht die Firmenanschrift rechts oben.
+Links oben erscheint das Logo, sofern eines hinterlegt ist. Die kleine
+Rücksendezeile steht direkt über der Empfängeranschrift. Für den Versand
+im Fensterumschlag die Vorschau in Originalgröße ausdrucken und den Sitz
+der Anschrift prüfen, besonders bei langen Firmennamen.
+
 Profil und Logo separat speichern. Das Logo muss ein einzelnes PNG mit
 höchstens 1024 × 1024 Pixeln und 256 KiB Eingabegröße sein. Nach der
 Normalisierung sind höchstens 60 KiB erlaubt. Ein leeres IBAN-Feld entfernt

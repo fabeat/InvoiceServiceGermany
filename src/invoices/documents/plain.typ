@@ -1,7 +1,6 @@
 // Invoice values are passed to text() as data and are never evaluated.
-#import "standard.typ": issuer-address, metadata, positions
+#import "standard.typ": letterhead, invoice-heading, positions
 #import "tax.typ": tax-summary
-#import "palette.typ": accent-colors, accent-rule
 #import "annex.typ": annexes
 
 #let data = json(bytes(sys.inputs.at("payload")))
@@ -10,14 +9,13 @@
 #let ink = rgb("#222222")
 #let muted = rgb("#555555")
 #let rule = rgb("#d5d5d5")
-#let colors = accent-colors(data.accent, rule, white)
 
 #set document(title: title, author: "Rechnungsdienst")
 #set text(font: ("Arial", "Liberation Sans"), fallback: false, lang: "de", size: 10.5pt, fill: ink)
 #set par(leading: 0.65em)
 #set page(
   paper: "a4",
-  margin: (top: 27mm, bottom: 23mm, x: 23mm),
+  margin: (top: 20mm, bottom: 23mm, x: 23mm),
   header: [
     #if not issued [
       #align(right)[#text(weight: "bold", fill: muted)[ENTWURF]]
@@ -29,12 +27,6 @@
     #align(right)[#text(fill: muted)[Seite #counter(page).display("1") von #counter(page).final().first()]]
   ],
 )
-
-#let issuer = [
-  #text(weight: "bold", data.issuer.name)
-  #v(1mm)
-  #issuer-address(data, muted)
-]
 
 #let summary = [
   #align(right)[
@@ -60,31 +52,8 @@
   #text(fill: muted)[Steuernummer · #text(data.issuer.tax_number)]
 ]
 
-#if data.logo != none [
-  #grid(
-    columns: (1fr, 52mm),
-    column-gutter: 8mm,
-    align: (left + top, right + horizon),
-    issuer,
-    image(bytes(data.logo), format: "png", width: 52mm, height: 24mm, fit: "contain"),
-  )
-] else [
-  #issuer
-]
-#v(4mm)
-#accent-rule(colors, 0.4pt)
-#v(8mm)
-#text(fill: muted)[Empfänger]
-#v(1mm)
-#text(weight: "bold", data.customer.name)
-#linebreak()
-#text(data.customer.street)
-#linebreak()
-#text(data.customer.city + ", Deutschland")
-#v(8mm)
-#text(size: 15pt, weight: "bold", title)
-#v(2mm)
-#metadata(data)
+#letterhead(data, plain: true)
+#invoice-heading(data, text(size: 15pt, weight: "bold", title))
 #v(5mm)
 #positions(data, false, plain: true)
 #v(4mm)

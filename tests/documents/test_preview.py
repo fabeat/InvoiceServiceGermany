@@ -447,21 +447,96 @@ def _pdf_colors(reader: PdfReader) -> set[tuple[int, ...]]:
     return colors
 
 
-@pytest.mark.parametrize("vorschau", ["plain"], indirect=True)
-@pytest.mark.parametrize("groesse", [(200, 20), (20, 200), (100, 100)])
-def test_plain_verwendet_zwei_schriftgroessen_und_haelt_logos_unbeschnitten(
-    vorschau: Preview, groesse: tuple[int, int]
+def _text_positions(reader: PdfReader) -> list[tuple[str, float, float, float]]:
+    positions: list[tuple[str, float, float, float]] = []
+
+    def visit(text: str, cm: list[float], tm: list[float], _: object, size: float) -> None:
+        if text.strip():
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            positions.append((text.strip(), x * 25.4 / 72, (height - y) * 25.4 / 72, size))
+
+    for page in reader.pages:
+        height = float(page.mediabox.height)
+        page.extract_text(visitor_text=visit)
+    return positions
+
+
+@pytest.mark.parametrize("vorschau", ["minimal", "plain"], indirect=True)
+@pytest.mark.parametrize("groesse", [None, (200, 20), (20, 200), (100, 100)])
+def test_briefkopf_und_fenster_bleiben_mit_und_ohne_logo_stabil(
+    vorschau: Preview, groesse: tuple[int, int] | None
 ) -> None:
-    logo = BytesIO()
-    Image.new("RGBA", groesse, (20, 40, 60, 120)).save(logo, format="PNG")
+    logo = None
+    if groesse:
+        image = BytesIO()
+        Image.new("RGBA", groesse, (20, 40, 60, 120)).save(image, format="PNG")
+        logo = image.getvalue()
     preview = vorschau.model_copy(
-        update={"issuer": vorschau.issuer.model_copy(update={"logo": logo.getvalue()})}
+        update={"issuer": vorschau.issuer.model_copy(update={"logo": logo})}
     )
     reader = PdfReader(BytesIO(render_preview(preview)))
+    positions = _text_positions(reader)
+    sender = next(item for item in positions if item[0] == "Beispielstudio GmbH")
+    return_line = next(item for item in positions if "Beispielstudio GmbH ·" in item[0])
+    recipient = next(item for item in positions if item[0] == "Musterfirma GmbH")
+    title = next(item for item in positions if item[0] == "Rechnungsvorschau")
+    number = next(item for item in positions if "Rechnungsnummer" in item[0])
+    assert title[1] == pytest.approx(23, abs=0.1)
+    assert number[1] > 100
+    assert abs(title[2] - number[2]) < 5
+    assert sender[1] > 100
+    assert return_line[1] == pytest.approx(23, abs=0.1)
+    assert 54 <= return_line[2] <= 57  # Text baselines are measured from the top.
+    assert return_line[3] == 7
+    assert recipient[1] == pytest.approx(23, abs=0.1)
+    assert 64 <= recipient[2] <= 67
+    assert 98 <= title[2] <= 105
+    assert all("Empfänger" not in item[0] for item in positions)
+    assert len(reader.pages[0].images) == int(logo is not None)
+    if groesse is None:
+        return
+    page = reader.pages[0]
+    operations = ContentStream(page.get_contents(), reader).operations
+    matrices = [
+        operations[index - 1][0]
+        for index, (_, op) in enumerate(operations)
+        if op == b"Do" and operations[index - 1][1] == b"cm"
+    ]
+    assert len(matrices) == 1
+    width, _, _, height, x, y = map(float, matrices[0])
+    assert width / height == pytest.approx(groesse[0] / groesse[1], rel=0.001)
+    max_width = 44 if vorschau.request.template.id == "plain" else 36
+    assert width <= max_width * 72 / 25.4 + 0.1
+    assert height <= 18 * 72 / 25.4 + 0.1
+    assert x == pytest.approx(23 * 72 / 25.4, abs=0.1)
+    assert float(page.mediabox.height) - y - height == pytest.approx(20 * 72 / 25.4, abs=0.1)
+
+
+@pytest.mark.parametrize("vorschau", ["minimal", "plain"], indirect=True)
+def test_breiter_firmenname_bricht_im_anschriftfeld_um(vorschau: Preview) -> None:
+    name = "W" * 30
+    customer = vorschau.request.customer.model_copy(update={"name": name})
+    request = vorschau.request.model_copy(update={"customer": customer})
+    preview = vorschau.model_copy(update={"request": request})
+    reader = PdfReader(BytesIO(render_preview(preview)))
+    positions = _text_positions(reader)
+    rows = {y for text, _, y, _ in positions if text.startswith("W")}
+    assert len(rows) >= 2
+    assert max(rows) < next(y for text, _, y, _ in positions if text == customer.street)
+    assert name in compact(reader.pages[0].extract_text())
+
+
+@pytest.mark.parametrize("vorschau", ["plain"], indirect=True)
+def test_plain_verkleinert_nur_die_ruecksendezeile(vorschau: Preview) -> None:
+    reader = PdfReader(BytesIO(render_preview(vorschau)))
     page = reader.pages[0]
     operations = ContentStream(page.get_contents(), reader).operations
     sizes = {float(args[1]) for args, op in operations if op == b"Tf"}
-    assert sizes == {10.5, 15}
+    assert sizes == {7, 10.5, 15}
+    assert [text for text, _, _, size in _text_positions(reader) if size == 7] == [
+        "Beispielstudio GmbH · Musterweg 1 · 20095 Hamburg"
+    ]
     resources = cast(DictionaryObject, page["/Resources"])
     fonts = cast(DictionaryObject, resources["/Font"])
     assert all(
@@ -469,18 +544,6 @@ def test_plain_verwendet_zwei_schriftgroessen_und_haelt_logos_unbeschnitten(
         for font in fonts.values()
     )
     assert all(red == green == blue for red, green, blue in _pdf_colors(reader))
-    assert len(page.images) == 1
-    matrices = [
-        operations[index - 1][0]
-        for index, (_, op) in enumerate(operations)
-        if op == b"Do" and operations[index - 1][1] == b"cm"
-    ]
-    assert len(matrices) == 1
-    width, _, _, height, x, _ = map(float, matrices[0])
-    assert width / height == pytest.approx(groesse[0] / groesse[1], rel=0.001)
-    assert width <= 52 * 72 / 25.4 + 0.1
-    assert height <= 24 * 72 / 25.4 + 0.1
-    assert x + width <= float(page.mediabox.width) - 23 * 72 / 25.4 + 0.1
 
 
 @pytest.mark.parametrize(

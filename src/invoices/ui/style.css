@@ -172,13 +172,25 @@ tbody tr:hover { background: #f8faf3; }
 .paper-mini i:first-child { height: 3px; width: 65%; background: var(--teal); }
 .paper-mini i:last-child { width: 70%; }
 .art-modern .paper-mini { border-top: 6px solid var(--teal); }
-.art-minimal .paper-mini i:first-child { background: #52635a; }
 .art-minimal { background: #f0ede3; }
 .art-plain { background: #ececea; }
-.art-plain .paper-mini { position: relative; border-color: #bcbcb9; box-shadow: 0 2px 5px #30302d20; }
-.art-plain .paper-mini::before { content: ""; position: absolute; top: 5px; right: 5px; width: 10px; height: 5px; border: 1px solid #aaa; }
+.art-minimal .paper-mini, .art-plain .paper-mini { position: relative; }
+.art-minimal .paper-mini::before, .art-plain .paper-mini::before {
+  content: ""; position: absolute; top: 7px; right: 5px; width: 12px; height: 5px;
+  background: repeating-linear-gradient(to bottom, var(--mini-ink) 0 1px, transparent 1px 2px);
+}
+.art-minimal .paper-mini { --mini-ink: #849186; }
+.art-plain .paper-mini { --mini-ink: #999996; border-color: #bcbcb9; box-shadow: 0 2px 5px #30302d20; }
+.art-minimal .paper-mini i:first-child, .art-plain .paper-mini i:first-child {
+  position: absolute; top: 6px; left: 5px; width: 9px; height: 5px;
+}
+.art-minimal .paper-mini i:first-child { background: #52635a; }
 .art-plain .paper-mini i { background: #b3b3b0; }
-.art-plain .paper-mini i:first-child { margin-top: 5px; width: 55%; background: #343432; }
+.art-plain .paper-mini i:first-child { background: #343432; }
+.art-minimal .paper-mini i:nth-child(2), .art-plain .paper-mini i:nth-child(2) {
+  width: 16px; height: 5px; margin-top: 8px;
+  background: repeating-linear-gradient(to bottom, var(--mini-ink) 0 1px, transparent 1px 2px);
+}
 .editor-actions { justify-content: space-between; margin: 20px 0 0; }
 #json-fields { padding: 0 26px 24px; }
 #json-fields .panel-heading { margin: 0 -26px 18px; }
