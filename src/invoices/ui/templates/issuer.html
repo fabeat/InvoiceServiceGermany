@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% from "design.html" import design %}
+{% from "tax-rate.html" import tax_rate %}
 {% block title %}Ausstellerprofil{% endblock %}
 {% block assets %}
   <link rel="stylesheet" href="/ui/issuer.css">
@@ -24,7 +25,7 @@
     und die Änderungen dort prüfen und übernehmen.
   </div>
   <div class="detail-grid issuer-settings" inert>
-    <form id="issuer-form" class="panel form-panel" method="post" action="/ui/issuer" autocomplete="off">
+    <form id="issuer-form" class="panel form-panel" method="post" action="/ui/issuer" autocomplete="off" data-default-tax-rate='{{ issuer.default_tax_rate | tojson }}'>
       <div class="panel-heading"><div><h2>Firmenangaben</h2><p>Name und Anschrift in Deutschland</p></div></div>
       <div class="form-grid">
         <div class="field span-all"><label for="issuer-name">Name oder Firmenname</label><input id="issuer-name" name="name" value="{{ issuer.name }}" required maxlength="160"></div>
@@ -37,10 +38,11 @@
         <div class="field"><label for="issuer-tax">Steuernummer</label><input id="issuer-tax" name="tax_number" value="{{ issuer.tax_number }}" maxlength="18" required></div>
         <div class="field"><label for="issuer-category">Besteuerung</label>
           <select id="issuer-category" name="tax_category">
-            <option value="standard" {% if issuer.tax_category == 'standard' %}selected{% endif %}>Regelbesteuerung</option>
+            <option value="standard" {% if issuer.tax_category == 'standard' %}selected{% endif %}>Umsatzsteuer ausweisen</option>
             <option value="small_business" {% if issuer.tax_category == 'small_business' %}selected{% endif %}>Kleinunternehmerregelung</option>
           </select>
         </div>
+        {{ tax_rate(true) }}
         <div class="field"><label for="issuer-terms">Zahlungsziel in Tagen</label><input id="issuer-terms" name="payment_terms_days" type="number" min="0" max="365" step="1" value="{{ issuer.payment_terms_days }}" required></div>
         <div class="field"><label for="issuer-iban">IBAN (optional)</label><input id="issuer-iban" name="iban" value="{{ issuer.iban or '' }}" placeholder="DE…" spellcheck="false"></div>
       </div>

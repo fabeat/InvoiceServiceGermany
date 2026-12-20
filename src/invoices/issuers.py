@@ -4,7 +4,7 @@ from pydantic import ConfigDict, Field, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from invoices.contracts import Issuer, IssuerSnapshot, Label, Record, TaxCategory, Template
+from invoices.contracts import Issuer, IssuerSnapshot, Label, Record, TaxCategory, TaxRate, Template
 from invoices.errors import Problem
 from invoices.persistence import Conflict, update_issuer
 from invoices.service import normalize_logo
@@ -62,7 +62,7 @@ def _patch_schema(schema: dict[str, Any]) -> None:
         elif name in {"postal_code", "tax_number", "iban"}:
             pattern = source["pattern"]
             branches[0]["pattern"] = _trimmed_pattern(pattern[1:-1])
-        if name not in {"iban", "default_template"}:
+        if name not in {"iban", "default_template", "default_tax_rate"}:
             field.pop("anyOf")
             field.update(branches[0])
 
@@ -97,6 +97,11 @@ class IssuerPatch(Record):
         default=None,
         description="Neue steuerliche Einordnung des Ausstellers.",
         examples=["standard"],
+    )
+    default_tax_rate: TaxRate | None = Field(
+        default=None,
+        description="Vorgabe für neue Positionen bei Regelbesteuerung. standard, reduced oder fester Prozentsatz als Dezimaltext. null entfernt die Vorgabe.",
+        examples=["7.8"],
     )
     payment_terms_days: int | None = Field(
         default=None,

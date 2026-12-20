@@ -28,8 +28,8 @@ Leistungszeitraum 01.11.2026 bis 30.11.2026
   [Softwareentwicklung], [32 Std.], [100,00 €], [3.200,00 €],
 )
 #line(length: 100%, stroke: 0.5pt + ink)
-#align(right)[Netto 3.200,00 € \
-Umsatzsteuer 19 % auf 3.200,00 € · 608,00 € \
+#align(right)[Zwischensumme netto · 3.200,00 € \
+Umsatzsteuer 19 % · 608,00 € \
 #text(size: 15pt, weight: "bold", fill: accent)[Gesamtbetrag 3.808,00 €]]
 #v(7mm)
 Zahlbar innerhalb von 14 Tagen ohne Abzug bis 31.12.2026.

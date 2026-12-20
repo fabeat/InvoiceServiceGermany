@@ -46,7 +46,8 @@ def test_schlicht_erhaelt_versales_scharfes_s_im_pdf_und_xml(
     pdf = PdfReader(BytesIO(documents.render_preview(preview)))
     text = pdf.pages[0].extract_text()
     assert "3.808,00 €" in text
-    assert text.count("GROẞ GmbH") == 3
+    assert "GROẞ GmbH · Musterweg 1 · 20095 Hamburg" in text
+    assert text.count("GROẞ GmbH") == 4
     resources = cast(DictionaryObject, pdf.pages[0]["/Resources"])
     embedded = cast(DictionaryObject, resources["/Font"])
     names = {

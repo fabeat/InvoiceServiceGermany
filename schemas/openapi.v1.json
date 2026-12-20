@@ -444,7 +444,7 @@
           "message": {
             "description": "Verständliche Fehlerbeschreibung auf Deutsch.",
             "examples": [
-              "Bitte prüfen Sie Steuerkategorie und Nettobeträge."
+              "Bitte prüfen Sie Steuerkategorie, Steuersatz und Nettobeträge."
             ],
             "title": "Message",
             "type": "string"
@@ -504,7 +504,7 @@
           "message": {
             "description": "Verständliche Fehlerbeschreibung auf Deutsch.",
             "examples": [
-              "Bitte prüfen Sie Steuerkategorie und Nettobeträge."
+              "Bitte prüfen Sie Steuerkategorie, Steuersatz und Nettobeträge."
             ],
             "title": "Message",
             "type": "string"
@@ -759,9 +759,25 @@
           },
           "tax_category": {
             "$ref": "#/components/schemas/TaxCategory",
-            "description": "Steuerkategorie der Position. Der Dienst prüft sie gegen das Ausstellerprofil und bestimmt den Satz für den Leistungszeitraum.",
+            "description": "Steuerkategorie der Position. Sie muss zum Ausstellerprofil passen.",
             "examples": [
               "standard"
+            ]
+          },
+          "tax_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxRate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard und reduced folgen dem Leistungszeitraum. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
+            "examples": [
+              "reduced",
+              "5.5",
+              "7.8"
             ]
           },
           "unit": {
@@ -1059,7 +1075,7 @@
           "rules": {
             "description": "Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln.",
             "examples": [
-              "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-1"
+              "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-2"
             ],
             "title": "Rules",
             "type": "string"
@@ -1258,6 +1274,22 @@
             "title": "Country",
             "type": "string"
           },
+          "default_tax_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxRate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
+            "examples": [
+              "standard",
+              "reduced",
+              "7.8"
+            ]
+          },
           "default_template": {
             "anyOf": [
               {
@@ -1357,6 +1389,20 @@
             "minLength": 1,
             "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]{0,158}(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069])?[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
             "type": "string"
+          },
+          "default_tax_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxRate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Vorgabe für neue Positionen bei Regelbesteuerung. standard, reduced oder fester Prozentsatz als Dezimaltext. null entfernt die Vorgabe.",
+            "examples": [
+              "7.8"
+            ]
           },
           "default_template": {
             "anyOf": [
@@ -1733,6 +1779,10 @@
           "standard",
           "small_business"
         ],
+        "type": "string"
+      },
+      "TaxRate": {
+        "pattern": "^(?:standard|reduced|100(?:[.]0{1,2})?|[1-9][0-9]?(?:[.][0-9]{1,2})?|0[.](?:[1-9][0-9]?|0[1-9]))(?![\\s\\S])",
         "type": "string"
       },
       "Template": {
@@ -3901,7 +3951,7 @@
         "x-required-scope": "issuer:read"
       },
       "patch": {
-        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
         "operationId": "patch_v1_issuer_patch",
         "parameters": [
           {

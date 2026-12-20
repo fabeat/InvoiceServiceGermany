@@ -76,19 +76,28 @@ def _amount(value: str) -> str:
     return f"{Decimal(value):,.2f}".translate(str.maketrans(",.", ".,"))
 
 
+def _rate(value: str) -> str:
+    return format(Decimal(value), "f").replace(".", ",")
+
+
 def _visible_lines(document: ET.Element) -> str:
     rows = []
-    for line in document.findall(".//{*}IncludedSupplyChainTradeLineItem"):
+    taxes = document.findall(".//{*}IncludedSupplyChainTradeLineItem")
+    rates = [line.findtext(".//{*}ApplicableTradeTax/{*}RateApplicablePercent") for line in taxes]
+    mixed = len(set(rates)) > 1
+    for line, rate in zip(taxes, rates, strict=True):
         name = line.findtext(".//{*}SpecifiedTradeProduct/{*}Name")
         details = line.findtext(".//{*}SpecifiedTradeProduct/{*}Description") or ""
         quantity = line.find(".//{*}BilledQuantity")
         price = line.findtext(".//{*}NetPriceProductTradePrice/{*}ChargeAmount")
         net = line.findtext(".//{*}LineTotalAmount")
-        if not name or quantity is None or not quantity.text or not price or not net:
+        if not name or quantity is None or not quantity.text or not price or not net or not rate:
             raise ValueError("Missing line item")
         unit = {"HUR": "Std.", "C62": "Stk."}[quantity.attrib["unitCode"]]
         count = quantity.text.replace(".", ",")
         rows.append(f"{name}{details}{count}{unit}{_amount(price)}€{_amount(net)}€")
+        if mixed:
+            rows.append(f"USt. {_rate(rate)} %")
     return "".join(rows)
 
 
@@ -128,6 +137,20 @@ def check_hybrid(pdf: bytes, xml: bytes) -> None:
     required = ["ExchangedDocument/{*}ID", "SellerTradeParty/{*}Name", "BuyerTradeParty/{*}Name"]
     labels = [document.findtext(".//{*}" + field) for field in required]
     labels.append(header + _visible_lines(document))
+    groups = document.findall(".//{*}ApplicableHeaderTradeSettlement/{*}ApplicableTradeTax")
+    if not groups:
+        raise ValueError("Missing tax groups")
+    for group in groups:
+        rate = group.findtext("{*}RateApplicablePercent")
+        basis = group.findtext("{*}BasisAmount")
+        tax = group.findtext("{*}CalculatedAmount")
+        if rate is None or basis is None or tax is None:
+            raise ValueError("Missing tax group values")
+        if len(groups) > 1:
+            labels.append(f"Bemessungsgrundlage {_rate(rate)} % · {_amount(basis)} €")
+        else:
+            labels.append(f"Zwischensumme netto · {_amount(basis)} €")
+        labels.append(f"Umsatzsteuer {_rate(rate)} % · {_amount(tax)} €")
     for tag in ("TaxBasisTotalAmount", "TaxTotalAmount", "GrandTotalAmount"):
         amount = document.findtext(
             ".//{*}SpecifiedTradeSettlementHeaderMonetarySummation/{*}" + tag

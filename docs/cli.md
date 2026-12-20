@@ -48,6 +48,22 @@ für Dokumente müssen neu sein, ihr Verzeichnis muss existieren. Der Client
 speichert Dateien mit privaten Zugriffsrechten und benötigt dafür ein
 Dateisystem mit Unterstützung für harte Links.
 
+## Steuersätze je Position
+
+`invoices issuer` zeigt die Profilvorgabe unter `profile.default_tax_rate`,
+sofern sie gesetzt ist. In der JSON-Datei je Position `tax_rate` weglassen,
+um diese Vorgabe zu übernehmen. Abweichungen wie `"tax_rate": "reduced"`
+oder `"tax_rate": "5.5"` bleiben bei der Ausstellung Teil des Auftrags.
+Für eine Vorschau mit mehreren Sätzen und einem Profil mit `tax_category`
+gleich `standard` eignet sich folgender Aufruf.
+
+```bash
+invoices preview examples/invoice-mixed.json --output entwurf-gemischt.pdf
+```
+
+Der [Beispielauftrag mit Summen](vertraege.md#beispiel-mit-zwei-steuergruppen)
+zeigt die Auswirkung des Profilstandards.
+
 ## Vom Entwurf zum Original
 
 Der [Schnellstart](../README.md#lokal-ausprobieren) widerruft den temporären

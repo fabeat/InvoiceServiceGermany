@@ -64,7 +64,7 @@ Zum Ausprobieren ein separates Testunternehmen verwenden.
   - [GET /v1/issuer/smtp](#operation-19) · SMTP-Einstellungen lesen
   - [PUT /v1/issuer/smtp](#operation-20) · SMTP-Einstellungen ändern
 - **Modelle**
-  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`Template`](#modell-Template)
+  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template)
 
 ## Archivierung
 
@@ -163,7 +163,7 @@ Liefert das Profil des zum Schlüssel gehörenden Unternehmens, die Versionsnumm
 
 **Berechtigung** `issuer:write`
 
-Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
+Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -1138,7 +1138,7 @@ Weitere Felder sind nicht erlaubt.
 | --- | --- | --- | --- | --- | --- |
 | `code` | `string` | Ja | Nein | Stabile Kennung für die Fehlerbehandlung. | Beispiel `"invalid_lines"` |
 | `field` | `string` | Ja | Ja | Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null. | Beispiel `"body.lines.1.tax_category"` |
-| `message` | `string` | Ja | Nein | Verständliche Fehlerbeschreibung auf Deutsch. | Beispiel `"Bitte prüfen Sie Steuerkategorie und Nettobeträge."` |
+| `message` | `string` | Ja | Nein | Verständliche Fehlerbeschreibung auf Deutsch. | Beispiel `"Bitte prüfen Sie Steuerkategorie, Steuersatz und Nettobeträge."` |
 | `request_id` | `string` | Ja | Nein | Vorgangs-ID zur Zuordnung einer Fehleranfrage. | Beispiel `"00000000000040008000000000000001"` |
 
 Weitere Felder sind nicht erlaubt.
@@ -1152,7 +1152,7 @@ Weitere Felder sind nicht erlaubt.
 | `code` | `string` | Ja | Nein | Stabile Kennung für die Fehlerbehandlung. | Beispiel `"invalid_lines"` |
 | `field` | `string` | Ja | Ja | Optionaler Pfad zum betroffenen Eingabefeld. Listenindizes beginnen bei null. | Beispiel `"body.lines.1.tax_category"` |
 | `issues` | Liste von [`ExportIssue`](#modell-ExportIssue) | Ja | Nein | Alle betroffenen Belege mit Grund. | – |
-| `message` | `string` | Ja | Nein | Verständliche Fehlerbeschreibung auf Deutsch. | Beispiel `"Bitte prüfen Sie Steuerkategorie und Nettobeträge."` |
+| `message` | `string` | Ja | Nein | Verständliche Fehlerbeschreibung auf Deutsch. | Beispiel `"Bitte prüfen Sie Steuerkategorie, Steuersatz und Nettobeträge."` |
 | `request_id` | `string` | Ja | Nein | Vorgangs-ID zur Zuordnung einer Fehleranfrage. | Beispiel `"00000000000040008000000000000001"` |
 
 Weitere Felder sind nicht erlaubt.
@@ -1222,7 +1222,8 @@ Weitere Felder sind nicht erlaubt.
 | `description` | [`Label`](#modell-Label) | Ja | Nein | Pflichtbezeichnung der abgerechneten Leistung, bis zu 160 Zeichen. | Beispiel `"Softwareentwicklung"` |
 | `details` | [`LineDetails`](#modell-LineDetails) | Nein | Ja | Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen. | Beispiel `"Import von Bestandsdaten\nAbgleich mit dem Kundenportal"` |
 | `quantity` | `string` | Ja | Nein | Positive Dezimalmenge als Zeichenfolge mit höchstens vier Nachkommastellen und Punkt als Dezimaltrennzeichen. | Höchstlänge `11` · Muster im OpenAPI-Vertrag · Beispiel `"32"` |
-| `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerkategorie der Position. Der Dienst prüft sie gegen das Ausstellerprofil und bestimmt den Satz für den Leistungszeitraum. | Beispiel `"standard"` |
+| `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerkategorie der Position. Sie muss zum Ausstellerprofil passen. | Beispiel `"standard"` |
+| `tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard und reduced folgen dem Leistungszeitraum. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben. | Beispiel `"reduced"`, `"5.5"`, `"7.8"` |
 | `unit` | `string` | Ja | Nein | Einheit der Menge als Code für Stunden (HUR) oder Stück (C62). | Erlaubt `"HUR"`, `"C62"` · Beispiel `"HUR"` |
 | `unit_net_cents` | `integer` | Ja | Nein | Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen. | Minimum `1.0` · Maximum `999999999.0` · Beispiel `10000` |
 
@@ -1274,7 +1275,7 @@ Weitere Felder sind nicht erlaubt.
 | `original_id` | `string` (`uuid`) | Ja | Ja | ID des Originalbelegs, wenn dieser Beleg ein Vollstorno ist. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
 | `reference` | `string` | Ja | Ja | Optionale externe Referenz aus dem Auftrag. | Beispiel `"example-2026-11"` |
 | `replaces_invoice_id` | `string` (`uuid`) | Ja | Ja | ID des durch diese Neuausstellung ersetzten Originalbelegs, sofern angegeben. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
-| `rules` | `string` | Ja | Nein | Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln. | Beispiel `"classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-1"` |
+| `rules` | `string` | Ja | Nein | Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln. | Beispiel `"classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-2"` |
 | `sha256` | `string` | Ja | Ja | Gespeicherte SHA-256-Prüfsumme des Original-PDF als Hexadezimalwert, sofern vorhanden. | Beispiel `"0000000000000000000000000000000000000000000000000000000000000000"` |
 | `status` | `string` | Ja | Nein | Bearbeitungsstatus des Belegs. Bei aktiver Archivierung folgt auf archive_pending die Freigabe als issued. | Beispiel `"issued"` |
 | `tax_cents` | `integer` | Ja | Nein | Steuersumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ oder null. | Beispiel `60800` |
@@ -1309,6 +1310,7 @@ Weitere Felder sind nicht erlaubt.
 | --- | --- | --- | --- | --- | --- |
 | `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
 | `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |
+| `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard. | Beispiel `"standard"`, `"reduced"`, `"7.8"` |
 | `default_template` | [`Template`](#modell-Template) | Nein | Ja | Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage. | – |
 | `iban` | `string` | Nein | Ja | Optionale deutsche IBAN des Ausstellers ohne Leerzeichen. | Muster `^DE[0-9]{20}$` |
 | `name` | [`Label`](#modell-Label) | Ja | Nein | Name oder Firma des Beteiligten. | Beispiel `"Musterfirma GmbH"` |
@@ -1327,6 +1329,7 @@ Weitere Felder sind nicht erlaubt.
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `city` | `string` | Nein | Nein | Neuer Ort des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Hamburg"` |
+| `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe für neue Positionen bei Regelbesteuerung. standard, reduced oder fester Prozentsatz als Dezimaltext. null entfernt die Vorgabe. | Beispiel `"7.8"` |
 | `default_template` | [`Template`](#modell-Template) | Nein | Ja | Neue vollständige Gestaltungsvorgabe für Belege. null setzt die Vorgabe auf Klassisch mit Vorlagenfarben zurück. | – |
 | `iban` | `string` | Nein | Ja | Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. Die Prüfziffer wird geprüft. | Muster im OpenAPI-Vertrag |
 | `name` | `string` | Nein | Nein | Neuer Name oder neue Firma des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Beispielstudio GmbH"` |
@@ -1454,6 +1457,14 @@ Weitere Felder sind nicht erlaubt.
 Typ `string`
 
 Vorgaben Erlaubt `"standard"`, `"small_business"`
+
+<a id="modell-TaxRate"></a>
+
+### `TaxRate`
+
+Typ `string`
+
+Vorgaben Muster im OpenAPI-Vertrag
 
 <a id="modell-Template"></a>
 

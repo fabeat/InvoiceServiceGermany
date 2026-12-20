@@ -2,6 +2,7 @@
 #let data = json(bytes(sys.inputs.at("payload")))
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
+#import "tax.typ": tax-summary
 #import "annex.typ": annexes
 #let ink = rgb("#19364a")
 #let muted = rgb("#526675")
@@ -93,7 +94,13 @@
   ],
   [#text(size: value-size, item.quantity)],
   [#text(size: value-size, item.unit_price)],
-  [#text(size: value-size, item.net)],
+  [
+    #text(size: value-size, item.net)
+    #if data.mixed [
+      #linebreak()
+      #text(size: 8pt, fill: muted)[USt. #text(item.rate) %]
+    ]
+  ],
 )).flatten()
 #table(
   columns: position-columns(wide-values),
@@ -111,9 +118,7 @@
 )
 #v(4mm)
 #align(right)[
-  #text[Zwischensumme netto · #text(data.net)]
-  #linebreak()
-  #text[Umsatzsteuer #text(str(data.tax_rate)) % · #text(data.tax)]
+  #tax-summary(data)
   #linebreak()
   #text(size: 15pt, weight: "bold", fill: accent)[Gesamtbetrag · #text(data.gross)]
 ]

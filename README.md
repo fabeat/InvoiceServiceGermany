@@ -11,7 +11,7 @@ Factur-X-XML im Profil EN 16931. Die Dokumentprüfung läuft lokal. Der Dienst
 lässt sich über eine REST-API, die Kommandozeile oder eine deutschsprachige
 Weboberfläche bedienen.
 
-[Schnellstart](#lokal-ausprobieren) · [API-Referenz](docs/api.md) · [Installation](docs/installation.md) · [Mitarbeit](#mitarbeit)
+[Schnellstart](#lokal-ausprobieren) · [Vorlagen](#rechnungsvorlagen) · [API-Referenz](docs/api.md) · [Installation](docs/installation.md) · [Mitarbeit](#mitarbeit)
 
 > [!IMPORTANT]
 > **Entwicklungsfassung.** Bitte nur mit synthetischen Daten testen.
@@ -25,10 +25,21 @@ Weboberfläche bedienen.
 | --- | --- |
 | [Vorschau](docs/vertraege.md#beispielauftrag-für-vorschau-und-ausstellung) | PDF-Entwurf mit Fingerabdruck. Der Dienst vergibt keine Rechnungsnummer und speichert keinen Entwurf. |
 | [Ausstellung und Korrektur](docs/cli.md#vom-entwurf-zum-original) | Unveränderliches Original mit eigener Nummer je Unternehmen und Kalenderjahr. Ein Vollstorno erhält einen eigenen Beleg mit Originalbezug. |
-| [Gestaltung](docs/vertraege.md#gestaltung) und [Anlagen](docs/anlagen.md) | Vier Vorlagen, Logo und Akzentfarbe. PDF- und Bildanlagen erscheinen als zusätzliche Seiten. |
+| [Steuersätze](docs/vertraege.md#steuersätze) | Vorgabe je Unternehmen und Ausnahmen je Position. Der Dienst gruppiert gleiche Sätze und berechnet die Steuer je Gruppe. |
+| [Gestaltung](docs/vorlagen.md) und [Anlagen](docs/anlagen.md) | Vier Vorlagen, Logo und Akzentfarbe. PDF- und Bildanlagen erscheinen als zusätzliche Seiten. |
 | [Archivierung](docs/archiv.md) | Lokales Archiv, S3 mit Object Lock und optionaler Verschlüsselung oder Archivierung durch den Client. |
 | [Versand](docs/versand.md) | Optionaler SMTP-Zugang pro Unternehmen mit explizitem Versandauftrag und Zustellverlauf. |
 | [Buchhaltung](docs/buchhaltung.md) | ZIP für Monat, Quartal oder Jahr mit Original-PDFs, CSV, Prüfsummen und auf Wunsch separaten XML-Dateien. |
+
+## Rechnungsvorlagen
+
+| [Klassisch](docs/vorlagen/classic-logo.png) | [Modern](docs/vorlagen/modern-logo.png) | [Minimal](docs/vorlagen/minimal-logo.png) | [Schlicht](docs/vorlagen/plain-logo.png) |
+| --- | --- | --- | --- |
+| [![Klassisch mit Firmenlogo](docs/vorlagen/classic-logo.png)](docs/vorlagen/classic-logo.png) | [![Modern mit Firmenlogo](docs/vorlagen/modern-logo.png)](docs/vorlagen/modern-logo.png) | [![Minimal mit Firmenlogo](docs/vorlagen/minimal-logo.png)](docs/vorlagen/minimal-logo.png) | [![Schlicht mit Firmenlogo](docs/vorlagen/plain-logo.png)](docs/vorlagen/plain-logo.png) |
+
+**Minimal** und **Schlicht** platzieren das Logo links oben und die
+Firmenanschrift rechts. Die kleine Rücksendezeile steht über der
+Empfängeranschrift. [Alle vier Vorlagen mit und ohne Logo vergleichen](docs/vorlagen.md).
 
 ## Lokal ausprobieren
 
@@ -109,17 +120,29 @@ von Schritt 2 entsteht ein weiteres Testunternehmen.
 - **Daten und Updates** – SQLite, MariaDB 11.8 und MySQL 8.4 werden getestet.
   Vor einem Upgrade alle Instanzen anhalten, Datenbank und Archiv gemeinsam
   sichern und benötigte Schlüssel getrennt aufbewahren.
-  [Installation](docs/installation.md) · [Migrationen](docs/entwicklung.md#migration-der-versandtabellen)
+  [Hinweise zum Update](docs/installation.md#update-auf-steuersätze-je-position) · [Migrationen](docs/entwicklung.md#migration-der-versandtabellen)
 
-### Fachliche Grenzen
+### Steuersätze und fachliche Grenzen
 
 Der Dienst verarbeitet inländische Leistungen in Euro mit Nettopreisen in Cent,
-Mengen in Stunden oder Stück und bis zu vier Nachkommastellen. Alle Positionen
-verwenden dieselbe Steuerkategorie wie der Aussteller. Unterstützt sind
-Regelbesteuerung und Kleinunternehmer. Bei Regelbesteuerung rechnet der Dienst
-ab 2007 mit 19 %, im zweiten Halbjahr 2020 mit 16 %. Zeiträume über einen
-Satzwechsel hinweg werden abgewiesen. Die steuerliche Einordnung und der
-Leistungszeitpunkt liegen in der Verantwortung des Ausstellers.
+Mengen in Stunden oder Stück und bis zu vier Nachkommastellen.
+
+Im Ausstellerprofil lässt sich ein **Standardsteuersatz** festlegen.
+Je Position übernimmt **Wie im Profil** diese Vorgabe. Zur Auswahl stehen
+außerdem der Regel- und der ermäßigte Satz, feste Werte für Land- und
+Forstwirtschaft (7,8 % und 5,5 %) und **Eigener Satz** für die freie Eingabe.
+
+Im [Beispielauftrag](examples/invoice-mixed.json)
+mit einer Profilvorgabe von 7,8 % ergeben 1.700,00 € netto insgesamt
+**1.828,00 € brutto**. Mit dem unveränderten Beispielprofil sind es
+**1.940,00 €**. Die [Beispielrechnung mit Steuergruppen](docs/vertraege.md#beispiel-mit-zwei-steuergruppen)
+zeigt den Rechenweg und die Rundung.
+
+Die [Regeln für Steuersätze](docs/vertraege.md#steuersätze) erläutern historische
+Sätze, feste Prozentsätze und die Grenzen der Dokumentprüfung. Die Zuordnung zum
+Umsatz und die Gültigkeit im Leistungszeitraum prüft der Aussteller. Bei der
+Kleinunternehmerregelung ist die Satzauswahl gesperrt. Weitere Steuerbefreiungen,
+Nullsteuersatz und Reverse Charge werden derzeit nicht unterstützt.
 
 ## Mitarbeit
 

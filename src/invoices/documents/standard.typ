@@ -2,6 +2,7 @@
 // Values arrive as JSON and are always passed to text(), never evaluated.
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
+#import "tax.typ": tax-summary
 #import "annex.typ": annexes
 #let ink = rgb("#172c40")
 #let blue = rgb("#156b83")
@@ -31,32 +32,19 @@
   #text(fill: color, data.issuer.city + ", Deutschland")
 ]
 
-#let brand(data, modern) = {
-  if modern {
-    block(width: 100%, fill: ink, inset: 12pt, radius: 3pt)[
-      #grid(columns: (1fr, auto), align: horizon,
-        [
-          #text(font: mono, size: 8pt, fill: rgb("#b8e3ee"))[AUSSTELLER]
-          #v(2mm)
-          #text(size: 19pt, weight: "bold", fill: white, data.issuer.name)
-          #v(1mm)
-          #issuer-address(data, white)
-        ],
-        modern-logo(data),
-      )
-    ]
-  } else {
-    grid(columns: (1fr, auto), align: horizon,
+#let brand(data) = {
+  block(width: 100%, fill: ink, inset: 12pt, radius: 3pt)[
+    #grid(columns: (1fr, auto), align: horizon,
       [
-        #text(size: 15pt, fill: black, data.issuer.name)
+        #text(font: mono, size: 8pt, fill: rgb("#b8e3ee"))[AUSSTELLER]
+        #v(2mm)
+        #text(size: 19pt, weight: "bold", fill: white, data.issuer.name)
         #v(1mm)
-        #issuer-address(data, gray)
+        #issuer-address(data, white)
       ],
-      logo(data),
+      modern-logo(data),
     )
-    v(3mm)
-    line(length: 100%, stroke: 0.5pt + rule)
-  }
+  ]
 }
 
 #let heading(data, modern) = {
@@ -81,7 +69,61 @@
   text(data.customer.city + ", Deutschland")
 }
 
-#let metadata(data) = {
+// The window starts at a fixed position for ordinary addresses. Measure the
+// preceding content so unusually long addresses can still grow in the flow.
+#let letterhead(data, plain: false) = context {
+  set par(spacing: 0pt)
+  let muted = if plain { rgb("#555555") } else { gray }
+  let logo-width = if plain { 44mm } else { 36mm }
+  let mark = box(width: logo-width, height: 18mm, {
+    if data.logo != none {
+      let source = bytes(data.logo)
+      let native = measure(image(source, format: "png"))
+      let scale = calc.min(logo-width / native.width, 18mm / native.height)
+      align(left + top, image(source, format: "png", width: native.width * scale))
+    }
+  })
+  let sender = grid(
+    columns: (logo-width, 1fr),
+    column-gutter: 8mm,
+    align: (left + top, right + top),
+    mark,
+    [
+      #text(size: if plain { 10.5pt } else { 15pt }, weight: if plain { "bold" } else { "regular" })[
+        #position-text(data.issuer.name, 164mm - logo-width - 8mm)
+      ]
+      #linebreak()
+      #text(fill: muted, data.issuer.street)
+      #linebreak()
+      #text(fill: muted, data.issuer.city)
+    ],
+  )
+  let top = block(width: 100%, spacing: 0pt)[
+    #sender
+    #if plain [
+      #v(3mm)
+      #accent-rule(accent-colors(data.accent, rgb("#d5d5d5"), white), 0.4pt)
+    ]
+  ]
+  let address = block(width: 80mm, breakable: true, spacing: 0pt)[
+    #text(size: 7pt, fill: muted)[
+      #text(data.issuer.name) · #text(data.issuer.street) · #text(data.issuer.city)
+    ]
+    #v(7mm)
+    #position-text(data.customer.name, 80mm)
+    #linebreak()
+    #position-text(data.customer.street, 80mm)
+    #linebreak()
+    #position-text(data.customer.city, 80mm)
+  ]
+  top
+  v(calc.max(3mm, (if plain { 38mm } else { 34mm }) - measure(top, width: 164mm).height))
+  address
+  v(calc.max(6mm, 46mm - measure(address, width: 80mm).height))
+}
+
+#let metadata(data, width: none) = {
+  let wrap(value) = if width == none { text(value) } else { position-text(value, width) }
   if data.number != none {
     text[Rechnungsnummer · #text(data.number)]
   } else {
@@ -97,32 +139,34 @@
     linebreak()
     text[Originalrechnung · #text(data.original.number) vom #text(data.original.issue_date)]
     linebreak()
-    text[Stornogrund · #text(data.original.reason)]
+    text[Stornogrund · #wrap(data.original.reason)]
   }
   if data.reference != none {
     linebreak()
-    text[Referenz · #text(data.reference)]
+    text[Referenz · #wrap(data.reference)]
   }
 }
 
-#let details(data, modern) = {
-  if modern {
-    heading(data, true)
-    v(3mm)
-    grid(
-      columns: (1fr, 1fr),
-      column-gutter: 9mm,
-      align: top,
-      recipient(data),
-      metadata(data),
-    )
-  } else {
-    recipient(data)
-    v(6mm)
-    heading(data, false)
-    v(2mm)
-    metadata(data)
-  }
+#let modern-details(data) = {
+  heading(data, true)
+  v(3mm)
+  grid(
+    columns: (1fr, 1fr),
+    column-gutter: 9mm,
+    align: top,
+    recipient(data),
+    metadata(data),
+  )
+}
+
+#let invoice-heading(data, title) = {
+  grid(
+    columns: (auto, 1fr),
+    column-gutter: 6mm,
+    align: (left + top, right + top),
+    title,
+    layout(size => metadata(data, width: size.width)),
+  )
 }
 
 #let positions(data, modern, plain: false) = {
@@ -139,7 +183,13 @@
     ],
     [#text(size: value-size, item.quantity)],
     [#text(size: value-size, item.unit_price)],
-    [#text(size: value-size, item.net)],
+    [
+      #text(size: value-size, item.net)
+      #if data.mixed [
+        #linebreak()
+        #text(size: 8pt, fill: gray)[USt. #text(item.rate) %]
+      ]
+    ],
   )).flatten()
   table(
     columns: position-columns(wide),
@@ -158,14 +208,12 @@
 
 #let totals(data, modern) = {
   let summary = [
-    #text[Zwischensumme netto · #text(data.net)]
-    #linebreak()
-    #text[Umsatzsteuer #text(str(data.tax_rate)) % · #text(data.tax)]
+    #tax-summary(data)
     #v(2mm)
     #text(size: 15pt, weight: "bold", fill: if modern or data.accent != none { colors(data).strong } else { black })[Gesamtbetrag · #text(data.gross)]
   ]
   if modern {
-    align(right, block(fill: colors(data).soft, inset: 9pt, radius: 3pt, summary))
+    align(right, block(fill: colors(data).soft, inset: 9pt, radius: 3pt, breakable: true, summary))
   } else {
     align(right, summary)
   }
@@ -196,7 +244,7 @@
   set par(leading: 0.65em)
   set page(
     paper: "a4",
-    margin: (top: 27mm, bottom: 23mm, x: 23mm),
+    margin: (top: if modern { 27mm } else { 20mm }, bottom: 23mm, x: 23mm),
     header: [
       #if not issued [
         #align(right)[#text(font: mono, size: 9pt, weight: "bold", fill: if modern { blue } else { gray })[ENTWURF]]
@@ -212,9 +260,14 @@
       #align(right)[#text(size: 9pt, fill: gray)[Seite #counter(page).display("1") von #counter(page).final().first()]]
     ],
   )
-  brand(data, modern)
-  v(8mm)
-  details(data, modern)
+  if modern {
+    brand(data)
+    v(8mm)
+    modern-details(data)
+  } else {
+    letterhead(data)
+    invoice-heading(data, heading(data, false))
+  }
   v(5mm)
   positions(data, modern)
   v(4mm)

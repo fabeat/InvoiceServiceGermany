@@ -11,6 +11,7 @@ from pydantic import (
     Field,
     PrivateAttr,
     StringConstraints,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -42,6 +43,15 @@ type LineDetails = Annotated[
     AfterValidator(str.strip),
 ]
 type TaxCategory = Literal["standard", "small_business"]
+type TaxRate = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=False,
+        pattern=re.compile(
+            r"^(?:standard|reduced|100(?:[.]0{1,2})?|[1-9][0-9]?(?:[.][0-9]{1,2})?|0[.](?:[1-9][0-9]?|0[1-9]))(?![\s\S])"
+        ),
+    ),
+]
 type Mailbox = Annotated[
     str,
     StringConstraints(
@@ -124,6 +134,13 @@ class Issuer(Address):
         description="Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen.",
         examples=["standard"],
     )
+    default_tax_rate: TaxRate | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
+        examples=["standard", "reduced", "7.8"],
+    )
+
     payment_terms_days: int = Field(
         description="Standardzahlungsziel des Ausstellers in Kalendertagen ab Rechnungsdatum.",
         examples=[14],
@@ -145,6 +162,13 @@ class Issuer(Address):
     @property
     def invoice_template(self) -> Template:
         return self.default_template or Template()
+
+    @field_validator("default_tax_rate")
+    @classmethod
+    def validate_default_rate(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and info.data.get("tax_category") == "small_business":
+            raise ValueError("Small businesses cannot set a VAT rate")
+        return value
 
     @field_validator("tax_number")
     @classmethod
@@ -222,8 +246,14 @@ class InvoiceLine(Record):
         le=999999999,
     )
     tax_category: TaxCategory = Field(
-        description="Steuerkategorie der Position. Der Dienst prüft sie gegen das Ausstellerprofil und bestimmt den Satz für den Leistungszeitraum.",
+        description="Steuerkategorie der Position. Sie muss zum Ausstellerprofil passen.",
         examples=["standard"],
+    )
+    tax_rate: TaxRate | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard und reduced folgen dem Leistungszeitraum. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
+        examples=["reduced", "5.5", "7.8"],
     )
 
 
@@ -376,12 +406,64 @@ class InvoiceRequest(Record):
         return files
 
 
+type ResolvedRate = Annotated[
+    str, StringConstraints(pattern=r"^(?:100|(?:0|[1-9][0-9]?)(?:[.][0-9]?[1-9])?)$")
+]
+
+
+class TaxGroup(Record):
+    rate_percent: ResolvedRate
+    net_cents: int
+    tax_cents: int
+
+
 class CalculatedInvoice(Record):
     line_net_cents: tuple[int, ...]
     net_cents: int
     tax_cents: int
     gross_cents: int
-    tax_rate_percent: Literal[0, 16, 19]
+    # Keep the original snapshot representation for single-rate invoices.
+    tax_rate_percent: Annotated[int, Field(ge=0, le=100)] | ResolvedRate | None
+    line_tax_rates: tuple[ResolvedRate, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    tax_groups: tuple[TaxGroup, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def check_rate_structure(self) -> Self:
+        if self.tax_rate_percent is None:
+            if (
+                not self.line_tax_rates
+                or len(self.line_tax_rates) != len(self.line_net_cents)
+                or not self.tax_groups
+                or len(self.tax_groups) < 2
+                or tuple(dict.fromkeys(self.line_tax_rates))
+                != tuple(group.rate_percent for group in self.tax_groups)
+            ):
+                raise ValueError("Incomplete tax breakdown")
+        elif self.line_tax_rates is not None or self.tax_groups is not None:
+            raise ValueError("Ambiguous tax breakdown")
+        return self
+
+    @property
+    def rates(self) -> tuple[str, ...]:
+        if self.line_tax_rates is not None:
+            return self.line_tax_rates
+        return (str(self.tax_rate_percent),) * len(self.line_net_cents)
+
+    @property
+    def groups(self) -> tuple[TaxGroup, ...]:
+        if self.tax_groups is not None:
+            return self.tax_groups
+        return (
+            TaxGroup(
+                rate_percent=str(self.tax_rate_percent),
+                net_cents=self.net_cents,
+                tax_cents=self.tax_cents,
+            ),
+        )
 
 
 class Preview(Record):
@@ -481,7 +563,7 @@ class InvoiceView(Record):
     rules: str = Field(
         description="Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln.",
         examples=[
-            "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-1"
+            "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-2"
         ],
     )
     attachments: list[Attachment] = Field(

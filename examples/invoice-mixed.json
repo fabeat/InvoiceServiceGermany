@@ -1,0 +1,46 @@
+{
+  "schema_version": "1",
+  "external_reference": "example-mixed",
+  "customer": {
+    "name": "Musterfirma GmbH",
+    "street": "Beispielweg 5",
+    "postal_code": "10115",
+    "city": "Berlin",
+    "country": "DE",
+    "capacity": "business"
+  },
+  "currency": "EUR",
+  "service_period": {
+    "start": "2026-11-01",
+    "end": "2026-11-30"
+  },
+  "lines": [
+    {
+      "description": "Beispielposition 1",
+      "quantity": "1",
+      "unit": "C62",
+      "unit_net_cents": 100000,
+      "tax_category": "standard"
+    },
+    {
+      "description": "Beispielposition 2",
+      "quantity": "1",
+      "unit": "C62",
+      "unit_net_cents": 20000,
+      "tax_category": "standard",
+      "tax_rate": "5.5"
+    },
+    {
+      "description": "Beispielposition 3",
+      "quantity": "1",
+      "unit": "C62",
+      "unit_net_cents": 50000,
+      "tax_category": "standard",
+      "tax_rate": "7.8"
+    }
+  ],
+  "payment_terms_days": 14,
+  "template": {
+    "id": "classic"
+  }
+}

@@ -1,5 +1,6 @@
 import { createDesign } from "./design.js";
 import { postJson, postPng, RequestError, showMessage } from "./http.js";
+import { createTaxRate } from "./tax-rate.js";
 
 const settings = document.querySelector(".issuer-settings");
 const profile = document.getElementById("issuer-form");
@@ -7,11 +8,17 @@ const logo = document.getElementById("logo-form");
 const version = document.getElementById("issuer-version");
 const conflict = document.getElementById("issuer-conflict");
 const design = createDesign(profile.querySelector(".design-editor"));
+const taxRate = createTaxRate(profile.querySelector("[data-tax-rate]"));
+const category = profile.elements.tax_category;
+taxRate.set(JSON.parse(profile.dataset.defaultTaxRate));
+taxRate.enable(category.value === "standard");
+category.addEventListener("change", () => taxRate.enable(category.value === "standard"));
 
 function profileData() {
   const values = Object.fromEntries(new FormData(profile));
   delete values["issuer-template"];
   values.default_template = design.read();
+  values.default_tax_rate = taxRate.read();
   values.payment_terms_days = Number(values.payment_terms_days);
   values.iban = values.iban.replace(/\s/g, "").toUpperCase() || null;
   return values;
@@ -24,6 +31,8 @@ function saved(form, result) {
       input.value = result.profile[input.name] ?? "";
     }
     design.set(result.profile.default_template);
+    taxRate.set(result.profile.default_tax_rate);
+    taxRate.enable(category.value === "standard");
     document.querySelector(".issuer-text strong").textContent = result.profile.name;
   } else {
     logo.reset();
@@ -58,6 +67,8 @@ async function save(event) {
       const field = problem.field?.replace(/^body\./, "");
       if (field?.startsWith("default_template")) {
         profile.querySelector("[data-design-accent]").focus();
+      } else if (field === "default_tax_rate") {
+        profile.querySelector('[data-line="tax_rate_mode"]').focus();
       } else if (field) form.elements.namedItem(field)?.focus();
     }
   } finally {

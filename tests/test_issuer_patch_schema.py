@@ -67,6 +67,9 @@ def _patch(client: TestClient, token: str, changes: dict[str, Any]):
         {"iban": None},
         {"default_template": {"id": "modern", "accent": "teal"}},
         {"default_template": None},
+        {"default_tax_rate": None},
+        {"default_tax_rate": "reduced"},
+        {"default_tax_rate": "7.8"},
     ],
 )
 def test_gueltige_aenderungen_passen_zu_schema_und_api(patch_api, changes) -> None:
@@ -100,6 +103,9 @@ def test_gueltige_aenderungen_passen_zu_schema_und_api(patch_api, changes) -> No
         ({"iban": "FR3600000000000000000000"}, "invalid_issuer"),
         ({"default_template": {"id": "unknown"}}, "invalid_input"),
         ({"country": "DE"}, "invalid_input"),
+        ({"default_tax_rate": 19}, "invalid_input"),
+        ({"default_tax_rate": "0"}, "invalid_input"),
+        ({"default_tax_rate": "7,8"}, "invalid_input"),
     ],
 )
 def test_ungueltige_aenderungen_und_fehlercodes(patch_api, changes, code) -> None:

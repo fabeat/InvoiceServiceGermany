@@ -56,7 +56,7 @@ export function fieldLabel(path) {
   if (line) {
     const labels = {
       description: "Bezeichnung", details: "Beschreibung", quantity: "Menge", unit: "Einheit",
-      unit_net_cents: "Nettopreis", tax_category: "Steuerkategorie"
+      unit_net_cents: "Nettopreis", tax_category: "Steuerkategorie", tax_rate: "Steuersatz"
     };
     const position = `Position ${Number(line[1]) + 1}`;
     return Object.hasOwn(labels, line[2]) ? `${position} · ${labels[line[2]]}` : position;
@@ -70,7 +70,7 @@ export function fieldLabel(path) {
     template: "Vorlage", "template.id": "Vorlage", "template.accent": "Akzentfarbe",
     schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund", attachments: "Anlagen",
     name: "Name", street: "Straße", postal_code: "Postleitzahl", city: "Ort",
-    tax_number: "Steuernummer", tax_category: "Steuerkategorie", iban: "IBAN",
+    tax_number: "Steuernummer", tax_category: "Steuerkategorie", default_tax_rate: "Standardsteuersatz", iban: "IBAN",
     logo: "Logo", recipient: "E-Mail-Adresse des Empfängers", mode: "Versandart",
     password: "SMTP-Passwort", "server.host": "SMTP-Server", "server.port": "Verbindung",
     "server.security": "Verbindung", "server.username": "Benutzername",

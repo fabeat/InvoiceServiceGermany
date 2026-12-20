@@ -45,6 +45,7 @@ from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profil
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
 from invoices.routes import Digest, billing_routes, binary_headers, preview_response
+from invoices.service import UnsupportedTaxGroup
 from invoices.ui import ui_routes
 from invoices.ui.access import ui_access
 from invoices.uploads import MAX_UPLOAD_BYTES, UPLOAD_PATHS, bind, invalid_upload, unpack
@@ -176,13 +177,17 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         field = "lines"
         if exc.line_index is not None:
             field = f"body.lines.{exc.line_index}"
-            if exc.field == "tax_category":
-                field += ".tax_category"
-        return error_response(
-            Problem(
-                422, "invalid_lines", "Bitte prüfen Sie Steuerkategorie und Nettobeträge.", field
+            if exc.field is not None:
+                field += f".{exc.field}"
+        message = "Bitte prüfen Sie Steuerkategorie, Steuersatz und Nettobeträge."
+        if isinstance(exc, UnsupportedTaxGroup):
+            message = (
+                "Die ZUGFeRD-Prüfung unterstützt bei Steuersätzen unter 0,5 % "
+                "keinen Steuerbetrag ab 0,50 € je Steuergruppe (BR-CO-17)."
             )
-        )
+        elif exc.field == "tax_rate":
+            message = "Bei der Kleinunternehmerregelung darf kein Steuersatz angegeben werden."
+        return error_response(Problem(422, "invalid_lines", message, field))
 
     @app.exception_handler(UnsupportedPeriod)
     async def period_error(_: Request, exc: UnsupportedPeriod) -> JSONResponse:
@@ -385,7 +390,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
             "issuer:write",
             "Aussteller",
             "Ausstellerprofil ändern",
-            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
             example={
                 "payment_terms_days": 14,
                 "default_template": {"id": "modern", "accent": "#203C68"},
