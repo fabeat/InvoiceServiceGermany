@@ -13,6 +13,30 @@
       {% if can_issue %}<a class="button button-primary" href="{{ root }}/new">{{ icon('plus', 19) }} Neue Rechnung</a>{% endif %}
     </div>
   </div>
+  {% if issuer.founding_mode|default(false) %}
+  <div class="notice notice-warning" role="status">Gründungsmodus aktiv. Sie können Entwürfe bearbeiten und Vorschauen erstellen. Für die Ausstellung muss eine Steuernummer oder Umsatzsteuer-Identifikationsnummer im Ausstellerprofil hinterlegt sein.{% if can_manage_issuer %} <a class="text-link" href="{{ root }}/issuer">Ausstellerprofil öffnen</a>{% endif %}</div>
+  {% endif %}
+  {% if can_issue and drafts is defined and (drafts.items or issuer.founding_mode|default(false)) %}
+  <section class="panel draft-panel" aria-labelledby="draft-title">
+    <div class="panel-heading"><div><h2 id="draft-title">Gespeicherte Entwürfe</h2><p>Öffnen Sie einen Entwurf, um Rechnungsdaten und gespeicherte Anlagen zu bearbeiten.</p></div></div>
+    {% if drafts.items %}
+    <ul class="draft-list">
+      {% for draft in drafts.items %}
+      <li><div><strong>{{ draft.customer }}</strong><small>Bearbeitungsstand {{ draft.version }} · {{ draft.updated_at|draft_time }}</small></div><div class="action-group"><a class="button button-secondary button-small" href="{{ root }}/new?draft_id={{ draft.id }}">Bearbeiten</a><button type="button" class="button button-danger-outline button-small" data-draft-delete="{{ draft.id }}" data-draft-version="{{ draft.version }}">Löschen</button></div></li>
+      {% endfor %}
+    </ul>
+    <div class="panel-bottom"><span>{{ drafts.total }} gespeicherte Entwürfe</span><div class="action-group">
+      {% if draft_offset|default(0) > 0 %}<a class="button button-secondary button-small" href="{{ root }}/?draft_offset={{ [0, draft_offset - 25]|max }}">Zurück</a>{% endif %}
+      {% if (draft_offset|default(0)) + 25 < drafts.total %}<a class="button button-secondary button-small" href="{{ root }}/?draft_offset={{ (draft_offset|default(0)) + 25 }}">Weitere Entwürfe</a>{% endif %}
+    </div></div>
+    {% else %}<p class="draft-empty">Noch keine gespeicherten Entwürfe.</p>{% endif %}
+  </section>
+  <dialog id="draft-delete-dialog" class="dialog" aria-labelledby="draft-delete-title">
+    <h2 id="draft-delete-title">Entwurf löschen?</h2><p>Der gespeicherte Entwurf wird dauerhaft gelöscht.</p>
+    <div id="draft-delete-error" class="notice notice-error" role="alert" hidden></div>
+    <div class="dialog-actions"><button type="button" class="button button-secondary" data-close-dialog>Abbrechen</button><button type="button" id="draft-delete-confirm" class="button button-danger">Entwurf löschen</button></div>
+  </dialog>
+  {% endif %}
   <section class="panel list-panel" aria-labelledby="list-title">
     <div class="panel-heading">
       <div><h2 id="list-title">Belegübersicht</h2><p>Rechnungen und Stornobelege des Ausstellers</p></div>

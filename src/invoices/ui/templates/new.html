@@ -13,10 +13,12 @@
       <p class="lead">Angaben erfassen, Entwurf prüfen und anschließend ausstellen.</p>
     </div>
   </div>
+  <div id="founding-notice" class="notice notice-warning" role="status" {% if not issuer.founding_mode|default(false) %}hidden{% endif %}>Gründungsmodus aktiv. Vorschauen und gespeicherte Entwürfe sind möglich. Für die Ausstellung muss eine Steuernummer oder Umsatzsteuer-Identifikationsnummer im Ausstellerprofil hinterlegt sein.{% if can_manage_issuer %} <a class="text-link" href="{{ root }}/issuer">Ausstellerprofil öffnen</a>{% endif %}</div>
   <noscript><div class="notice notice-error">Für die Eingabe und Vorschau muss JavaScript aktiviert sein.</div></noscript>
   <div id="recovery" class="notice notice-info" role="status" hidden></div>
+  <div id="draft-load-error" class="notice notice-error" role="alert" hidden>Der Entwurf oder seine Anlagen konnten nicht vollständig geladen werden. Die Bearbeitung bleibt gesperrt. <a class="text-link" href="">Seite erneut laden</a> oder <a class="text-link" href="{{ root }}/">zur Übersicht zurückkehren</a>.</div>
   <div id="editor-workspace" class="editor-workspace">
-  <form id="invoice-form" inert method="post" action="{{ root }}/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}" data-default-tax-rate='{{ default_tax_rate | tojson }}'>
+  <form id="invoice-form" inert method="post" action="{{ root }}/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}" data-default-tax-rate='{{ default_tax_rate | tojson }}' data-founding-mode="{{ 'true' if issuer.founding_mode|default(false) else 'false' }}" data-draft='{{ draft|default(none)|tojson }}'>
     <div class="editor-toolbar">
       <div class="mode-switch" role="group" aria-label="Eingabemethode">
         <button type="button" class="mode-button active" data-mode="form" aria-pressed="true">Formular</button>
@@ -90,7 +92,7 @@
           <input id="attachment-input" type="file" data-casefold='{{ casefold | tojson }}' accept=".pdf,.jpg,.jpeg,.png,.heic,.heif,application/pdf,image/jpeg,image/png,image/heic,image/heif" multiple aria-describedby="attachment-help">
           <small id="attachment-help" class="field-help">Oder Dateien hier ablegen. Bis zu 5 Dateien, insgesamt 5 MiB und 20 Seiten. Bilder zählen jeweils als eine Seite.</small>
         </div>
-        <p class="attachment-warning">Bildmetadaten können Standortdaten (GPS) enthalten. Prüfen Sie vor der Freigabe, welche Daten der Empfänger erhalten soll. HEIC- und HEIF-Dateien werden immer als JPG ohne Quellmetadaten ausgegeben.</p>
+        <p class="attachment-warning">Bildmetadaten können Standortdaten (GPS) enthalten. Prüfen Sie vor dem Speichern oder Ausstellen, welche Daten der Empfänger erhalten soll. Entfernte Metadaten werden im Entwurf nicht aufbewahrt. HEIC- und HEIF-Dateien werden als JPG ohne Quellmetadaten gespeichert und ausgegeben.</p>
         <p id="attachment-error" class="notice notice-error" role="alert" hidden></p>
         <ul id="attachment-list" class="attachment-list" aria-label="Ausgewählte Anlagen"></ul>
         <template id="attachment-template">
@@ -111,9 +113,12 @@
       <span id="editor-error-message"></span>
       <button type="button" class="error-link" id="editor-error-link" hidden>Zum Feld wechseln</button>
     </div>
+    <p id="draft-status" class="notice notice-info" role="status" hidden></p>
+    <p class="field-help">Beim Speichern eines Entwurfs werden Rechnungsdaten und Anlagen gespeichert. Die Vorschau allein speichert keinen Entwurf.</p>
+    <p id="draft-check" hidden><a class="text-link" href="{{ root }}/" target="_blank" rel="noopener">Entwurfsübersicht in neuem Tab prüfen</a></p>
     <div class="editor-actions">
       <a class="button button-secondary" href="{{ root }}/">Zur Übersicht</a>
-      <button class="button button-primary" type="submit" id="preview-button">{{ icon('eye', 19) }} Vorschau erstellen</button>
+      <div class="action-group"><button class="button button-secondary" type="button" id="draft-save">Entwurf speichern</button><button class="button button-secondary" type="button" id="draft-copy" hidden>Als neuen Entwurf speichern</button><button class="button button-primary" type="submit" id="preview-button">{{ icon('eye', 19) }} Vorschau erstellen</button></div>
     </div>
   </form>
   <section class="panel preview-panel" id="preview-panel" hidden aria-labelledby="preview-title">
@@ -132,7 +137,8 @@
       Der Ausstellungsstatus ist unklar. Wiederholen Sie die Bestätigung mit demselben Auftragsschlüssel oder laden Sie diese Seite im selben Tab neu, um den Belegstatus zu prüfen.
       <button type="button" class="text-link" id="reload-issue">Seite neu laden</button>
     </div>
-    <div class="preview-actions"><p>Die Vorschau vergibt noch keine Belegnummer.</p><button class="button button-primary" type="button" id="issue-button">{{ icon('check', 18) }} Rechnung ausstellen</button></div>
+    <p id="preview-founding" class="notice notice-warning" {% if not issuer.founding_mode|default(false) %}hidden{% endif %}>Die Ausstellung ist im Gründungsmodus gesperrt. Ergänzen Sie zuerst die Steuerangaben im Ausstellerprofil.</p>
+    <div class="preview-actions"><p>Die Vorschau vergibt noch keine Belegnummer.</p><button class="button button-primary" type="button" id="issue-button" {% if issuer.founding_mode|default(false) %}disabled{% endif %}>{{ icon('check', 18) }} Rechnung ausstellen</button></div>
   </section>
   </div>
   <dialog id="issue-dialog" class="dialog" aria-labelledby="issue-title">

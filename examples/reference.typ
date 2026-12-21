@@ -12,7 +12,7 @@
 #line(length: 100%, stroke: 1pt + ink)
 #v(6mm)
 Musterweg 1 · 20095 Hamburg · Deutschland \
-Steuernummer 22/123/45678
+Steuernummer · 22/123/45678
 #v(14mm)
 Musterfirma GmbH \
 Beispielweg 5 \

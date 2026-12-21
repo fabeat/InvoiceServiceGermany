@@ -1,8 +1,8 @@
 import { createDesign } from "./design.js";
-import { fieldLabel, postInvoice, postJson, RequestError, showMessage } from "./http.js";
+import { fieldLabel, isDraftConflict, postDraft, postInvoice, postJson, RequestError, restoreDraftAttachments, showMessage } from "./http.js";
 import { createTaxRate, validRate } from "./tax-rate.js";
 
-const uiRoot = window.location.pathname.match(/^\/ui\/c\/[0-9a-f-]{36}(?=\/)/i)?.[0] ?? "/ui";
+const uiRoot = document.body.dataset.uiRoot;
 
 function goToInvoice(view) {
   if (!view || typeof view.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id)) {
@@ -98,6 +98,39 @@ if (cancelForm) {
   });
 }
 
+const draftDeleteDialog = document.getElementById("draft-delete-dialog");
+if (draftDeleteDialog) {
+  const confirm = document.getElementById("draft-delete-confirm");
+  const error = document.getElementById("draft-delete-error");
+  let selected = null;
+  for (const button of document.querySelectorAll("[data-draft-delete]")) {
+    button.addEventListener("click", () => {
+      if (dialogBusy) return;
+      selected = { id: button.dataset.draftDelete, version: Number(button.dataset.draftVersion) };
+      showMessage(error, "");
+      draftDeleteDialog.showModal();
+    });
+  }
+  draftDeleteDialog.addEventListener("close", () => { selected = null; });
+  confirm.addEventListener("click", async () => {
+    if (!selected || dialogBusy) return;
+    dialogBusy = true;
+    confirm.disabled = true;
+    showMessage(error, "");
+    try {
+      await postJson(`${uiRoot}/drafts/${selected.id}/delete`, { version: selected.version });
+      window.location.reload();
+    } catch (problem) {
+      const hint = problem.status === 409 || isUncertain(problem)
+        ? " Bitte laden Sie die Übersicht neu und prüfen Sie den aktuellen Stand." : "";
+      showMessage(error, (problem.message || "Der Entwurf konnte nicht gelöscht werden.") + hint);
+    } finally {
+      dialogBusy = false;
+      confirm.disabled = false;
+    }
+  });
+}
+
 const invoiceForm = document.getElementById("invoice-form");
 if (invoiceForm) {
   const fields = document.getElementById("form-fields");
@@ -122,6 +155,20 @@ if (invoiceForm) {
   const issueButton = document.getElementById("issue-button");
   const issueRecovery = document.getElementById("issue-recovery");
   const recovery = document.getElementById("recovery");
+  const draftSave = document.getElementById("draft-save");
+  const draftCopy = document.getElementById("draft-copy");
+  const draftStatus = document.getElementById("draft-status");
+  const draftCheck = document.getElementById("draft-check");
+  let draft = null;
+  let draftLoadFailed = false;
+  try {
+    draft = JSON.parse(invoiceForm.dataset.draft || "null");
+  } catch {
+    draftLoadFailed = true;
+  }
+  let draftBusy = false;
+  let draftConflict = false;
+  let foundingMode = invoiceForm.dataset.foundingMode === "true";
   const attachmentInput = document.getElementById("attachment-input");
   const casefold = JSON.parse(attachmentInput.dataset.casefold);
   const attachmentDrop = document.getElementById("attachment-drop");
@@ -155,6 +202,13 @@ if (invoiceForm) {
   let previewBusy = false;
   let uncertainIssue = false;
   let errorTarget = null;
+
+  function markEdited() {
+    invalidate();
+    if (draft && !draftLoadFailed && !draftConflict && !uncertainIssue) {
+      showMessage(draftStatus, "Ungespeicherte Änderungen.");
+    }
+  }
 
   function fileSize(bytes) {
     const format = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
@@ -205,9 +259,57 @@ if (invoiceForm) {
     const [item] = attachments.splice(index, 1);
     attachments.splice(next, 0, item);
     updateAttachmentOrder();
-    invalidate();
+    markEdited();
     const move = row.querySelector(direction < 0 ? ".move-attachment-up" : ".move-attachment-down");
     (move.disabled ? row.querySelector(".attachment-description") : move).focus();
+  }
+
+  function appendAttachment(item) {
+    const { file } = item;
+    attachments.push(item);
+    const fragment = attachmentTemplate.content.cloneNode(true);
+    const row = fragment.querySelector(".attachment-item");
+    row.querySelector(".attachment-name").textContent = file.name;
+    row.querySelector(".attachment-size").textContent = fileSize(file.size);
+    if (convertsImage(file)) {
+      const conversion = row.querySelector(".attachment-conversion");
+      conversion.textContent = `Ausgabe als ${outputName(file)} ohne Quellmetadaten.`;
+      conversion.hidden = false;
+    }
+    const strip = row.querySelector(".strip-metadata");
+    if (["jpg", "jpeg", "png"].includes(attachmentExtension(file))) {
+      strip.closest("label").hidden = false;
+      strip.checked = item.stripMetadata;
+      strip.setAttribute("aria-label", `Bildmetadaten für ${file.name} entfernen`);
+      strip.addEventListener("change", () => {
+        item.stripMetadata = strip.checked;
+        markEdited();
+      });
+    }
+    row.querySelector(".move-attachment-up").addEventListener("click", () => moveAttachment(row, -1));
+    row.querySelector(".move-attachment-down").addEventListener("click", () => moveAttachment(row, 1));
+    const description = row.querySelector(".attachment-description");
+    description.value = item.description;
+    description.setAttribute("aria-label", `Beschreibung für ${file.name} (optional)`);
+    description.addEventListener("input", () => {
+      item.description = description.value;
+      const invalid = Array.from(description.value).length > 160 || attachmentControls.test(description.value);
+      description.setCustomValidity(invalid ? "Bitte geben Sie höchstens 160 Zeichen ohne Steuerzeichen ein." : "");
+      markEdited();
+    });
+    const remove = row.querySelector(".remove-attachment");
+    remove.setAttribute("aria-label", `${file.name} entfernen`);
+    remove.addEventListener("click", () => {
+      if (uncertainIssue || dialogBusy) return;
+      attachments.splice(attachments.indexOf(item), 1);
+      row.remove();
+      updateAttachmentOrder();
+      showMessage(attachmentError, "");
+      markEdited();
+      attachmentInput.focus();
+    });
+    attachmentList.appendChild(fragment);
+    updateAttachmentOrder();
   }
 
   function addAttachments(files) {
@@ -226,50 +328,10 @@ if (invoiceForm) {
       } else if (attachments.length >= 5 || attachments.reduce((sum, item) => sum + item.file.size, 0) + file.size > sizeLimit) {
         problems.push("Es sind höchstens 5 Dateien mit insgesamt 5 MiB möglich.");
       } else {
-        const item = { id: `a${++attachmentSequence}`, file, description: "", stripMetadata: false };
-        attachments.push(item);
-        const fragment = attachmentTemplate.content.cloneNode(true);
-        const row = fragment.querySelector(".attachment-item");
-        row.querySelector(".attachment-name").textContent = file.name;
-        row.querySelector(".attachment-size").textContent = fileSize(file.size);
-        if (convertsImage(file)) {
-          const conversion = row.querySelector(".attachment-conversion");
-          conversion.textContent = `Ausgabe als ${outputName(file)} ohne Quellmetadaten.`;
-          conversion.hidden = false;
-        }
-        const strip = row.querySelector(".strip-metadata");
-        if (["jpg", "jpeg", "png"].includes(attachmentExtension(file))) {
-          strip.closest("label").hidden = false;
-          strip.setAttribute("aria-label", `Bildmetadaten für ${file.name} entfernen`);
-          strip.addEventListener("change", () => {
-            item.stripMetadata = strip.checked;
-            invalidate();
-          });
-        }
-        row.querySelector(".move-attachment-up").addEventListener("click", () => moveAttachment(row, -1));
-        row.querySelector(".move-attachment-down").addEventListener("click", () => moveAttachment(row, 1));
-        const description = row.querySelector(".attachment-description");
-        description.setAttribute("aria-label", `Beschreibung für ${file.name} (optional)`);
-        description.addEventListener("input", () => {
-          item.description = description.value;
-          const invalid = Array.from(description.value).length > 160 || attachmentControls.test(description.value);
-          description.setCustomValidity(invalid ? "Bitte geben Sie höchstens 160 Zeichen ohne Steuerzeichen ein." : "");
-          invalidate();
-        });
-        const remove = row.querySelector(".remove-attachment");
-        remove.setAttribute("aria-label", `${file.name} entfernen`);
-        remove.addEventListener("click", () => {
-          if (uncertainIssue || dialogBusy) return;
-          attachments.splice(attachments.indexOf(item), 1);
-          row.remove();
-          updateAttachmentOrder();
-          showMessage(attachmentError, "");
-          invalidate();
-          attachmentInput.focus();
-        });
-        attachmentList.appendChild(fragment);
-        updateAttachmentOrder();
-        invalidate();
+        let id;
+        do { id = `a${++attachmentSequence}`; } while (attachments.some(item => item.id === id));
+        appendAttachment({ id, file, description: "", stripMetadata: false });
+        markEdited();
       }
     }
     showMessage(attachmentError, [...new Set(problems)].join(" "));
@@ -417,7 +479,7 @@ if (invoiceForm) {
     }
   }
 
-  async function refreshSettings(updateTax = false, beforePreview = false) {
+  async function refreshSettings(updateTax = false, beforePreview = false, beforeIssue = false) {
     if (!settingsRequest) {
       settingsRequest = (async () => {
         const response = await fetch(`${uiRoot}/form-settings`, { cache: "no-store", redirect: "error" });
@@ -429,7 +491,15 @@ if (invoiceForm) {
     }
     try {
       const settings = await settingsRequest;
-      if (!updateTax && (uncertainIssue || dialogBusy || issueDialog.open)) return false;
+      if (!updateTax && !beforeIssue && (uncertainIssue || dialogBusy || issueDialog.open)) return false;
+      if (typeof settings.founding_mode === "boolean" && foundingMode !== settings.founding_mode) {
+        foundingMode = settings.founding_mode;
+        document.getElementById("founding-notice").hidden = !foundingMode;
+        document.getElementById("preview-founding").hidden = !foundingMode;
+        issueButton.disabled = foundingMode;
+        invalidate();
+      }
+      if (beforeIssue) return false;
       const changed = taxCategory !== settings.tax_category;
       const applyCategory = updateTax || beforePreview;
       const rateChanged = (!changed || applyCategory) && defaultTaxRate !== (settings.default_tax_rate ?? null);
@@ -542,7 +612,7 @@ if (invoiceForm) {
       if (uncertainIssue) return;
       item.remove();
       updateLines();
-      invalidate();
+      markEdited();
       addLine.focus();
     });
     lines.appendChild(fragment);
@@ -637,7 +707,7 @@ if (invoiceForm) {
       currency: "EUR",
       service_period: { start: get("service_period.start"), end: get("service_period.end") },
       lines: entries,
-      payment_terms_days: get("payment_terms_days") === "" ? null : Number(get("payment_terms_days")),
+      ...(get("payment_terms_days") === "" ? {} : { payment_terms_days: Number(get("payment_terms_days")) }),
       ...(template ? { template } : {})
     };
   }
@@ -732,31 +802,152 @@ if (invoiceForm) {
     invalidate();
   }
 
+  function markDraftConflict(message, checkOverview = false) {
+    draftConflict = true;
+    draftSave.disabled = true;
+    draftCopy.hidden = false;
+    draftCheck.hidden = !checkOverview;
+    showMessage(draftStatus, message);
+  }
+
+  function validDraft(view) {
+    return view && typeof view.id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id) &&
+      Number.isSafeInteger(view.version) && view.version > 0 &&
+      view.invoice && typeof view.invoice === "object" && !Array.isArray(view.invoice);
+  }
+
+  function checkAttachments() {
+    const invalid = Array.from(attachmentList.querySelectorAll(".attachment-description"))
+      .find(input => !input.checkValidity());
+    if (!invalid) return true;
+    const index = Array.from(attachmentList.children).indexOf(invalid.closest("li"));
+    showEditorError(invalid.validationMessage, `attachments.${index}.description`);
+    invalid.reportValidity();
+    return false;
+  }
+
+  async function saveDraft(asNew = false) {
+    if (draftBusy || uncertainIssue || previewBusy || dialogBusy || issueDialog.open) return;
+    clearEditorError();
+    showMessage(draftStatus, "");
+    if (!checkAttachments()) return;
+    let payload;
+    try {
+      if (mode === "form") {
+        const invalid = Array.from(fields.querySelectorAll("input, select, textarea"))
+          .find(input => !input.checkValidity());
+        if (invalid) {
+          showEditorError(invalid.validationMessage || "Bitte prüfen Sie die Eingabedaten.", invalid.dataset.field);
+          invalid.reportValidity();
+          return;
+        }
+      }
+      payload = mode === "form" ? readForm() : readJson();
+    } catch (problem) {
+      showEditorError(problem instanceof SyntaxError ? "Bitte prüfen Sie die JSON-Syntax." : problem.message,
+        mode === "json" ? "json" : problem.field);
+      return;
+    }
+    draftBusy = true;
+    invoiceForm.inert = true;
+    try {
+      const updating = draft && !asNew;
+      const response = await postDraft(updating ? `${uiRoot}/drafts/${draft.id}` : `${uiRoot}/drafts`,
+        payload, attachments, updating ? draft.version : undefined);
+      const result = await response.json();
+      if (!validDraft(result) || (updating && (result.id !== draft.id || result.version <= draft.version))) {
+        throw new RequestError("Die Speicherantwort konnte nicht geprüft werden.", 0);
+      }
+      const saved = restoreDraftAttachments(result);
+      if (saved.length !== attachments.length || saved.some((item, index) =>
+        item.id !== attachments[index].id || item.file.name !== outputName(attachments[index].file) ||
+        item.description !== attachments[index].description.trim())) {
+        throw new RequestError("Die gespeicherten Anlagen konnten nicht geprüft werden.", 0);
+      }
+      draft = { id: result.id, version: result.version };
+      // Converted or sanitized files can differ from the previously approved upload.
+      if (saved.length) invalidate();
+      attachments.length = 0;
+      attachmentList.replaceChildren();
+      saved.forEach(appendAttachment);
+      draftConflict = false;
+      draftSave.disabled = false;
+      draftCopy.hidden = true;
+      draftCheck.hidden = true;
+      draftSave.textContent = "Änderungen speichern";
+      window.history.replaceState(null, "", `${uiRoot}/new?draft_id=${draft.id}`);
+      showMessage(draftStatus, "Entwurf gespeichert. Sie können ihn später in der Übersicht öffnen.");
+    } catch (problem) {
+      if (isDraftConflict(problem)) {
+        markDraftConflict("Der gespeicherte Entwurf wurde inzwischen geändert oder gelöscht. Ihre Eingaben bleiben erhalten. Sie können sie als neuen Entwurf speichern.", true);
+      } else if (isUncertain(problem) || !(problem instanceof RequestError)) {
+        markDraftConflict("Der Speicherstatus ist unklar. Prüfen Sie zuerst die Entwurfsübersicht in einem neuen Tab. Danach können Sie Ihre Eingaben als neuen Entwurf speichern.", true);
+      } else {
+        showEditorError(problem.message || "Der Entwurf konnte nicht gespeichert werden.",
+          mode === "json" ? "json" : problem.field);
+      }
+    } finally {
+      draftBusy = false;
+      invoiceForm.inert = false;
+    }
+  }
+
   appendLine();
-  recoverIssue();
+  if (draft || draftLoadFailed) {
+    draftSave.textContent = "Änderungen speichern";
+    try {
+      if (draftLoadFailed || !validDraft(draft)) throw new Error();
+      const restored = restoreDraftAttachments(draft);
+      const { attachments: _attachments, ...invoice } = draft.invoice;
+      restored.forEach(appendAttachment);
+      draft = { id: draft.id, version: draft.version };
+      try {
+        fillForm(invoice);
+      } catch {
+        jsonInput.value = JSON.stringify(invoice, null, 2);
+        mode = "json";
+        fields.hidden = true;
+        jsonFields.hidden = false;
+        invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
+          const active = button.dataset.mode === mode;
+          button.classList.toggle("active", active);
+          button.setAttribute("aria-pressed", String(active));
+        });
+        showMessage(draftStatus, "Der Entwurf passt nicht vollständig zu den aktuellen Vorgaben. Bitte prüfen Sie die JSON-Daten.");
+      }
+    } catch {
+      draftLoadFailed = true;
+      document.getElementById("draft-load-error").hidden = false;
+    }
+  }
+  draftSave.addEventListener("click", () => { if (!draftConflict) saveDraft(); });
+  draftCopy.addEventListener("click", () => saveDraft(true));
+  if (!draftLoadFailed) recoverIssue();
   addLine.addEventListener("click", () => {
     if (lines.children.length >= 100 || uncertainIssue) return;
     appendLine();
-    invalidate();
+    markEdited();
     lines.lastElementChild.querySelector('[data-line="description"]').focus();
   });
   invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
     button.addEventListener("click", () => switchMode(button.dataset.mode));
   });
   function onEdit(event) {
-    if (event.target.classList.contains("attachment-description") || event.target.classList.contains("strip-metadata")) return;
+    if (event.target === attachmentInput || event.target.classList.contains("attachment-description") ||
+        event.target.classList.contains("strip-metadata")) return;
     if (typeof event.target.setCustomValidity === "function" && event.target.dataset.line !== "tax_rate_custom") {
       event.target.setCustomValidity("");
     }
     if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
-    invalidate();
+    markEdited();
   }
   invoiceForm.addEventListener("input", onEdit);
   invoiceForm.addEventListener("change", onEdit);
 
   invoiceForm.addEventListener("submit", async event => {
     event.preventDefault();
-    if (previewBusy || uncertainIssue) return;
+    if (previewBusy || uncertainIssue || draftBusy || dialogBusy) return;
     clearEditorError();
     previewBusy = true;
     try {
@@ -772,13 +963,7 @@ if (invoiceForm) {
     } finally {
       previewBusy = false;
     }
-    const invalidAttachment = Array.from(attachmentList.querySelectorAll(".attachment-description"))
-      .find(input => !input.checkValidity());
-    if (invalidAttachment) {
-      showEditorError(invalidAttachment.validationMessage, `attachments.${Array.from(attachmentList.children).indexOf(invalidAttachment.closest("li"))}.description`);
-      invalidAttachment.reportValidity();
-      return;
-    }
+    if (!checkAttachments()) return;
     if (mode === "form") {
       const inputs = Array.from(fields.querySelectorAll("input, select, textarea"));
       const invalid = inputs.find(input => !input.checkValidity());
@@ -829,10 +1014,32 @@ if (invoiceForm) {
     }
   });
 
-  issueButton.addEventListener("click", () => {
-    if (approved && !issueDialog.open) {
+  async function checkIssueSettings() {
+    try {
+      await refreshSettings(false, true, true);
+    } catch {
+      throw new RequestError("Die Ausstellereinstellungen konnten nicht geprüft werden. Bitte versuchen Sie es erneut.", 422);
+    }
+    if (foundingMode || !approved) {
+      throw new RequestError("Die Ausstellereinstellungen wurden geändert. Bitte prüfen Sie eine neue Vorschau.", 422);
+    }
+    if (draftConflict) {
+      throw new RequestError("Bitte speichern Sie den Entwurf als neuen Entwurf oder öffnen Sie den aktuellen Stand.", 422);
+    }
+  }
+
+  issueButton.addEventListener("click", async () => {
+    if (!approved || foundingMode || issueDialog.open || dialogBusy || draftBusy) return;
+    dialogBusy = true;
+    try {
+      await checkIssueSettings();
       showMessage(issueError, "");
       issueDialog.showModal();
+    } catch (problem) {
+      clearPreview();
+      showEditorError(problem.message);
+    } finally {
+      dialogBusy = false;
     }
   });
   issueForm.addEventListener("submit", async event => {
@@ -844,6 +1051,16 @@ if (invoiceForm) {
     invoiceForm.inert = true;
     showMessage(issueError, "");
     try {
+      if (!uncertainIssue) {
+        try {
+          await checkIssueSettings();
+        } catch (problem) {
+          issueDialog.close();
+          clearPreview();
+          showEditorError(problem.message);
+          return;
+        }
+      }
       try {
         sessionStorage.setItem(storageKey, approved.key);
         operationKey = approved.key;
@@ -851,13 +1068,32 @@ if (invoiceForm) {
         showMessage(issueError, "Bitte erlauben Sie den Sitzungsspeicher. Der Auftrag wurde nicht gesendet.");
         return;
       }
+      // The draft can be consumed before a lost response reaches the browser.
+      if (draft) window.history.replaceState(null, "", `${uiRoot}/new`);
       const response = await postInvoice(`${uiRoot}/issue`, approved.payload, approved.attachments, {
-        "X-Preview-Fingerprint": approved.fingerprint, "Idempotency-Key": approved.key, "X-Confirm": "issue"
+        "X-Preview-Fingerprint": approved.fingerprint, "Idempotency-Key": approved.key, "X-Confirm": "issue",
+        ...(draft ? { "X-Draft-Id": draft.id, "X-Draft-Version": String(draft.version) } : {})
       });
       await openResult(response);
       sessionStorage.removeItem(storageKey);
     } catch (problem) {
       uncertainIssue = uncertainIssue || isUncertain(problem);
+      if (draft && isDraftConflict(problem)) {
+        uncertainIssue = false;
+        sessionStorage.removeItem(storageKey);
+        operationKey = null;
+        issueDialog.close();
+        clearPreview();
+        if (problem.code === "draft_missing") window.history.replaceState(null, "", `${uiRoot}/new`);
+        markDraftConflict("Der Entwurf wurde inzwischen geändert oder gelöscht. Ihre Eingaben bleiben erhalten. Prüfen Sie den aktuellen Stand oder speichern Sie Ihre Eingaben als neuen Entwurf.", true);
+        invoiceForm.inert = false;
+        draftStatus.tabIndex = -1;
+        draftStatus.focus();
+        return;
+      }
+      if (draft && !uncertainIssue) {
+        window.history.replaceState(null, "", `${uiRoot}/new?draft_id=${draft.id}`);
+      }
       if (!uncertainIssue && problem.status === 422 &&
           ["invalid_lines", "unsupported_period", "invalid_attachment"].includes(problem.code)) {
         issueDialog.close();

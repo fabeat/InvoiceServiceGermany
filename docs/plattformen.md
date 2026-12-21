@@ -8,6 +8,13 @@ eigenes Ausstellerprofil. Für Rechnungen der Plattform an alle Kanzleien
 immer denselben Plattformaussteller verwenden. So gibt es eine gemeinsame
 Nummernfolge für diese Rechnungen und getrennte Folgen für die Kanzleien.
 
+Für eine flüchtige Vorschau genügt
+`POST /v1/issuers/firm_123/invoices/preview?persist=false` mit `invoice:preview`.
+Ohne `persist` gilt dasselbe. Mit `persist=true` und dem zusätzlichen Recht
+`draft:manage` entsteht nach der Prüfung ein Entwurf samt Anlagen.
+`GET /v1/issuers/firm_123/drafts?offset=0` liefert die [Entwurfsliste](vertraege.md#entwürfe-verwalten)
+dieses Unternehmens.
+
 ## Einrichtung im Container
 
 1. Nach der [Installation](installation.md) einmalig eine Plattform anlegen.
@@ -114,6 +121,7 @@ prüfen. Dieselbe Kennung kann bei einer anderen Plattform etwas anderes bedeute
 | `GET /v1/issuers` | `issuer:read` |
 | `GET /v1/issuers/firm_123` | `issuer:read` |
 | `PATCH /v1/issuers/firm_123` mit `X-Issuer-Version` | `issuer:write` |
+| `GET` und `POST` unter [`/v1/issuers/firm_123/drafts`](vertraege.md#gründungsmodus-und-entwürfe) | `draft:manage` |
 | `POST /v1/issuers/firm_123/invoices/preview` | `invoice:preview` |
 | `POST /v1/issuers/firm_123/invoices` mit `Idempotency-Key` | `invoice:issue` |
 | `GET /v1/issuers/firm_123/invoices/{invoice_id}/pdf` | `invoice:read` |

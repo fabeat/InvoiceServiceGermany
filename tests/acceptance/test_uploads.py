@@ -70,7 +70,16 @@ def test_invalid_transport(ui: UI, invoice: dict[str, Any]) -> None:
 
 def test_bytes_limits(ui: UI) -> None:
     client, _ = ui
-    for path, size in [(PREVIEW, MAX_UPLOAD_BYTES), ("/v1/issuer/logo", MAX_BODY_BYTES)]:
+    compact_id = "ABCD1234" * 4
+    for path, size in [
+        (PREVIEW, MAX_UPLOAD_BYTES),
+        (f"/v1/drafts/{compact_id}", MAX_UPLOAD_BYTES),
+        (f"/ui/c/{compact_id}/drafts/{compact_id}", MAX_UPLOAD_BYTES),
+        ("/v1/issuer/logo", MAX_BODY_BYTES),
+        (f"/v1/drafts/{compact_id}/delete", MAX_BODY_BYTES),
+        (f"/v1/drafts/{compact_id[:-1]}", MAX_BODY_BYTES),
+        (f"/ui/c/{compact_id}/issuer", MAX_BODY_BYTES),
+    ]:
         response = client.post(
             path, content=b"X" * (size + 1), headers={"Content-Type": "multipart/form-data"}
         )

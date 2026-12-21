@@ -1,5 +1,6 @@
 from invoices.persistence.archiving import ArchiveSetting
 from invoices.persistence.billing import Counter, Event, Invoice
+from invoices.persistence.drafts import Draft
 from invoices.persistence.exports import ExportRecord
 from invoices.persistence.issuers import Conflict, create_issuer, get_issuer, update_issuer
 from invoices.persistence.mail import Delivery, DeliveryEvent, SMTPSetting
@@ -13,6 +14,7 @@ __all__ = [
     "ArchiveSetting",
     "ArchiveReceipt",
     "Counter",
+    "Draft",
     "Invoice",
     "Event",
     "ExportRecord",

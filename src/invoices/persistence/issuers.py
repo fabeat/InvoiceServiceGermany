@@ -21,6 +21,10 @@ class InvoicePrefixLocked(Exception):
     """The issuer already has a number allocation."""
 
 
+class TaxIdentifierRequired(Exception):
+    """At least one tax identifier must remain after number allocation."""
+
+
 def profile_state(session: Session, issuer_id: UUID) -> tuple[int, bool]:
     """Read the immutable version pointer and allocation status in one statement."""
     with session.no_autoflush:
@@ -38,7 +42,7 @@ def invoice_prefix_locked(session: Session, issuer_id: UUID) -> bool:
     return profile_state(session, issuer_id)[1]
 
 
-def _current_prefix_locked(session: Session, issuer_id: UUID) -> bool:
+def _has_allocations(session: Session, issuer_id: UUID) -> bool:
     # Locking reads see the latest committed data even if an earlier read created
     # an InnoDB repeatable-read snapshot. The issuer is already locked.
     for statement in (
@@ -141,10 +145,11 @@ def _update_issuer(
         raise Conflict("Issuer version has changed")
     previous = Issuer.model_validate_json(stored_profile)
     with session.no_autoflush:
-        if previous.invoice_prefix != profile.invoice_prefix and _current_prefix_locked(
-            session, issuer_id
-        ):
-            raise InvoicePrefixLocked("Invoice prefix is locked")
+        prefix_changed = previous.invoice_prefix != profile.invoice_prefix
+        if (prefix_changed or profile.founding_mode) and _has_allocations(session, issuer_id):
+            if prefix_changed:
+                raise InvoicePrefixLocked("Invoice prefix is locked")
+            raise TaxIdentifierRequired("The last tax identifier cannot be removed")
     result = cast(
         CursorResult[Any],
         session.execute(

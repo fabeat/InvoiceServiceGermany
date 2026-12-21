@@ -14,7 +14,7 @@ from invoices.archive import ArchiveError
 from invoices.archive_settings import ArchiveChange, get_settings, local_archive, update_settings
 from invoices.audit import audit_local
 from invoices.audit_contracts import AuditReport
-from invoices.contracts import Issuer
+from invoices.contracts import NewIssuer
 from invoices.database import (
     PLATFORM_SCOPES,
     SCOPES,
@@ -215,7 +215,7 @@ def main() -> None:
             return
         with Session(engine) as session, session.begin():
             if args.action == "create-issuer":
-                profile = Issuer.model_validate_json(args.profile.read_bytes())
+                profile = NewIssuer.model_validate_json(args.profile.read_bytes())
                 issuer = create_issuer(session, profile)
                 result = {"issuer_id": str(issuer.issuer_id)}
             elif args.action == "create-platform":

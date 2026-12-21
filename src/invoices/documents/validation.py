@@ -101,6 +101,105 @@ def _visible_lines(document: ET.Element) -> str:
     return "".join(rows)
 
 
+def _visible_tax_identifiers(document: ET.Element) -> list[str]:
+    registrations = document.findall(
+        "./{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeAgreement/"
+        "{*}SellerTradeParty/{*}SpecifiedTaxRegistration/{*}ID"
+    )
+    labels = {"FC": "Steuernummer", "VA": "USt-IdNr."}
+    seen = set()
+    result = []
+    for registration in registrations:
+        scheme = registration.get("schemeID")
+        if scheme is None or scheme not in labels or scheme in seen or not registration.text:
+            raise ValueError("Invalid seller tax registration")
+        seen.add(scheme)
+        result.append(f"{labels[scheme]} · {registration.text}")
+    if not result:
+        raise ValueError("Missing seller tax registration")
+    return result
+
+
+def _header_blocks(header: str, document: ET.Element) -> list[tuple[int, int]]:
+    blocks = []
+    for party in ("SellerTradeParty", "BuyerTradeParty"):
+        node = document.find(
+            "./{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeAgreement/{*}" + party
+        )
+        if node is None:
+            continue
+        name = node.findtext("{*}Name")
+        street = node.findtext("{*}PostalTradeAddress/{*}LineOne")
+        postal = node.findtext("{*}PostalTradeAddress/{*}PostcodeCode")
+        city = node.findtext("{*}PostalTradeAddress/{*}CityName")
+        if not all((name, street, postal, city)):
+            continue
+        locality = f"{postal} {city}"
+        # The letterhead may repeat the sender as a single line above the recipient.
+        variants = [
+            f"{name}{street}{locality}, Deutschland",
+            f"{name}{street}{locality}",
+        ]
+        if party == "SellerTradeParty":
+            variants.extend(
+                [
+                    f"{name} · {street} · {locality}",
+                    # The offline reference places a caption next to the seller name.
+                    f"{name} Synthetischer Testbeleg {street} · {locality} · Deutschland",
+                ]
+            )
+        for variant in variants:
+            value = compact(variant)
+            start = header.find(value) if party == "SellerTradeParty" else header.rfind(value)
+            if start >= 0:
+                blocks.append((start, start + len(value)))
+    reference = document.findtext(
+        "./{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeAgreement/{*}BuyerReference"
+    )
+    note = document.findtext("./{*}ExchangedDocument/{*}IncludedNote/{*}Content") or ""
+    reason = note.removeprefix("Stornogrund: ") if note.startswith("Stornogrund: ") else None
+    # Match the metadata from the end. A name can repeat a complete field, and
+    # the reference can itself contain the cancellation reason.
+    boundary = len(header)
+    for label, content in (("Referenz", reference), ("Stornogrund", reason)):
+        if content:
+            field = compact(f"{label} · {content}")
+            start = header.rfind(field, 0, boundary)
+            if start >= 0:
+                blocks.append((start, start + len(field)))
+                boundary = start
+    return blocks
+
+
+def _check_tax_lines(
+    lines: list[tuple[str, int, int]], visible: str, table: str, document: ET.Element
+) -> None:
+    table = compact(table)
+    start = visible.find(table)
+    if start < 0:
+        raise ValueError("Inconsistent visible invoice data")
+    end = start + len(table)
+    header_blocks = _header_blocks(visible[:start], document)
+    annex = visible.find("Anlagenverzeichnis", end)
+    if annex < 0 or document.find(".//{*}AdditionalReferencedDocument") is None:
+        annex = len(visible)
+    identifiers = []
+    for line, first, last in lines:
+        # Position descriptions can themselves contain text shaped like a tax line.
+        if not (last <= start or first >= end) or first >= annex:
+            continue
+        # A wrapped line may look like a tax ID inside a complete, XML-backed header field.
+        if last <= start and any(first >= left and last <= right for left, right in header_blocks):
+            continue
+        line = normalize("NFKC", line.replace("\u200b", "").replace("\xad", "")).strip()
+        label, separator, value = line.partition("·")
+        if separator and label.strip() in {"Steuernummer", "USt-IdNr."}:
+            identifiers.append(f"{label.strip()} · {value.strip()}")
+    expected = [normalize("NFKC", value) for value in _visible_tax_identifiers(document)]
+    if sorted(identifiers) != sorted(expected):
+        raise ValueError("Inconsistent visible invoice data")
+
+
 def check_hybrid(pdf: bytes, xml: bytes) -> None:
     reader = PdfReader(BytesIO(pdf))
     if dict(reader.attachments) != {"factur-x.xml": [xml]}:
@@ -125,18 +224,32 @@ def check_hybrid(pdf: bytes, xml: bytes) -> None:
         raise ValueError("Missing pages")
     header = "LeistungMengeEinzelpreisNetto"
     visible = ""
+    lines = []
     seen_header = False
     for page in pages:
         text = compact(page)
         # A table can start on a later page when the first row is tall.
-        if seen_header:
-            text = text.removeprefix(header)
-        elif header in text:
+        skip = len(header) if seen_header and text.startswith(header) else 0
+        if header in text:
             seen_header = True
-        visible += text
+        offset = 0
+        for line in page.splitlines():
+            length = len(compact(line))
+            if offset + length > skip:
+                lines.append(
+                    (
+                        line,
+                        len(visible) + max(0, offset - skip),
+                        len(visible) + offset + length - skip,
+                    )
+                )
+            offset += length
+        visible += text[skip:]
     required = ["ExchangedDocument/{*}ID", "SellerTradeParty/{*}Name", "BuyerTradeParty/{*}Name"]
     labels = [document.findtext(".//{*}" + field) for field in required]
-    labels.append(header + _visible_lines(document))
+    table = header + _visible_lines(document)
+    labels.append(table)
+    _check_tax_lines(lines, visible, table, document)
     groups = document.findall(".//{*}ApplicableHeaderTradeSettlement/{*}ApplicableTradeTax")
     if not groups:
         raise ValueError("Missing tax groups")

@@ -13,6 +13,7 @@ from invoices.contracts import (
     Preview,
 )
 from invoices.documents import photos
+from invoices.documents.annex import render_pages
 from invoices.domain import calculate, calculation
 
 
@@ -30,6 +31,24 @@ def _prepare_attachments(request: InvoiceRequest) -> InvoiceRequest:
             raise AttachmentError
         prepared.append(item)
     return request.model_copy(update={"attachments": prepared})
+
+
+def draft_invoice(
+    request: InvoiceRequest, *, rendered: InvoiceRequest | None = None
+) -> InvoiceRequest:
+    """Keep editable inputs and validated files, without preview defaults or raster pages."""
+    if not request.attachments:
+        return request
+    if rendered is None:
+        rendered = _prepare_attachments(request)
+        render_pages(rendered.attachments)
+    # Store only sanitized output when requested. A second lossy conversion on
+    # every reload would progressively degrade JPEGs.
+    files = [
+        item.model_copy(update={"strip_metadata": False}) if item.strip_metadata else item
+        for item in rendered.attachments
+    ]
+    return request.model_copy(update={"attachments": files})
 
 
 class UnsupportedTaxGroup(calculation.InvalidLines):

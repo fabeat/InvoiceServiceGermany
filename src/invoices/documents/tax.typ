@@ -1,3 +1,16 @@
+#let issuer-tax(issuer, color) = {
+  if issuer.tax_number != none {
+    text(fill: color)[Steuernummer · #text(issuer.tax_number)]
+  }
+  if issuer.vat_id != none {
+    if issuer.tax_number != none { linebreak() }
+    text(fill: color)[USt-IdNr. · #text(issuer.vat_id)]
+  }
+  if issuer.tax_number == none and issuer.vat_id == none {
+    text(fill: color)[Steuerangaben fehlen · Entwurf]
+  }
+}
+
 // Keep each group's basis and tax together while allowing long summaries to paginate.
 #let tax-summary(data) = {
   if data.groups.len() == 1 {

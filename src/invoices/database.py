@@ -59,7 +59,7 @@ class ApiKey(Base):
     __tablename__ = "api_keys"
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     issuer_id: Mapped[UUID] = mapped_column(ForeignKey("issuers.id"), index=True)
-    scopes: Mapped[str] = mapped_column(String(128))
+    scopes: Mapped[str] = mapped_column(String(192))
 
 
 def key_digest(token: str) -> str:

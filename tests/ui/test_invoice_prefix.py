@@ -65,11 +65,12 @@ def test_rechnungspräfix_zeigt_beispiel_und_sperre(examples: Path, locked: bool
         assert not pattern.fullmatch(value)
 
 
-def test_rechnungspräfix_im_browsermodul() -> None:
+@pytest.mark.parametrize("filename", ["invoice-prefix.test.mjs", "draft-files.test.mjs"])
+def test_profil_und_entwuerfe_im_browsermodul(filename: str) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js ist für die optionale JavaScript-Prüfung nicht installiert.")
-    script = Path(__file__).with_name("invoice-prefix.test.mjs")
+    script = Path(__file__).with_name(filename)
     result = subprocess.run(
         [node, "--test", str(script)], capture_output=True, text=True, check=False
     )

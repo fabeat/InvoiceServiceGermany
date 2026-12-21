@@ -444,6 +444,168 @@
         "title": "DeliveryView",
         "type": "object"
       },
+      "DraftInput": {
+        "additionalProperties": false,
+        "properties": {
+          "invoice": {
+            "$ref": "#/components/schemas/InvoiceRequest",
+            "description": "Bearbeitbare Rechnungsdaten. Bei Anlagen alle Dateien per Multipart mitsenden."
+          }
+        },
+        "required": [
+          "invoice"
+        ],
+        "title": "DraftInput",
+        "type": "object"
+      },
+      "DraftPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Entwürfe nach letzter Änderung absteigend.",
+            "items": {
+              "$ref": "#/components/schemas/DraftSummary"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "description": "Anzahl der gespeicherten Entwürfe.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "DraftPage",
+        "type": "object"
+      },
+      "DraftSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "customer": {
+            "description": "Name des Rechnungsempfängers.",
+            "title": "Customer",
+            "type": "string"
+          },
+          "id": {
+            "description": "Kennung des Entwurfs im Unternehmen.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "description": "Speicherzeit in UTC.",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "Zuletzt gelesener Bearbeitungsstand.",
+            "examples": [
+              1
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "customer",
+          "updated_at"
+        ],
+        "title": "DraftSummary",
+        "type": "object"
+      },
+      "DraftUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "invoice": {
+            "$ref": "#/components/schemas/InvoiceRequest",
+            "description": "Bearbeitbare Rechnungsdaten. Bei Anlagen alle Dateien per Multipart mitsenden."
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "Zuletzt gelesener Bearbeitungsstand.",
+            "examples": [
+              1
+            ]
+          }
+        },
+        "required": [
+          "invoice",
+          "version"
+        ],
+        "title": "DraftUpdate",
+        "type": "object"
+      },
+      "DraftVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "Zuletzt gelesener Bearbeitungsstand.",
+            "examples": [
+              1
+            ]
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "DraftVersion",
+        "type": "object"
+      },
+      "DraftView": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Dateiinhalt je Anlagen-ID als Base64. Ohne Anlagen entfällt dieses Feld.",
+            "title": "Files",
+            "type": "object"
+          },
+          "id": {
+            "description": "Kennung des Entwurfs im Unternehmen.",
+            "examples": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice": {
+            "$ref": "#/components/schemas/InvoiceRequest",
+            "description": "Gespeicherte Eingaben mit den Metadaten der Anlagen."
+          },
+          "updated_at": {
+            "description": "Speicherzeit in UTC.",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version",
+            "description": "Zuletzt gelesener Bearbeitungsstand.",
+            "examples": [
+              1
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "invoice",
+          "updated_at"
+        ],
+        "title": "DraftView",
+        "type": "object"
+      },
       "Error": {
         "additionalProperties": false,
         "properties": {
@@ -1398,13 +1560,36 @@
             ]
           },
           "tax_number": {
-            "description": "Steuernummer des Ausstellers für die Rechnung.",
+            "anyOf": [
+              {
+                "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Steuernummer des Finanzamts. Bei elf Ziffern das Landesformat mit Schrägstrichen verwenden. Keine persönliche Steuer-ID.",
             "examples": [
               "22/123/45678"
             ],
-            "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
-            "title": "Tax Number",
-            "type": "string"
+            "title": "Tax Number"
+          },
+          "vat_id": {
+            "anyOf": [
+              {
+                "pattern": "^DE[0-9]{9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deutsche Umsatzsteuer-Identifikationsnummer. Ohne beide Kennungen sind nur Entwürfe und Vorschauen möglich.",
+            "examples": [
+              "DE123456788"
+            ],
+            "title": "Vat Id"
           }
         },
         "required": [
@@ -1413,7 +1598,6 @@
           "postal_code",
           "city",
           "country",
-          "tax_number",
           "tax_category"
         ],
         "title": "Issuer",
@@ -1526,13 +1710,36 @@
             ]
           },
           "tax_number": {
-            "description": "Neue Steuernummer des Ausstellers. Sie muss 10 bis 13 Ziffern enthalten.",
+            "anyOf": [
+              {
+                "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[0-9][0-9/ ]{8,16}[0-9][\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Neue Steuernummer im Landesformat oder mit 10 bzw. 13 Ziffern. Ab der ersten Rechnung muss eine der beiden Steuerkennungen erhalten bleiben.",
             "examples": [
               "22/123/45678"
             ],
-            "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[0-9][0-9/ ]{8,16}[0-9][\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
-            "title": "Tax Number",
-            "type": "string"
+            "title": "Tax Number"
+          },
+          "vat_id": {
+            "anyOf": [
+              {
+                "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*DE[0-9]{9}[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Neue deutsche USt-IdNr. oder null zum Entfernen.",
+            "examples": [
+              "DE123456788"
+            ],
+            "title": "Vat Id"
           }
         },
         "title": "IssuerPatch",
@@ -1541,6 +1748,15 @@
       "IssuerView": {
         "additionalProperties": false,
         "properties": {
+          "founding_mode": {
+            "default": false,
+            "description": "Bei true fehlen beide Steuerkennungen. Die Ausstellung ist gesperrt.",
+            "examples": [
+              true
+            ],
+            "title": "Founding Mode",
+            "type": "boolean"
+          },
           "has_logo": {
             "description": "Zeigt an, ob für diese Profilfassung ein geprüfter Logo-Upload vorliegt.",
             "examples": [
@@ -1727,13 +1943,36 @@
             ]
           },
           "tax_number": {
-            "description": "Steuernummer des Ausstellers für die Rechnung.",
+            "anyOf": [
+              {
+                "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Steuernummer des Finanzamts. Bei elf Ziffern das Landesformat mit Schrägstrichen verwenden. Keine persönliche Steuer-ID.",
             "examples": [
               "22/123/45678"
             ],
-            "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
-            "title": "Tax Number",
-            "type": "string"
+            "title": "Tax Number"
+          },
+          "vat_id": {
+            "anyOf": [
+              {
+                "pattern": "^DE[0-9]{9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Deutsche Umsatzsteuer-Identifikationsnummer. Ohne beide Kennungen sind nur Entwürfe und Vorschauen möglich.",
+            "examples": [
+              "DE123456788"
+            ],
+            "title": "Vat Id"
           }
         },
         "required": [
@@ -1742,7 +1981,6 @@
           "postal_code",
           "city",
           "country",
-          "tax_number",
           "tax_category",
           "external_id"
         ],
@@ -2027,6 +2265,11 @@
         },
         "title": "Template",
         "type": "object"
+      },
+      "Version": {
+        "maximum": 2147483647.0,
+        "minimum": 1.0,
+        "type": "integer"
       }
     },
     "securitySchemes": {
@@ -2039,12 +2282,694 @@
     }
   },
   "info": {
-    "description": "Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.\n\nJeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Ein Unternehmensschlüssel gilt für\nein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeichnet\n`{external_id}` ein Unternehmen der eigenen Plattform. Das je Aufruf angegebene\nRecht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte\nVerbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.\n\n1. Mit `POST /v1/invoices/preview` einen Entwurf prüfen und `X-Preview-Fingerprint` aufheben.\n2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung\n   und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.\n3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.\n   Sobald `status` den Wert `issued` hat, PDF und XML abrufen.\n\nBei einem Verbindungsabbruch denselben Auftrag mit unveränderten Daten, Dateien\nund Schlüsseln wiederholen. Einen neuen Schlüssel nur für einen neuen Auftrag wählen.\nBeträge sind ganze Eurocent, Mengen Dezimalzeichenfolgen mit Punkt. Das\nRechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.\n\nJSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.\nDas Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID\ngehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.\nBis zu fünf Dateien, zusammen 5 MiB und 20 Seiten, sind möglich.\nPDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.\n\nFehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`\nfür Rückfragen. Bei HTTP 409 den aktuellen Stand prüfen und bei geänderten\nVorschaudaten erneut eine Vorschau anfordern. Bei HTTP 503 einen vorhandenen\n`Retry-After`-Hinweis beachten.\n\n**Achtung:** Interaktive Aufrufe führen echte Aktionen im verbundenen Dienst aus.\nZum Ausprobieren ein separates Testunternehmen verwenden.",
+    "description": "Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.\n\nJeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Ein Unternehmensschlüssel gilt für\nein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeichnet\n`{external_id}` ein Unternehmen der eigenen Plattform. Das je Aufruf angegebene\nRecht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte\nVerbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.\n\n1. Mit `POST /v1/invoices/preview` eine Vorschau ohne Speicherung erzeugen und `X-Preview-Fingerprint` aufheben.\n   Nur `?persist=true` legt zusätzlich einen neuen Entwurf mit Anlagen an. Das erfordert `draft:manage`.\n   Zum Auflisten `GET /v1/drafts` nutzen.\n2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung\n   und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.\n3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.\n   Sobald `status` den Wert `issued` hat, PDF und XML abrufen.\n\nBei einem Verbindungsabbruch denselben Auftrag mit unveränderten Daten, Dateien\nund Schlüsseln wiederholen. Einen neuen Schlüssel nur für einen neuen Auftrag wählen.\nBeträge sind ganze Eurocent, Mengen Dezimalzeichenfolgen mit Punkt. Das\nRechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.\n\nJSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.\nDas Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID\ngehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.\nBis zu fünf Dateien, zusammen 5 MiB und 20 Seiten, sind möglich.\nPDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.\n\nFehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`\nfür Rückfragen. Bei HTTP 409 den aktuellen Stand prüfen und bei geänderten\nVorschaudaten erneut eine Vorschau anfordern. Bei HTTP 503 einen vorhandenen\n`Retry-After`-Hinweis beachten.\n\n**Achtung:** Interaktive Aufrufe führen echte Aktionen im verbundenen Dienst aus.\nZum Ausprobieren ein separates Testunternehmen verwenden.",
     "title": "Invoice Service Germany",
     "version": "0.1.0-dev"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/drafts": {
+      "get": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nZeigt bis zu 25 Entwürfe des Unternehmens, zuletzt bearbeitete zuerst.",
+        "operationId": "list_drafts_v1_drafts_get",
+        "parameters": [
+          {
+            "description": "Anzahl zu überspringender Entwürfe.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Anzahl zu überspringender Entwürfe.",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftPage"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwürfe auflisten",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      },
+      "post": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nSpeichert Eingaben und Anlagen ohne Nummer oder Freigabe. Die Vorschau bleibt flüchtig.\n\nBei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftInput` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.",
+        "operationId": "create_draft_v1_drafts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "invoice": {
+                  "currency": "EUR",
+                  "customer": {
+                    "capacity": "business",
+                    "city": "Berlin",
+                    "country": "DE",
+                    "name": "Musterfirma GmbH",
+                    "postal_code": "10115",
+                    "street": "Beispielweg 5"
+                  },
+                  "external_reference": "projekt-2026-11",
+                  "lines": [
+                    {
+                      "description": "Softwareentwicklung",
+                      "details": "Konzeption und Umsetzung",
+                      "quantity": "2.5",
+                      "tax_category": "standard",
+                      "unit": "HUR",
+                      "unit_net_cents": 10000
+                    }
+                  ],
+                  "schema_version": "1",
+                  "service_period": {
+                    "end": "2026-11-30",
+                    "start": "2026-11-01"
+                  }
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DraftInput"
+              }
+            },
+            "multipart/form-data": {
+              "encoding": {
+                "invoice": {
+                  "contentType": "application/json"
+                }
+              },
+              "schema": {
+                "additionalProperties": {
+                  "description": "Originaldatei mit dem in attachments angegebenen Dateinamen und Medientyp.",
+                  "format": "binary",
+                  "type": "string"
+                },
+                "properties": {
+                  "invoice": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/DraftInput"
+                    },
+                    "description": "JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID.",
+                    "examples": [
+                      "{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}}"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "invoice"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Die Anfrage überschreitet die zulässige Größe."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf speichern",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      }
+    },
+    "/v1/drafts/{draft_id}": {
+      "get": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nLiefert den aktuellen Stand. Vor Ausstellung mit dem aktuellen Profil erneut prüfen.",
+        "operationId": "get_draft_v1_drafts__draft_id__get",
+        "parameters": [
+          {
+            "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf lesen",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      },
+      "post": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nErsetzt den gelesenen Stand einschließlich aller Dateien. Ohne Anlagen werden vorhandene Dateien entfernt. Bei Versionskonflikt den Entwurf erneut laden.\n\nBei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftUpdate` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.",
+        "operationId": "update_draft_v1_drafts__draft_id__post",
+        "parameters": [
+          {
+            "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "invoice": {
+                  "currency": "EUR",
+                  "customer": {
+                    "capacity": "business",
+                    "city": "Berlin",
+                    "country": "DE",
+                    "name": "Musterfirma GmbH",
+                    "postal_code": "10115",
+                    "street": "Beispielweg 5"
+                  },
+                  "external_reference": "projekt-2026-11",
+                  "lines": [
+                    {
+                      "description": "Softwareentwicklung",
+                      "details": "Konzeption und Umsetzung",
+                      "quantity": "2.5",
+                      "tax_category": "standard",
+                      "unit": "HUR",
+                      "unit_net_cents": 10000
+                    }
+                  ],
+                  "schema_version": "1",
+                  "service_period": {
+                    "end": "2026-11-30",
+                    "start": "2026-11-01"
+                  }
+                },
+                "version": 1
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DraftUpdate"
+              }
+            },
+            "multipart/form-data": {
+              "encoding": {
+                "invoice": {
+                  "contentType": "application/json"
+                }
+              },
+              "schema": {
+                "additionalProperties": {
+                  "description": "Originaldatei mit dem in attachments angegebenen Dateinamen und Medientyp.",
+                  "format": "binary",
+                  "type": "string"
+                },
+                "properties": {
+                  "invoice": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/DraftUpdate"
+                    },
+                    "description": "JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID.",
+                    "examples": [
+                      "{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}, \"version\": 1}"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "invoice"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Die Anfrage überschreitet die zulässige Größe."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf ändern",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      }
+    },
+    "/v1/drafts/{draft_id}/delete": {
+      "post": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nEntfernt nur den angegebenen Bearbeitungsstand eines noch vorhandenen Entwurfs.",
+        "operationId": "delete_draft_v1_drafts__draft_id__delete_post",
+        "parameters": [
+          {
+            "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "version": 1
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DraftVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Draft V1 Drafts  Draft Id  Delete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Die Anfrage überschreitet die zulässige Größe."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf verwerfen",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      }
+    },
     "/v1/exports/accounting": {
       "get": {
         "description": "Erforderliches Recht: `invoice:read`.\n\nMit `GET /v1/exports/accounting?period=2026-Q1&include_xml=true` ein ZIP inklusive XML abrufen. Unverschlüsseltes ZIP mit Original-PDFs, CSV und Prüfsummenmanifest. Laufende Perioden sind Zwischenstände. Bei fehlenden Originalen erfolgt kein Download. Der Verlauf dokumentiert die Erstellung unabhängig vom Empfang.",
@@ -2616,7 +3541,7 @@
         "x-required-scope": "invoice:read"
       },
       "post": {
-        "description": "Erforderliches Recht: `invoice:issue`.\n\nErzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `IssueRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices/preview\"\n```\n\nDie Vorschau prüfen. Die folgende Ausstellung nur nach ausdrücklicher Freigabe\nausführen. `KEY` muss eine vorab gesicherte neue Idempotenzkennung enthalten.\nBei einer Wiederholung denselben Schlüssel und dieselben Daten verwenden.\n\n```sh\n: \"${KEY:?KEY setzen}\"\nFINGERPRINT=$(awk 'tolower($1) == \"x-preview-fingerprint:\" {gsub(/\\r/, \"\", $2); print $2}' preview.headers)\ntest -n \"$FINGERPRINT\" || exit 1\nprintf 'Nach Prüfung AUSSTELLEN eingeben: '\nread -r CONFIRM\ntest \"$CONFIRM\" = \"AUSSTELLEN\" || exit 1\ncurl --fail --config \"$AUTH\" \\\n  -H \"Idempotency-Key: $KEY\" \\\n  -H \"X-Preview-Fingerprint: $FINGERPRINT\" \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices\"\n```",
+        "description": "Erforderliches Recht: `invoice:issue`.\n\nErzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Im Gründungsmodus ohne Steuerkennung ist die Ausstellung gesperrt (HTTP 409). Ein gespeicherter Entwurf kann mit X-Draft-Id und X-Draft-Version bei erfolgreicher Nummernvergabe entfernt werden. Dafür ist draft:manage erforderlich. Die vollständigen Rechnungsdaten sind weiterhin zu übermitteln.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `IssueRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices/preview\"\n```\n\nDie Vorschau prüfen. Die folgende Ausstellung nur nach ausdrücklicher Freigabe\nausführen. `KEY` muss eine vorab gesicherte neue Idempotenzkennung enthalten.\nBei einer Wiederholung denselben Schlüssel und dieselben Daten verwenden.\n\n```sh\n: \"${KEY:?KEY setzen}\"\nFINGERPRINT=$(awk 'tolower($1) == \"x-preview-fingerprint:\" {gsub(/\\r/, \"\", $2); print $2}' preview.headers)\ntest -n \"$FINGERPRINT\" || exit 1\nprintf 'Nach Prüfung AUSSTELLEN eingeben: '\nread -r CONFIRM\ntest \"$CONFIRM\" = \"AUSSTELLEN\" || exit 1\ncurl --fail --config \"$AUTH\" \\\n  -H \"Idempotency-Key: $KEY\" \\\n  -H \"X-Preview-Fingerprint: $FINGERPRINT\" \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices\"\n```",
         "operationId": "issue_v1_invoices_post",
         "parameters": [
           {
@@ -2650,6 +3575,45 @@
               ],
               "description": "Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
               "title": "X-Preview-Fingerprint"
+            }
+          },
+          {
+            "description": "Optionaler Entwurf, der mit der Nummernvergabe entfernt wird. Erfordert draft:manage und X-Draft-Version.",
+            "in": "header",
+            "name": "X-Draft-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optionaler Entwurf, der mit der Nummernvergabe entfernt wird. Erfordert draft:manage und X-Draft-Version.",
+              "title": "X-Draft-Id"
+            }
+          },
+          {
+            "description": "Zuletzt gelesene Version des Entwurfs. Nur zusammen mit X-Draft-Id.",
+            "in": "header",
+            "name": "X-Draft-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Zuletzt gelesene Version des Entwurfs. Nur zusammen mit X-Draft-Id.",
+              "title": "X-Draft-Version"
             }
           }
         ],
@@ -2871,9 +3835,25 @@
     },
     "/v1/invoices/preview": {
       "post": {
-        "description": "Erforderliches Recht: `invoice:preview`.\n\nErzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `InvoiceRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices/preview\"\n```",
+        "description": "Erforderliches Recht: `invoice:preview`.\n\nErzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `InvoiceRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/invoices/preview\"\n```",
         "operationId": "preview_v1_invoices_preview_post",
         "parameters": [
+          {
+            "description": "Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf.",
+            "in": "query",
+            "name": "persist",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "description": "Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf.",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "title": "Persist",
+              "type": "string"
+            }
+          },
           {
             "description": "Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
             "in": "header",
@@ -2992,6 +3972,20 @@
                 "example": "inline; filename=\"entwurf.pdf\"",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "X-Draft-Id": {
+                "description": "ID des neuen Entwurfs, nur bei persist=true.",
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Draft-Version": {
+                "description": "Version des neuen Entwurfs, nur bei persist=true.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
                 }
               },
               "X-Preview-Fingerprint": {
@@ -4158,7 +5152,7 @@
         "x-required-scope": "issuer:read"
       },
       "patch": {
-        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
         "operationId": "patch_v1_issuer_patch",
         "parameters": [
           {
@@ -5099,7 +6093,7 @@
         "x-required-scope": "issuer:read"
       },
       "patch": {
-        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+        "description": "Erforderliches Recht: `issuer:write`.\n\nMindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
         "operationId": "patch_v1_issuers__external_id__patch",
         "parameters": [
           {
@@ -5483,6 +6477,770 @@
           "Archivierung"
         ],
         "x-required-scope": "archive:manage"
+      }
+    },
+    "/v1/issuers/{external_id}/drafts": {
+      "get": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nZeigt bis zu 25 Entwürfe des Unternehmens, zuletzt bearbeitete zuerst.",
+        "operationId": "list_drafts_v1_issuers__external_id__drafts_get",
+        "parameters": [
+          {
+            "description": "Kennung des Unternehmens auf dieser Plattform.",
+            "in": "path",
+            "name": "external_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Unternehmens auf dieser Plattform.",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "External Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Anzahl zu überspringender Entwürfe.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Anzahl zu überspringender Entwürfe.",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftPage"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwürfe auflisten",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      },
+      "post": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nSpeichert Eingaben und Anlagen ohne Nummer oder Freigabe. Die Vorschau bleibt flüchtig.\n\nBei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftInput` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.",
+        "operationId": "create_draft_v1_issuers__external_id__drafts_post",
+        "parameters": [
+          {
+            "description": "Kennung des Unternehmens auf dieser Plattform.",
+            "in": "path",
+            "name": "external_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Unternehmens auf dieser Plattform.",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "External Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "invoice": {
+                  "currency": "EUR",
+                  "customer": {
+                    "capacity": "business",
+                    "city": "Berlin",
+                    "country": "DE",
+                    "name": "Musterfirma GmbH",
+                    "postal_code": "10115",
+                    "street": "Beispielweg 5"
+                  },
+                  "external_reference": "projekt-2026-11",
+                  "lines": [
+                    {
+                      "description": "Softwareentwicklung",
+                      "details": "Konzeption und Umsetzung",
+                      "quantity": "2.5",
+                      "tax_category": "standard",
+                      "unit": "HUR",
+                      "unit_net_cents": 10000
+                    }
+                  ],
+                  "schema_version": "1",
+                  "service_period": {
+                    "end": "2026-11-30",
+                    "start": "2026-11-01"
+                  }
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DraftInput"
+              }
+            },
+            "multipart/form-data": {
+              "encoding": {
+                "invoice": {
+                  "contentType": "application/json"
+                }
+              },
+              "schema": {
+                "additionalProperties": {
+                  "description": "Originaldatei mit dem in attachments angegebenen Dateinamen und Medientyp.",
+                  "format": "binary",
+                  "type": "string"
+                },
+                "properties": {
+                  "invoice": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/DraftInput"
+                    },
+                    "description": "JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID.",
+                    "examples": [
+                      "{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}}"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "invoice"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Die Anfrage überschreitet die zulässige Größe."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf speichern",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      }
+    },
+    "/v1/issuers/{external_id}/drafts/{draft_id}": {
+      "get": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nLiefert den aktuellen Stand. Vor Ausstellung mit dem aktuellen Profil erneut prüfen.",
+        "operationId": "get_draft_v1_issuers__external_id__drafts__draft_id__get",
+        "parameters": [
+          {
+            "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Kennung des Unternehmens auf dieser Plattform.",
+            "in": "path",
+            "name": "external_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Unternehmens auf dieser Plattform.",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "External Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf lesen",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      },
+      "post": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nErsetzt den gelesenen Stand einschließlich aller Dateien. Ohne Anlagen werden vorhandene Dateien entfernt. Bei Versionskonflikt den Entwurf erneut laden.\n\nBei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftUpdate` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.",
+        "operationId": "update_draft_v1_issuers__external_id__drafts__draft_id__post",
+        "parameters": [
+          {
+            "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Kennung des Unternehmens auf dieser Plattform.",
+            "in": "path",
+            "name": "external_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Unternehmens auf dieser Plattform.",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "External Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "invoice": {
+                  "currency": "EUR",
+                  "customer": {
+                    "capacity": "business",
+                    "city": "Berlin",
+                    "country": "DE",
+                    "name": "Musterfirma GmbH",
+                    "postal_code": "10115",
+                    "street": "Beispielweg 5"
+                  },
+                  "external_reference": "projekt-2026-11",
+                  "lines": [
+                    {
+                      "description": "Softwareentwicklung",
+                      "details": "Konzeption und Umsetzung",
+                      "quantity": "2.5",
+                      "tax_category": "standard",
+                      "unit": "HUR",
+                      "unit_net_cents": 10000
+                    }
+                  ],
+                  "schema_version": "1",
+                  "service_period": {
+                    "end": "2026-11-30",
+                    "start": "2026-11-01"
+                  }
+                },
+                "version": 1
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DraftUpdate"
+              }
+            },
+            "multipart/form-data": {
+              "encoding": {
+                "invoice": {
+                  "contentType": "application/json"
+                }
+              },
+              "schema": {
+                "additionalProperties": {
+                  "description": "Originaldatei mit dem in attachments angegebenen Dateinamen und Medientyp.",
+                  "format": "binary",
+                  "type": "string"
+                },
+                "properties": {
+                  "invoice": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/DraftUpdate"
+                    },
+                    "description": "JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID.",
+                    "examples": [
+                      "{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}, \"version\": 1}"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "invoice"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Die Anfrage überschreitet die zulässige Größe."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf ändern",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
+      }
+    },
+    "/v1/issuers/{external_id}/drafts/{draft_id}/delete": {
+      "post": {
+        "description": "Erforderliches Recht: `draft:manage`.\n\nEntfernt nur den angegebenen Bearbeitungsstand eines noch vorhandenen Entwurfs.",
+        "operationId": "delete_draft_v1_issuers__external_id__drafts__draft_id__delete_post",
+        "parameters": [
+          {
+            "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Entwurfs im ausgewählten Unternehmen.",
+              "format": "uuid",
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Kennung des Unternehmens auf dieser Plattform.",
+            "in": "path",
+            "name": "external_id",
+            "required": true,
+            "schema": {
+              "description": "Kennung des Unternehmens auf dieser Plattform.",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "External Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "version": 1
+              },
+              "schema": {
+                "$ref": "#/components/schemas/DraftVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Draft V1 Issuers  External Id  Drafts  Draft Id  Delete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erfolgreich verarbeitet."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Der API-Schlüssel fehlt oder ist ungültig."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Dem Schlüssel fehlt eine erforderliche Berechtigung."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Die Anfrage überschreitet die zulässige Größe."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar.",
+            "headers": {
+              "Retry-After": {
+                "description": "Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.",
+                "required": false,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Entwurf verwerfen",
+        "tags": [
+          "Entwürfe"
+        ],
+        "x-required-scope": "draft:manage"
       }
     },
     "/v1/issuers/{external_id}/exports/accounting": {
@@ -6144,7 +7902,7 @@
         "x-required-scope": "invoice:read"
       },
       "post": {
-        "description": "Erforderliches Recht: `invoice:issue`.\n\nErzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `IssueRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/issuers/firm_123/invoices/preview\"\n```\n\nDie Vorschau prüfen. Die folgende Ausstellung nur nach ausdrücklicher Freigabe\nausführen. `KEY` muss eine vorab gesicherte neue Idempotenzkennung enthalten.\nBei einer Wiederholung denselben Schlüssel und dieselben Daten verwenden.\n\n```sh\n: \"${KEY:?KEY setzen}\"\nFINGERPRINT=$(awk 'tolower($1) == \"x-preview-fingerprint:\" {gsub(/\\r/, \"\", $2); print $2}' preview.headers)\ntest -n \"$FINGERPRINT\" || exit 1\nprintf 'Nach Prüfung AUSSTELLEN eingeben: '\nread -r CONFIRM\ntest \"$CONFIRM\" = \"AUSSTELLEN\" || exit 1\ncurl --fail --config \"$AUTH\" \\\n  -H \"Idempotency-Key: $KEY\" \\\n  -H \"X-Preview-Fingerprint: $FINGERPRINT\" \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/issuers/firm_123/invoices\"\n```",
+        "description": "Erforderliches Recht: `invoice:issue`.\n\nErzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Im Gründungsmodus ohne Steuerkennung ist die Ausstellung gesperrt (HTTP 409). Ein gespeicherter Entwurf kann mit X-Draft-Id und X-Draft-Version bei erfolgreicher Nummernvergabe entfernt werden. Dafür ist draft:manage erforderlich. Die vollständigen Rechnungsdaten sind weiterhin zu übermitteln.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `IssueRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/issuers/firm_123/invoices/preview\"\n```\n\nDie Vorschau prüfen. Die folgende Ausstellung nur nach ausdrücklicher Freigabe\nausführen. `KEY` muss eine vorab gesicherte neue Idempotenzkennung enthalten.\nBei einer Wiederholung denselben Schlüssel und dieselben Daten verwenden.\n\n```sh\n: \"${KEY:?KEY setzen}\"\nFINGERPRINT=$(awk 'tolower($1) == \"x-preview-fingerprint:\" {gsub(/\\r/, \"\", $2); print $2}' preview.headers)\ntest -n \"$FINGERPRINT\" || exit 1\nprintf 'Nach Prüfung AUSSTELLEN eingeben: '\nread -r CONFIRM\ntest \"$CONFIRM\" = \"AUSSTELLEN\" || exit 1\ncurl --fail --config \"$AUTH\" \\\n  -H \"Idempotency-Key: $KEY\" \\\n  -H \"X-Preview-Fingerprint: $FINGERPRINT\" \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/issuers/firm_123/invoices\"\n```",
         "operationId": "issue_v1_issuers__external_id__invoices_post",
         "parameters": [
           {
@@ -6190,6 +7948,45 @@
               ],
               "description": "Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409.",
               "title": "X-Preview-Fingerprint"
+            }
+          },
+          {
+            "description": "Optionaler Entwurf, der mit der Nummernvergabe entfernt wird. Erfordert draft:manage und X-Draft-Version.",
+            "in": "header",
+            "name": "X-Draft-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optionaler Entwurf, der mit der Nummernvergabe entfernt wird. Erfordert draft:manage und X-Draft-Version.",
+              "title": "X-Draft-Id"
+            }
+          },
+          {
+            "description": "Zuletzt gelesene Version des Entwurfs. Nur zusammen mit X-Draft-Id.",
+            "in": "header",
+            "name": "X-Draft-Version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Zuletzt gelesene Version des Entwurfs. Nur zusammen mit X-Draft-Id.",
+              "title": "X-Draft-Version"
             }
           }
         ],
@@ -6411,7 +8208,7 @@
     },
     "/v1/issuers/{external_id}/invoices/preview": {
       "post": {
-        "description": "Erforderliches Recht: `invoice:preview`.\n\nErzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `InvoiceRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/issuers/firm_123/invoices/preview\"\n```",
+        "description": "Erforderliches Recht: `invoice:preview`.\n\nErzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.\n\n### Multipart-Beispiel\n\nDas Textfeld `invoice` enthält JSON nach `InvoiceRequest`. Die Anlagen-ID\n`beleg` benennt das Dateifeld. Der Dateiname `Beleg.png` und der Medientyp\n`image/png` müssen zur Datei passen. Nur mit einem Testzugang ausführen.\n`INVOICE_URL` bezeichnet die Adresse des Testdienstes. `AUTH` muss auf eine\ngeschützte curl-Konfigurationsdatei mit dem Header `X-API-Key` verweisen.\nEinen absoluten Pfad verwenden. Die Befehle arbeiten in einem neuen privaten\nTestordner.\n\n```sh\numask 077\nWORKDIR=$(mktemp -d)\ncd \"$WORKDIR\"\npython3 - <<'PY'\nimport base64\nfrom pathlib import Path\n\nimage = base64.b64decode(\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaGgAAAGEAQFWjyAjAAAAAElFTkSuQmCC\")\nPath(\"Beleg.png\").write_bytes(image)\nPY\ncat > invoice.json <<'JSON'\n{\n  \"schema_version\": \"1\",\n  \"external_reference\": \"projekt-2026-11\",\n  \"customer\": {\n    \"name\": \"Musterfirma GmbH\",\n    \"street\": \"Beispielweg 5\",\n    \"postal_code\": \"10115\",\n    \"city\": \"Berlin\",\n    \"country\": \"DE\",\n    \"capacity\": \"business\"\n  },\n  \"currency\": \"EUR\",\n  \"service_period\": {\n    \"start\": \"2026-11-01\",\n    \"end\": \"2026-11-30\"\n  },\n  \"lines\": [\n    {\n      \"description\": \"Softwareentwicklung\",\n      \"details\": \"Konzeption und Umsetzung\",\n      \"quantity\": \"2.5\",\n      \"unit\": \"HUR\",\n      \"unit_net_cents\": 10000,\n      \"tax_category\": \"standard\"\n    }\n  ],\n  \"attachments\": [\n    {\n      \"id\": \"beleg\",\n      \"filename\": \"Beleg.png\",\n      \"description\": \"Beispielanlage\"\n    }\n  ]\n}\nJSON\n```\n\nDie Vorschau lässt sich so abrufen.\n\n```sh\n: \"${INVOICE_URL:?INVOICE_URL setzen}\" \"${AUTH:?AUTH setzen}\"\ncurl --fail --config \"$AUTH\" --dump-header preview.headers --output preview.pdf \\\n  -F 'invoice=<invoice.json;type=application/json' \\\n  -F 'beleg=@Beleg.png;type=image/png' \\\n  \"$INVOICE_URL/v1/issuers/firm_123/invoices/preview\"\n```",
         "operationId": "preview_v1_issuers__external_id__invoices_preview_post",
         "parameters": [
           {
@@ -6423,6 +8220,22 @@
               "description": "Kennung des Unternehmens auf dieser Plattform.",
               "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
               "title": "External Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf.",
+            "in": "query",
+            "name": "persist",
+            "required": false,
+            "schema": {
+              "default": "false",
+              "description": "Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf.",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "title": "Persist",
               "type": "string"
             }
           },
@@ -6544,6 +8357,20 @@
                 "example": "inline; filename=\"entwurf.pdf\"",
                 "schema": {
                   "type": "string"
+                }
+              },
+              "X-Draft-Id": {
+                "description": "ID des neuen Entwurfs, nur bei persist=true.",
+                "schema": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "X-Draft-Version": {
+                "description": "Version des neuen Entwurfs, nur bei persist=true.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
                 }
               },
               "X-Preview-Fingerprint": {

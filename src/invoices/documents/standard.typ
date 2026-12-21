@@ -2,7 +2,7 @@
 // Values arrive as JSON and are always passed to text(), never evaluated.
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
-#import "tax.typ": tax-summary
+#import "tax.typ": issuer-tax, tax-summary
 #import "annex.typ": annexes
 #let ink = rgb("#172c40")
 #let blue = rgb("#156b83")
@@ -237,7 +237,7 @@
     }
   }
   linebreak()
-  text(fill: gray)[Steuernummer · #text(data.issuer.tax_number)]
+  issuer-tax(data.issuer, gray)
 }
 
 #let invoice(data, design) = {

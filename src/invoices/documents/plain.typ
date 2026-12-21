@@ -1,6 +1,6 @@
 // Invoice values are passed to text() as data and are never evaluated.
 #import "standard.typ": letterhead, invoice-heading, positions
-#import "tax.typ": tax-summary
+#import "tax.typ": issuer-tax, tax-summary
 #import "annex.typ": annexes
 
 #let data = json(bytes(sys.inputs.at("payload")))
@@ -49,7 +49,7 @@
     ]
   ]
   #linebreak()
-  #text(fill: muted)[Steuernummer · #text(data.issuer.tax_number)]
+  #issuer-tax(data.issuer, muted)
 ]
 
 #letterhead(data, plain: true)

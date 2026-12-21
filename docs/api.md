@@ -12,7 +12,9 @@ ein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeic
 Recht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte
 Verbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.
 
-1. Mit `POST /v1/invoices/preview` einen Entwurf prüfen und `X-Preview-Fingerprint` aufheben.
+1. Mit `POST /v1/invoices/preview` eine Vorschau ohne Speicherung erzeugen und `X-Preview-Fingerprint` aufheben.
+   Nur `?persist=true` legt zusätzlich einen neuen Entwurf mit Anlagen an. Das erfordert `draft:manage`.
+   Zum Auflisten `GET /v1/drafts` nutzen.
 2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung
    und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.
 3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.
@@ -40,60 +42,71 @@ Zum Ausprobieren ein separates Testunternehmen verwenden.
 ## Übersicht
 
 - **Archivierung**
-  - [GET /v1/issuer/archive](#operation-16) · Archivwahl abrufen
-  - [PUT /v1/issuer/archive](#operation-17) · Archiv für das Unternehmen auswählen
-  - [GET /v1/issuers/{external_id}/archive](#operation-25) · Archivwahl abrufen
-  - [PUT /v1/issuers/{external_id}/archive](#operation-26) · Archiv für das Unternehmen auswählen
+  - [GET /v1/issuer/archive](#operation-21) · Archivwahl abrufen
+  - [PUT /v1/issuer/archive](#operation-22) · Archiv für das Unternehmen auswählen
+  - [GET /v1/issuers/{external_id}/archive](#operation-30) · Archivwahl abrufen
+  - [PUT /v1/issuers/{external_id}/archive](#operation-31) · Archiv für das Unternehmen auswählen
 - **Aussteller**
-  - [GET /v1/issuer](#operation-14) · Ausstellerprofil lesen
-  - [PATCH /v1/issuer](#operation-15) · Ausstellerprofil ändern
-  - [PUT /v1/issuer/logo](#operation-18) · Firmenlogo ersetzen
-  - [GET /v1/issuers/{external_id}](#operation-23) · Ausstellerprofil lesen
-  - [PATCH /v1/issuers/{external_id}](#operation-24) · Ausstellerprofil ändern
-  - [PUT /v1/issuers/{external_id}/logo](#operation-40) · Firmenlogo ersetzen
+  - [GET /v1/issuer](#operation-19) · Ausstellerprofil lesen
+  - [PATCH /v1/issuer](#operation-20) · Ausstellerprofil ändern
+  - [PUT /v1/issuer/logo](#operation-23) · Firmenlogo ersetzen
+  - [GET /v1/issuers/{external_id}](#operation-28) · Ausstellerprofil lesen
+  - [PATCH /v1/issuers/{external_id}](#operation-29) · Ausstellerprofil ändern
+  - [PUT /v1/issuers/{external_id}/logo](#operation-50) · Firmenlogo ersetzen
 - **Buchhaltung**
-  - [GET /v1/exports/accounting](#operation-1) · Buchhaltungs-ZIP herunterladen
-  - [GET /v1/exports/accounting/history](#operation-2) · Exportverlauf anzeigen
-  - [GET /v1/exports/accounting/summary](#operation-3) · Zeitraum zusammenfassen
-  - [GET /v1/issuers/{external_id}/exports/accounting](#operation-27) · Buchhaltungs-ZIP herunterladen
-  - [GET /v1/issuers/{external_id}/exports/accounting/history](#operation-28) · Exportverlauf anzeigen
-  - [GET /v1/issuers/{external_id}/exports/accounting/summary](#operation-29) · Zeitraum zusammenfassen
+  - [GET /v1/exports/accounting](#operation-6) · Buchhaltungs-ZIP herunterladen
+  - [GET /v1/exports/accounting/history](#operation-7) · Exportverlauf anzeigen
+  - [GET /v1/exports/accounting/summary](#operation-8) · Zeitraum zusammenfassen
+  - [GET /v1/issuers/{external_id}/exports/accounting](#operation-37) · Buchhaltungs-ZIP herunterladen
+  - [GET /v1/issuers/{external_id}/exports/accounting/history](#operation-38) · Exportverlauf anzeigen
+  - [GET /v1/issuers/{external_id}/exports/accounting/summary](#operation-39) · Zeitraum zusammenfassen
 - **Dokumente**
-  - [GET /v1/invoices/{invoice_id}/attachments/{attachment_id}](#operation-8) · Einzelne Anlage herunterladen
-  - [GET /v1/invoices/{invoice_id}/pdf](#operation-12) · Originalrechnung als PDF abrufen
-  - [GET /v1/invoices/{invoice_id}/xml](#operation-13) · Eingebettetes Rechnungs-XML abrufen
-  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/attachments/{attachment_id}](#operation-34) · Einzelne Anlage herunterladen
-  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/pdf](#operation-38) · Originalrechnung als PDF abrufen
-  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/xml](#operation-39) · Eingebettetes Rechnungs-XML abrufen
+  - [GET /v1/invoices/{invoice_id}/attachments/{attachment_id}](#operation-13) · Einzelne Anlage herunterladen
+  - [GET /v1/invoices/{invoice_id}/pdf](#operation-17) · Originalrechnung als PDF abrufen
+  - [GET /v1/invoices/{invoice_id}/xml](#operation-18) · Eingebettetes Rechnungs-XML abrufen
+  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/attachments/{attachment_id}](#operation-44) · Einzelne Anlage herunterladen
+  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/pdf](#operation-48) · Originalrechnung als PDF abrufen
+  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/xml](#operation-49) · Eingebettetes Rechnungs-XML abrufen
+- **Entwürfe**
+  - [GET /v1/drafts](#operation-1) · Entwürfe auflisten
+  - [POST /v1/drafts](#operation-2) · Entwurf speichern
+  - [GET /v1/drafts/{draft_id}](#operation-3) · Entwurf lesen
+  - [POST /v1/drafts/{draft_id}](#operation-4) · Entwurf ändern
+  - [POST /v1/drafts/{draft_id}/delete](#operation-5) · Entwurf verwerfen
+  - [GET /v1/issuers/{external_id}/drafts](#operation-32) · Entwürfe auflisten
+  - [POST /v1/issuers/{external_id}/drafts](#operation-33) · Entwurf speichern
+  - [GET /v1/issuers/{external_id}/drafts/{draft_id}](#operation-34) · Entwurf lesen
+  - [POST /v1/issuers/{external_id}/drafts/{draft_id}](#operation-35) · Entwurf ändern
+  - [POST /v1/issuers/{external_id}/drafts/{draft_id}/delete](#operation-36) · Entwurf verwerfen
 - **Plattform**
-  - [GET /v1/issuers](#operation-21) · Unternehmen auflisten
-  - [POST /v1/issuers](#operation-22) · Unternehmen anlegen
+  - [GET /v1/issuers](#operation-26) · Unternehmen auflisten
+  - [POST /v1/issuers](#operation-27) · Unternehmen anlegen
 - **Rechnungen**
-  - [GET /v1/invoices](#operation-4) · Rechnungen und Stornos auflisten
-  - [POST /v1/invoices](#operation-5) · Rechnung verbindlich ausstellen
-  - [POST /v1/invoices/preview](#operation-6) · PDF-Vorschau erstellen
-  - [GET /v1/invoices/{invoice_id}](#operation-7) · Belegstatus und Summen abrufen
-  - [POST /v1/invoices/{invoice_id}/cancellations](#operation-9) · Rechnung vollständig stornieren
-  - [GET /v1/issuers/{external_id}/invoices](#operation-30) · Rechnungen und Stornos auflisten
-  - [POST /v1/issuers/{external_id}/invoices](#operation-31) · Rechnung verbindlich ausstellen
-  - [POST /v1/issuers/{external_id}/invoices/preview](#operation-32) · PDF-Vorschau erstellen
-  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}](#operation-33) · Belegstatus und Summen abrufen
-  - [POST /v1/issuers/{external_id}/invoices/{invoice_id}/cancellations](#operation-35) · Rechnung vollständig stornieren
+  - [GET /v1/invoices](#operation-9) · Rechnungen und Stornos auflisten
+  - [POST /v1/invoices](#operation-10) · Rechnung verbindlich ausstellen
+  - [POST /v1/invoices/preview](#operation-11) · PDF-Vorschau erstellen
+  - [GET /v1/invoices/{invoice_id}](#operation-12) · Belegstatus und Summen abrufen
+  - [POST /v1/invoices/{invoice_id}/cancellations](#operation-14) · Rechnung vollständig stornieren
+  - [GET /v1/issuers/{external_id}/invoices](#operation-40) · Rechnungen und Stornos auflisten
+  - [POST /v1/issuers/{external_id}/invoices](#operation-41) · Rechnung verbindlich ausstellen
+  - [POST /v1/issuers/{external_id}/invoices/preview](#operation-42) · PDF-Vorschau erstellen
+  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}](#operation-43) · Belegstatus und Summen abrufen
+  - [POST /v1/issuers/{external_id}/invoices/{invoice_id}/cancellations](#operation-45) · Rechnung vollständig stornieren
 - **Versand**
-  - [GET /v1/invoices/{invoice_id}/deliveries](#operation-10) · Versandverlauf abrufen
-  - [POST /v1/invoices/{invoice_id}/deliveries](#operation-11) · E-Mail-Versand beauftragen
-  - [GET /v1/issuer/smtp](#operation-19) · SMTP-Einstellungen lesen
-  - [PUT /v1/issuer/smtp](#operation-20) · SMTP-Einstellungen ändern
-  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/deliveries](#operation-36) · Versandverlauf abrufen
-  - [POST /v1/issuers/{external_id}/invoices/{invoice_id}/deliveries](#operation-37) · E-Mail-Versand beauftragen
-  - [GET /v1/issuers/{external_id}/smtp](#operation-41) · SMTP-Einstellungen lesen
-  - [PUT /v1/issuers/{external_id}/smtp](#operation-42) · SMTP-Einstellungen ändern
+  - [GET /v1/invoices/{invoice_id}/deliveries](#operation-15) · Versandverlauf abrufen
+  - [POST /v1/invoices/{invoice_id}/deliveries](#operation-16) · E-Mail-Versand beauftragen
+  - [GET /v1/issuer/smtp](#operation-24) · SMTP-Einstellungen lesen
+  - [PUT /v1/issuer/smtp](#operation-25) · SMTP-Einstellungen ändern
+  - [GET /v1/issuers/{external_id}/invoices/{invoice_id}/deliveries](#operation-46) · Versandverlauf abrufen
+  - [POST /v1/issuers/{external_id}/invoices/{invoice_id}/deliveries](#operation-47) · E-Mail-Versand beauftragen
+  - [GET /v1/issuers/{external_id}/smtp](#operation-51) · SMTP-Einstellungen lesen
+  - [PUT /v1/issuers/{external_id}/smtp](#operation-52) · SMTP-Einstellungen ändern
 - **Modelle**
-  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template)
+  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`DraftInput`](#modell-DraftInput) · [`DraftPage`](#modell-DraftPage) · [`DraftSummary`](#modell-DraftSummary) · [`DraftUpdate`](#modell-DraftUpdate) · [`DraftVersion`](#modell-DraftVersion) · [`DraftView`](#modell-DraftView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template) · [`Version`](#modell-Version)
 
 ## Archivierung
 
-<a id="operation-16"></a>
+<a id="operation-21"></a>
 
 ### GET `/v1/issuer/archive`
 
@@ -115,7 +128,7 @@ Liefert den Archivmodus, seine eigene Versionsnummer und die Sperre des Unterneh
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1.0` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-17"></a>
+<a id="operation-22"></a>
 
 ### PUT `/v1/issuer/archive`
 
@@ -156,7 +169,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1.0` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-25"></a>
+<a id="operation-30"></a>
 
 ### GET `/v1/issuers/{external_id}/archive`
 
@@ -185,7 +198,7 @@ Liefert den Archivmodus, seine eigene Versionsnummer und die Sperre des Unterneh
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-26"></a>
+<a id="operation-31"></a>
 
 ### PUT `/v1/issuers/{external_id}/archive`
 
@@ -235,7 +248,7 @@ Beispiel für `application/json`
 
 ## Aussteller
 
-<a id="operation-14"></a>
+<a id="operation-19"></a>
 
 ### GET `/v1/issuer`
 
@@ -257,7 +270,7 @@ Liefert das Profil des ausgewählten Unternehmens, die Versionsnummer, die Präf
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-15"></a>
+<a id="operation-20"></a>
 
 ### PATCH `/v1/issuer`
 
@@ -265,7 +278,7 @@ Liefert das Profil des ausgewählten Unternehmens, die Versionsnummer, die Präf
 
 **Berechtigung** `issuer:write`
 
-Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
+Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -308,7 +321,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-18"></a>
+<a id="operation-23"></a>
 
 ### PUT `/v1/issuer/logo`
 
@@ -346,7 +359,7 @@ Pflicht.
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-23"></a>
+<a id="operation-28"></a>
 
 ### GET `/v1/issuers/{external_id}`
 
@@ -375,7 +388,7 @@ Liefert das Profil des ausgewählten Unternehmens, die Versionsnummer, die Präf
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-24"></a>
+<a id="operation-29"></a>
 
 ### PATCH `/v1/issuers/{external_id}`
 
@@ -383,7 +396,7 @@ Liefert das Profil des ausgewählten Unternehmens, die Versionsnummer, die Präf
 
 **Berechtigung** `issuer:write`
 
-Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
+Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -428,7 +441,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-40"></a>
+<a id="operation-50"></a>
 
 ### PUT `/v1/issuers/{external_id}/logo`
 
@@ -470,7 +483,7 @@ Pflicht.
 
 ## Buchhaltung
 
-<a id="operation-1"></a>
+<a id="operation-6"></a>
 
 ### GET `/v1/exports/accounting`
 
@@ -500,7 +513,7 @@ Mit `GET /v1/exports/accounting?period=2026-Q1&include_xml=true` ein ZIP inklusi
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-2"></a>
+<a id="operation-7"></a>
 
 ### GET `/v1/exports/accounting/history`
 
@@ -529,7 +542,7 @@ Neueste Versuche zuerst. Für ältere Einträge next_cursor als cursor senden. D
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-3"></a>
+<a id="operation-8"></a>
 
 ### GET `/v1/exports/accounting/summary`
 
@@ -558,7 +571,7 @@ Zeigt die Beleganzahl und vorzeichenrichtige Summen in Cent, ohne einen Export z
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-27"></a>
+<a id="operation-37"></a>
 
 ### GET `/v1/issuers/{external_id}/exports/accounting`
 
@@ -590,7 +603,7 @@ Mit `GET /v1/issuers/{external_id}/exports/accounting?period=2026-Q1&include_xml
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-28"></a>
+<a id="operation-38"></a>
 
 ### GET `/v1/issuers/{external_id}/exports/accounting/history`
 
@@ -621,7 +634,7 @@ Neueste Versuche zuerst. Für ältere Einträge next_cursor als cursor senden. D
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-29"></a>
+<a id="operation-39"></a>
 
 ### GET `/v1/issuers/{external_id}/exports/accounting/summary`
 
@@ -654,7 +667,7 @@ Zeigt die Beleganzahl und vorzeichenrichtige Summen in Cent, ohne einen Export z
 
 ## Dokumente
 
-<a id="operation-8"></a>
+<a id="operation-13"></a>
 
 ### GET `/v1/invoices/{invoice_id}/attachments/{attachment_id}`
 
@@ -687,7 +700,7 @@ Liest die im XML des Originals eingebettete Anlage anhand ihrer ID. HEIC und HEI
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-12"></a>
+<a id="operation-17"></a>
 
 ### GET `/v1/invoices/{invoice_id}/pdf`
 
@@ -717,7 +730,7 @@ Liefert das gespeicherte ZUGFeRD-Original mit eingebettetem XML. Das gilt auch f
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-13"></a>
+<a id="operation-18"></a>
 
 ### GET `/v1/invoices/{invoice_id}/xml`
 
@@ -747,7 +760,7 @@ Liefert die unveränderten Bytes der im PDF eingebetteten factur-x.xml einschlie
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-34"></a>
+<a id="operation-44"></a>
 
 ### GET `/v1/issuers/{external_id}/invoices/{invoice_id}/attachments/{attachment_id}`
 
@@ -781,7 +794,7 @@ Liest die im XML des Originals eingebettete Anlage anhand ihrer ID. HEIC und HEI
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-38"></a>
+<a id="operation-48"></a>
 
 ### GET `/v1/issuers/{external_id}/invoices/{invoice_id}/pdf`
 
@@ -812,7 +825,7 @@ Liefert das gespeicherte ZUGFeRD-Original mit eingebettetem XML. Das gilt auch f
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-39"></a>
+<a id="operation-49"></a>
 
 ### GET `/v1/issuers/{external_id}/invoices/{invoice_id}/xml`
 
@@ -843,9 +856,561 @@ Liefert die unveränderten Bytes der im PDF eingebetteten factur-x.xml einschlie
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
+## Entwürfe
+
+<a id="operation-1"></a>
+
+### GET `/v1/drafts`
+
+**Entwürfe auflisten**
+
+**Berechtigung** `draft:manage`
+
+Zeigt bis zu 25 Entwürfe des Unternehmens, zuletzt bearbeitete zuerst.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `offset` | Abfrage | `integer` | Nein | Anzahl zu überspringender Entwürfe. | Minimum `0` · Maximum `2147483647` · Standard `0` |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`DraftPage`](#modell-DraftPage) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-2"></a>
+
+### POST `/v1/drafts`
+
+**Entwurf speichern**
+
+**Berechtigung** `draft:manage`
+
+Speichert Eingaben und Anlagen ohne Nummer oder Freigabe. Die Vorschau bleibt flüchtig.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftInput` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`DraftInput`](#modell-DraftInput) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}}"` |
+
+Weitere Felder
+
+`string` (`binary`)
+
+Beispiel für `application/json`
+
+```json
+{
+  "invoice": {
+    "currency": "EUR",
+    "customer": {
+      "capacity": "business",
+      "city": "Berlin",
+      "country": "DE",
+      "name": "Musterfirma GmbH",
+      "postal_code": "10115",
+      "street": "Beispielweg 5"
+    },
+    "external_reference": "projekt-2026-11",
+    "lines": [
+      {
+        "description": "Softwareentwicklung",
+        "details": "Konzeption und Umsetzung",
+        "quantity": "2.5",
+        "tax_category": "standard",
+        "unit": "HUR",
+        "unit_net_cents": 10000
+      }
+    ],
+    "schema_version": "1",
+    "service_period": {
+      "end": "2026-11-30",
+      "start": "2026-11-01"
+    }
+  }
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `201` | Erfolgreich verarbeitet. | `application/json` | [`DraftView`](#modell-DraftView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-3"></a>
+
+### GET `/v1/drafts/{draft_id}`
+
+**Entwurf lesen**
+
+**Berechtigung** `draft:manage`
+
+Liefert den aktuellen Stand. Vor Ausstellung mit dem aktuellen Profil erneut prüfen.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `draft_id` | Pfad | `string` (`uuid`) | Ja | Kennung des Entwurfs im ausgewählten Unternehmen. | – |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`DraftView`](#modell-DraftView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-4"></a>
+
+### POST `/v1/drafts/{draft_id}`
+
+**Entwurf ändern**
+
+**Berechtigung** `draft:manage`
+
+Ersetzt den gelesenen Stand einschließlich aller Dateien. Ohne Anlagen werden vorhandene Dateien entfernt. Bei Versionskonflikt den Entwurf erneut laden.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftUpdate` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `draft_id` | Pfad | `string` (`uuid`) | Ja | Kennung des Entwurfs im ausgewählten Unternehmen. | – |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`DraftUpdate`](#modell-DraftUpdate) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}, \"version\": 1}"` |
+
+Weitere Felder
+
+`string` (`binary`)
+
+Beispiel für `application/json`
+
+```json
+{
+  "invoice": {
+    "currency": "EUR",
+    "customer": {
+      "capacity": "business",
+      "city": "Berlin",
+      "country": "DE",
+      "name": "Musterfirma GmbH",
+      "postal_code": "10115",
+      "street": "Beispielweg 5"
+    },
+    "external_reference": "projekt-2026-11",
+    "lines": [
+      {
+        "description": "Softwareentwicklung",
+        "details": "Konzeption und Umsetzung",
+        "quantity": "2.5",
+        "tax_category": "standard",
+        "unit": "HUR",
+        "unit_net_cents": 10000
+      }
+    ],
+    "schema_version": "1",
+    "service_period": {
+      "end": "2026-11-30",
+      "start": "2026-11-01"
+    }
+  },
+  "version": 1
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`DraftView`](#modell-DraftView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-5"></a>
+
+### POST `/v1/drafts/{draft_id}/delete`
+
+**Entwurf verwerfen**
+
+**Berechtigung** `draft:manage`
+
+Entfernt nur den angegebenen Bearbeitungsstand eines noch vorhandenen Entwurfs.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `draft_id` | Pfad | `string` (`uuid`) | Ja | Kennung des Entwurfs im ausgewählten Unternehmen. | – |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`DraftVersion`](#modell-DraftVersion) | – | – |
+
+Beispiel für `application/json`
+
+```json
+{
+  "version": 1
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | `object` | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-32"></a>
+
+### GET `/v1/issuers/{external_id}/drafts`
+
+**Entwürfe auflisten**
+
+**Berechtigung** `draft:manage`
+
+Zeigt bis zu 25 Entwürfe des Unternehmens, zuletzt bearbeitete zuerst.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
+| `offset` | Abfrage | `integer` | Nein | Anzahl zu überspringender Entwürfe. | Minimum `0` · Maximum `2147483647` · Standard `0` |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`DraftPage`](#modell-DraftPage) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-33"></a>
+
+### POST `/v1/issuers/{external_id}/drafts`
+
+**Entwurf speichern**
+
+**Berechtigung** `draft:manage`
+
+Speichert Eingaben und Anlagen ohne Nummer oder Freigabe. Die Vorschau bleibt flüchtig.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftInput` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`DraftInput`](#modell-DraftInput) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}}"` |
+
+Weitere Felder
+
+`string` (`binary`)
+
+Beispiel für `application/json`
+
+```json
+{
+  "invoice": {
+    "currency": "EUR",
+    "customer": {
+      "capacity": "business",
+      "city": "Berlin",
+      "country": "DE",
+      "name": "Musterfirma GmbH",
+      "postal_code": "10115",
+      "street": "Beispielweg 5"
+    },
+    "external_reference": "projekt-2026-11",
+    "lines": [
+      {
+        "description": "Softwareentwicklung",
+        "details": "Konzeption und Umsetzung",
+        "quantity": "2.5",
+        "tax_category": "standard",
+        "unit": "HUR",
+        "unit_net_cents": 10000
+      }
+    ],
+    "schema_version": "1",
+    "service_period": {
+      "end": "2026-11-30",
+      "start": "2026-11-01"
+    }
+  }
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `201` | Erfolgreich verarbeitet. | `application/json` | [`DraftView`](#modell-DraftView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-34"></a>
+
+### GET `/v1/issuers/{external_id}/drafts/{draft_id}`
+
+**Entwurf lesen**
+
+**Berechtigung** `draft:manage`
+
+Liefert den aktuellen Stand. Vor Ausstellung mit dem aktuellen Profil erneut prüfen.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `draft_id` | Pfad | `string` (`uuid`) | Ja | Kennung des Entwurfs im ausgewählten Unternehmen. | – |
+| `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`DraftView`](#modell-DraftView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-35"></a>
+
+### POST `/v1/issuers/{external_id}/drafts/{draft_id}`
+
+**Entwurf ändern**
+
+**Berechtigung** `draft:manage`
+
+Ersetzt den gelesenen Stand einschließlich aller Dateien. Ohne Anlagen werden vorhandene Dateien entfernt. Bei Versionskonflikt den Entwurf erneut laden.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftUpdate` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `draft_id` | Pfad | `string` (`uuid`) | Ja | Kennung des Entwurfs im ausgewählten Unternehmen. | – |
+| `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`DraftUpdate`](#modell-DraftUpdate) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}, \"version\": 1}"` |
+
+Weitere Felder
+
+`string` (`binary`)
+
+Beispiel für `application/json`
+
+```json
+{
+  "invoice": {
+    "currency": "EUR",
+    "customer": {
+      "capacity": "business",
+      "city": "Berlin",
+      "country": "DE",
+      "name": "Musterfirma GmbH",
+      "postal_code": "10115",
+      "street": "Beispielweg 5"
+    },
+    "external_reference": "projekt-2026-11",
+    "lines": [
+      {
+        "description": "Softwareentwicklung",
+        "details": "Konzeption und Umsetzung",
+        "quantity": "2.5",
+        "tax_category": "standard",
+        "unit": "HUR",
+        "unit_net_cents": 10000
+      }
+    ],
+    "schema_version": "1",
+    "service_period": {
+      "end": "2026-11-30",
+      "start": "2026-11-01"
+    }
+  },
+  "version": 1
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | [`DraftView`](#modell-DraftView) | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
+<a id="operation-36"></a>
+
+### POST `/v1/issuers/{external_id}/drafts/{draft_id}/delete`
+
+**Entwurf verwerfen**
+
+**Berechtigung** `draft:manage`
+
+Entfernt nur den angegebenen Bearbeitungsstand eines noch vorhandenen Entwurfs.
+
+**Anmeldung** `X-API-Key` (Header)
+
+**Parameter**
+
+| Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `draft_id` | Pfad | `string` (`uuid`) | Ja | Kennung des Entwurfs im ausgewählten Unternehmen. | – |
+| `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
+
+**Anfragekörper**
+
+Pflicht.
+
+| Medientyp | Schema | Beschreibung | Vorgaben |
+| --- | --- | --- | --- |
+| `application/json` | [`DraftVersion`](#modell-DraftVersion) | – | – |
+
+Beispiel für `application/json`
+
+```json
+{
+  "version": 1
+}
+```
+
+**Antworten**
+
+| Status | Bedeutung | Medientyp | Schema | Header |
+| --- | --- | --- | --- | --- |
+| `200` | Erfolgreich verarbeitet. | `application/json` | `object` | – |
+| `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
+| `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
+| `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
+| `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
+| `413` | Die Anfrage überschreitet die zulässige Größe. | `application/json` | [`Error`](#modell-Error) | – |
+| `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
+| `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
+
 ## Plattform
 
-<a id="operation-21"></a>
+<a id="operation-26"></a>
 
 ### GET `/v1/issuers`
 
@@ -867,7 +1432,7 @@ Nur für Plattformschlüssel. Liefert ausschließlich die Unternehmen der eigene
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1.0` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-22"></a>
+<a id="operation-27"></a>
 
 ### POST `/v1/issuers`
 
@@ -917,7 +1482,7 @@ Beispiel für `application/json`
 
 ## Rechnungen
 
-<a id="operation-4"></a>
+<a id="operation-9"></a>
 
 ### GET `/v1/invoices`
 
@@ -951,7 +1516,7 @@ Zeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sic
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-5"></a>
+<a id="operation-10"></a>
 
 ### POST `/v1/invoices`
 
@@ -959,7 +1524,7 @@ Zeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sic
 
 **Berechtigung** `invoice:issue`
 
-Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.
+Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Im Gründungsmodus ohne Steuerkennung ist die Ausstellung gesperrt (HTTP 409). Ein gespeicherter Entwurf kann mit X-Draft-Id und X-Draft-Version bei erfolgreicher Nummernvergabe entfernt werden. Dafür ist draft:manage erforderlich. Die vollständigen Rechnungsdaten sind weiterhin zu übermitteln.
 
 ### Multipart-Beispiel
 
@@ -1056,6 +1621,8 @@ curl --fail --config "$AUTH" \
 | Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `Idempotency-Key` | Header | `string` | Ja | Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden. | Mindestlänge `1` · Höchstlänge `128` · Muster `^[!-~]+$` |
+| `X-Draft-Id` | Header | `string` (`uuid`) oder `null` | Nein | Optionaler Entwurf, der mit der Nummernvergabe entfernt wird. Erfordert draft:manage und X-Draft-Version. | – |
+| `X-Draft-Version` | Header | `integer` oder `null` | Nein | Zuletzt gelesene Version des Entwurfs. Nur zusammen mit X-Draft-Id. | Minimum `1` · Maximum `2147483647` |
 | `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
 
 **Anfragekörper**
@@ -1124,7 +1691,7 @@ Beispiel für `application/json`
 | `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-6"></a>
+<a id="operation-11"></a>
 
 ### POST `/v1/invoices/preview`
 
@@ -1132,7 +1699,7 @@ Beispiel für `application/json`
 
 **Berechtigung** `invoice:preview`
 
-Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
+Erzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
 
 ### Multipart-Beispiel
 
@@ -1210,6 +1777,7 @@ curl --fail --config "$AUTH" --dump-header preview.headers --output preview.pdf 
 | Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
+| `persist` | Abfrage | `string` | Nein | Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf. | Standard `"false"` · Erlaubt `"true"`, `"false"` |
 
 **Anfragekörper**
 
@@ -1266,7 +1834,7 @@ Beispiel für `application/json`
 
 | Status | Bedeutung | Medientyp | Schema | Header |
 | --- | --- | --- | --- | --- |
-| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
+| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Draft-Id` (`string` (`uuid`) · ID des neuen Entwurfs, nur bei persist=true.)<br>`X-Draft-Version` (`integer` · Minimum `1` · Version des neuen Entwurfs, nur bei persist=true.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
 | `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
 | `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
 | `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
@@ -1275,7 +1843,7 @@ Beispiel für `application/json`
 | `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-7"></a>
+<a id="operation-12"></a>
 
 ### GET `/v1/invoices/{invoice_id}`
 
@@ -1304,7 +1872,7 @@ Liefert Nummer, Status, Beträge, Bezüge zu anderen Belegen und Anlagen. Für d
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-9"></a>
+<a id="operation-14"></a>
 
 ### POST `/v1/invoices/{invoice_id}/cancellations`
 
@@ -1354,7 +1922,7 @@ Beispiel für `application/json`
 | `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-30"></a>
+<a id="operation-40"></a>
 
 ### GET `/v1/issuers/{external_id}/invoices`
 
@@ -1390,7 +1958,7 @@ Zeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sic
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-31"></a>
+<a id="operation-41"></a>
 
 ### POST `/v1/issuers/{external_id}/invoices`
 
@@ -1398,7 +1966,7 @@ Zeigt die Belege des Unternehmens in absteigender Reihenfolge. Filter lassen sic
 
 **Berechtigung** `invoice:issue`
 
-Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.
+Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Im Gründungsmodus ohne Steuerkennung ist die Ausstellung gesperrt (HTTP 409). Ein gespeicherter Entwurf kann mit X-Draft-Id und X-Draft-Version bei erfolgreicher Nummernvergabe entfernt werden. Dafür ist draft:manage erforderlich. Die vollständigen Rechnungsdaten sind weiterhin zu übermitteln.
 
 ### Multipart-Beispiel
 
@@ -1495,6 +2063,8 @@ curl --fail --config "$AUTH" \
 | Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `Idempotency-Key` | Header | `string` | Ja | Eindeutiger Schlüssel je Auftrag. Bei Wiederholung denselben Wert und unveränderte Daten senden. | Mindestlänge `1` · Höchstlänge `128` · Muster `^[!-~]+$` |
+| `X-Draft-Id` | Header | `string` (`uuid`) oder `null` | Nein | Optionaler Entwurf, der mit der Nummernvergabe entfernt wird. Erfordert draft:manage und X-Draft-Version. | – |
+| `X-Draft-Version` | Header | `integer` oder `null` | Nein | Zuletzt gelesene Version des Entwurfs. Nur zusammen mit X-Draft-Id. | Minimum `1` · Maximum `2147483647` |
 | `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
 | `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
 
@@ -1564,7 +2134,7 @@ Beispiel für `application/json`
 | `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Vorübergehend nicht verfügbar. Den unveränderten Auftrag mit demselben Schlüssel wiederholen. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-32"></a>
+<a id="operation-42"></a>
 
 ### POST `/v1/issuers/{external_id}/invoices/preview`
 
@@ -1572,7 +2142,7 @@ Beispiel für `application/json`
 
 **Berechtigung** `invoice:preview`
 
-Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
+Erzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
 
 ### Multipart-Beispiel
 
@@ -1651,6 +2221,7 @@ curl --fail --config "$AUTH" --dump-header preview.headers --output preview.pdf 
 | --- | --- | --- | --- | --- | --- |
 | `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
 | `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
+| `persist` | Abfrage | `string` | Nein | Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf. | Standard `"false"` · Erlaubt `"true"`, `"false"` |
 
 **Anfragekörper**
 
@@ -1707,7 +2278,7 @@ Beispiel für `application/json`
 
 | Status | Bedeutung | Medientyp | Schema | Header |
 | --- | --- | --- | --- | --- |
-| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
+| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Draft-Id` (`string` (`uuid`) · ID des neuen Entwurfs, nur bei persist=true.)<br>`X-Draft-Version` (`integer` · Minimum `1` · Version des neuen Entwurfs, nur bei persist=true.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
 | `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
 | `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
 | `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
@@ -1717,7 +2288,7 @@ Beispiel für `application/json`
 | `500` | Das Dokument konnte nicht gerendert werden. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-33"></a>
+<a id="operation-43"></a>
 
 ### GET `/v1/issuers/{external_id}/invoices/{invoice_id}`
 
@@ -1747,7 +2318,7 @@ Liefert Nummer, Status, Beträge, Bezüge zu anderen Belegen und Anlagen. Für d
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-35"></a>
+<a id="operation-45"></a>
 
 ### POST `/v1/issuers/{external_id}/invoices/{invoice_id}/cancellations`
 
@@ -1800,7 +2371,7 @@ Beispiel für `application/json`
 
 ## Versand
 
-<a id="operation-10"></a>
+<a id="operation-15"></a>
 
 ### GET `/v1/invoices/{invoice_id}/deliveries`
 
@@ -1829,7 +2400,7 @@ Liefert Aufträge und Versuche für den Beleg. sent bezeichnet die Annahme durch
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-11"></a>
+<a id="operation-16"></a>
 
 ### POST `/v1/invoices/{invoice_id}/deliveries`
 
@@ -1877,7 +2448,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-19"></a>
+<a id="operation-24"></a>
 
 ### GET `/v1/issuer/smtp`
 
@@ -1899,7 +2470,7 @@ Zeigt den Versandmodus und die Verfügbarkeit des globalen Zugangs. Das gespeich
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1.0` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-20"></a>
+<a id="operation-25"></a>
 
 ### PUT `/v1/issuer/smtp`
 
@@ -1940,7 +2511,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1.0` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-36"></a>
+<a id="operation-46"></a>
 
 ### GET `/v1/issuers/{external_id}/invoices/{invoice_id}/deliveries`
 
@@ -1970,7 +2541,7 @@ Liefert Aufträge und Versuche für den Beleg. sent bezeichnet die Annahme durch
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-37"></a>
+<a id="operation-47"></a>
 
 ### POST `/v1/issuers/{external_id}/invoices/{invoice_id}/deliveries`
 
@@ -2019,7 +2590,7 @@ Beispiel für `application/json`
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-41"></a>
+<a id="operation-51"></a>
 
 ### GET `/v1/issuers/{external_id}/smtp`
 
@@ -2048,7 +2619,7 @@ Zeigt den Versandmodus und die Verfügbarkeit des globalen Zugangs. Das gespeich
 | `422` | Ungültige Eingabe oder fehlgeschlagene fachliche Prüfung. | `application/json` | [`Error`](#modell-Error) | – |
 | `503` | Datenbank, Dokumentprüfung, Archiv oder Konfiguration derzeit nicht verfügbar. | `application/json` | [`Error`](#modell-Error) | `Retry-After` (`integer` · Minimum `1` · Falls angegeben, Wartezeit in Sekunden bis zur Wiederholung oder nächsten Abfrage.) |
 
-<a id="operation-42"></a>
+<a id="operation-52"></a>
 
 ### PUT `/v1/issuers/{external_id}/smtp`
 
@@ -2226,6 +2797,75 @@ Vorgaben Erlaubt `"queued"`, `"sending"`, `"retry"`, `"sent"`, `"unknown"`, `"fa
 | `next_attempt_at` | `integer` | Ja | Ja | Frühester Zeitpunkt des nächsten Versuchs in Unix-Sekunden, falls eine Wiederholung geplant ist. | Beispiel `1797638460` |
 | `recipient` | [`Mailbox`](#modell-Mailbox) | Ja | Nein | Empfängeradresse für diesen Versandauftrag. | Beispiel `"ziel@example.org"` |
 | `status` | [`DeliveryStatus`](#modell-DeliveryStatus) | Ja | Nein | Aktueller Versandstatus. unknown bedeutet, dass die Annahme durch den SMTP-Server unklar ist und keine automatische Wiederholung erfolgt. | Beispiel `"queued"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-DraftInput"></a>
+
+### `DraftInput`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Bearbeitbare Rechnungsdaten. Bei Anlagen alle Dateien per Multipart mitsenden. | – |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-DraftPage"></a>
+
+### `DraftPage`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `items` | Liste von [`DraftSummary`](#modell-DraftSummary) | Ja | Nein | Entwürfe nach letzter Änderung absteigend. | – |
+| `total` | `integer` | Ja | Nein | Anzahl der gespeicherten Entwürfe. | – |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-DraftSummary"></a>
+
+### `DraftSummary`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `customer` | `string` | Ja | Nein | Name des Rechnungsempfängers. | – |
+| `id` | `string` (`uuid`) | Ja | Nein | Kennung des Entwurfs im Unternehmen. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `updated_at` | `string` | Ja | Nein | Speicherzeit in UTC. | – |
+| `version` | [`Version`](#modell-Version) | Ja | Nein | Zuletzt gelesener Bearbeitungsstand. | Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-DraftUpdate"></a>
+
+### `DraftUpdate`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Bearbeitbare Rechnungsdaten. Bei Anlagen alle Dateien per Multipart mitsenden. | – |
+| `version` | [`Version`](#modell-Version) | Ja | Nein | Zuletzt gelesener Bearbeitungsstand. | Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-DraftVersion"></a>
+
+### `DraftVersion`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `version` | [`Version`](#modell-Version) | Ja | Nein | Zuletzt gelesener Bearbeitungsstand. | Beispiel `1` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-DraftView"></a>
+
+### `DraftView`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `files` | `object` | Nein | Nein | Dateiinhalt je Anlagen-ID als Base64. Ohne Anlagen entfällt dieses Feld. | – |
+| `id` | `string` (`uuid`) | Ja | Nein | Kennung des Entwurfs im Unternehmen. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
+| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Gespeicherte Eingaben mit den Metadaten der Anlagen. | – |
+| `updated_at` | `string` | Ja | Nein | Speicherzeit in UTC. | – |
+| `version` | [`Version`](#modell-Version) | Ja | Nein | Zuletzt gelesener Bearbeitungsstand. | Beispiel `1` |
 
 Weitere Felder sind nicht erlaubt.
 
@@ -2418,7 +3058,8 @@ Weitere Felder sind nicht erlaubt.
 | `postal_code` | `string` | Ja | Nein | Fünfstellige deutsche Postleitzahl. | Muster `^[0-9]{5}$` · Beispiel `"10115"` |
 | `street` | [`Label`](#modell-Label) | Ja | Nein | Straße und Hausnummer der Anschrift. | Beispiel `"Beispielweg 5"` |
 | `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen. | Beispiel `"standard"` |
-| `tax_number` | `string` | Ja | Nein | Steuernummer des Ausstellers für die Rechnung. | Muster `^[0-9][0-9/ ]{8,16}[0-9]$` · Beispiel `"22/123/45678"` |
+| `tax_number` | `string` | Nein | Ja | Steuernummer des Finanzamts. Bei elf Ziffern das Landesformat mit Schrägstrichen verwenden. Keine persönliche Steuer-ID. | Muster `^[0-9][0-9/ ]{8,16}[0-9]$` · Beispiel `"22/123/45678"` |
+| `vat_id` | `string` | Nein | Ja | Deutsche Umsatzsteuer-Identifikationsnummer. Ohne beide Kennungen sind nur Entwürfe und Vorschauen möglich. | Muster `^DE[0-9]{9}$` · Beispiel `"DE123456788"` |
 
 Weitere Felder sind nicht erlaubt.
 
@@ -2438,7 +3079,8 @@ Weitere Felder sind nicht erlaubt.
 | `postal_code` | `string` | Nein | Nein | Neue fünfstellige deutsche Postleitzahl des Ausstellers. | Muster im OpenAPI-Vertrag · Beispiel `"20095"` |
 | `street` | `string` | Nein | Nein | Neue Straße und Hausnummer des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Musterweg 1"` |
 | `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Nein | Nein | Neue steuerliche Einordnung des Ausstellers. | Beispiel `"standard"` |
-| `tax_number` | `string` | Nein | Nein | Neue Steuernummer des Ausstellers. Sie muss 10 bis 13 Ziffern enthalten. | Muster im OpenAPI-Vertrag · Beispiel `"22/123/45678"` |
+| `tax_number` | `string` | Nein | Ja | Neue Steuernummer im Landesformat oder mit 10 bzw. 13 Ziffern. Ab der ersten Rechnung muss eine der beiden Steuerkennungen erhalten bleiben. | Muster im OpenAPI-Vertrag · Beispiel `"22/123/45678"` |
+| `vat_id` | `string` | Nein | Ja | Neue deutsche USt-IdNr. oder null zum Entfernen. | Muster im OpenAPI-Vertrag · Beispiel `"DE123456788"` |
 
 Vorgaben Min. Felder `1`
 
@@ -2450,6 +3092,7 @@ Weitere Felder sind nicht erlaubt.
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
+| `founding_mode` | `boolean` | Nein | Nein | Bei true fehlen beide Steuerkennungen. Die Ausstellung ist gesperrt. | Standard `false` · Beispiel `true` |
 | `has_logo` | `boolean` | Ja | Nein | Zeigt an, ob für diese Profilfassung ein geprüfter Logo-Upload vorliegt. | Beispiel `false` |
 | `invoice_prefix_locked` | `boolean` | Ja | Nein | Sobald eine Nummer vergeben wurde, bleibt das Präfix auch über den Jahreswechsel gesperrt. | Beispiel `false` |
 | `profile` | [`Issuer`](#modell-Issuer) | Ja | Nein | Stammdaten der aktuellen Ausstellerfassung. | – |
@@ -2507,7 +3150,8 @@ Vorgaben Höchstlänge `254` · Muster im OpenAPI-Vertrag
 | `postal_code` | `string` | Ja | Nein | Fünfstellige deutsche Postleitzahl. | Muster `^[0-9]{5}$` · Beispiel `"10115"` |
 | `street` | [`Label`](#modell-Label) | Ja | Nein | Straße und Hausnummer der Anschrift. | Beispiel `"Beispielweg 5"` |
 | `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen. | Beispiel `"standard"` |
-| `tax_number` | `string` | Ja | Nein | Steuernummer des Ausstellers für die Rechnung. | Muster `^[0-9][0-9/ ]{8,16}[0-9]$` · Beispiel `"22/123/45678"` |
+| `tax_number` | `string` | Nein | Ja | Steuernummer des Finanzamts. Bei elf Ziffern das Landesformat mit Schrägstrichen verwenden. Keine persönliche Steuer-ID. | Muster `^[0-9][0-9/ ]{8,16}[0-9]$` · Beispiel `"22/123/45678"` |
+| `vat_id` | `string` | Nein | Ja | Deutsche Umsatzsteuer-Identifikationsnummer. Ohne beide Kennungen sind nur Entwürfe und Vorschauen möglich. | Muster `^DE[0-9]{9}$` · Beispiel `"DE123456788"` |
 
 Weitere Felder sind nicht erlaubt.
 
@@ -2600,3 +3244,11 @@ Vorgaben Muster im OpenAPI-Vertrag
 | `id` | `string` | Nein | Nein | Standardvorlage für die Darstellung der Rechnung. | Standard `"classic"` · Erlaubt `"classic"`, `"modern"`, `"minimal"`, `"plain"` · Beispiel `"modern"` |
 
 Weitere Felder sind nicht erlaubt.
+
+<a id="modell-Version"></a>
+
+### `Version`
+
+Typ `integer`
+
+Vorgaben Minimum `1.0` · Maximum `2147483647.0`

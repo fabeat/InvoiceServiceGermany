@@ -49,6 +49,32 @@ export class RequestError extends Error {
   }
 }
 
+export function normalizeTaxIdentifiers(values, partial, originalTaxNumber) {
+  const tax = (values.tax_number ?? "").trim();
+  const vat = (values.vat_id ?? "").trim().toUpperCase();
+  const unchanged = partial && typeof originalTaxNumber === "string" && tax === originalTaxNumber.trim();
+  const compact = tax.replace(/ /g, "");
+  const taxPattern = /^(?:[0-9]{2}\/[0-9]{3}\/[0-9]{5}|[0-9]{3}\/[0-9]{3}\/[0-9]{5}|[0-9]{3}\/[0-9]{4}\/[0-9]{4}|[0-9]{10}|[0-9]{13})$/;
+  if (!unchanged && tax && !taxPattern.test(compact)) {
+    throw new RequestError("Bitte geben Sie die Steuernummer des Unternehmens im Format des Finanzamts ein. Verwenden Sie keine persönliche Steuer-ID.", 422, "invalid_input", "tax_number");
+  }
+  if (vat && !/^DE[0-9]{9}$/.test(vat)) {
+    throw new RequestError("Bitte geben Sie die Umsatzsteuer-Identifikationsnummer mit DE und 9 Ziffern ein.", 422, "invalid_input", "vat_id");
+  }
+  for (const [name, value] of [["tax_number", tax], ["vat_id", vat]]) {
+    if (name === "tax_number" && unchanged) delete values[name];
+    else if (value) values[name] = name === "tax_number" ? compact : value;
+    else if (partial) values[name] = null;
+    else delete values[name];
+  }
+  return values;
+}
+
+export function isDraftConflict(problem) {
+  return (problem?.status === 409 && problem.code === "draft_changed") ||
+    (problem?.status === 404 && problem.code === "draft_missing");
+}
+
 export function fieldLabel(path) {
   if (typeof path !== "string") return "";
   const name = path.replace(/^body\./, "");
@@ -70,7 +96,7 @@ export function fieldLabel(path) {
     template: "Vorlage", "template.id": "Vorlage", "template.accent": "Akzentfarbe",
     schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund", attachments: "Anlagen",
     name: "Name", street: "Straße", postal_code: "Postleitzahl", city: "Ort",
-    tax_number: "Steuernummer", tax_category: "Steuerkategorie", default_tax_rate: "Standardsteuersatz", iban: "IBAN",
+    tax_number: "Steuernummer", vat_id: "Umsatzsteuer-Identifikationsnummer", tax_category: "Steuerkategorie", default_tax_rate: "Standardsteuersatz", iban: "IBAN",
     invoice_prefix: "Rechnungspräfix",
     logo: "Logo", recipient: "E-Mail-Adresse des Empfängers", mode: "Versandart",
     password: "SMTP-Passwort", "server.host": "SMTP-Server", "server.port": "Verbindung",
@@ -118,23 +144,82 @@ export function postJson(url, payload, headers = {}) {
   return send(url, JSON.stringify(payload), "application/json", headers);
 }
 
-export function postInvoice(url, payload, attachments, headers = {}) {
-  if (!attachments.length) return postJson(url, payload, headers);
-  const form = new FormData();
-  const mediaTypes = {
-    pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
-    heic: "image/heic", heif: "image/heif"
-  };
-  const metadata = attachments.map(({ id, file, description, stripMetadata }) => ({
+const attachmentMediaTypes = {
+  pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+  heic: "image/heic", heif: "image/heif"
+};
+
+function attachmentMetadata(attachments) {
+  return attachments.map(({ id, file, description, stripMetadata }) => ({
     id, filename: file.name, description: description.trim() || null,
     ...(stripMetadata ? { strip_metadata: true } : {})
   }));
-  form.append("invoice", JSON.stringify({ ...payload, attachments: metadata }));
+}
+
+function postMultipart(url, payload, attachments, headers) {
+  const form = new FormData();
+  form.append("invoice", JSON.stringify(payload));
   for (const { id, file } of attachments) {
     const extension = file.name.split(".").pop().toLowerCase();
-    form.append(id, new Blob([file], { type: mediaTypes[extension] }), file.name);
+    form.append(id, new Blob([file], { type: attachmentMediaTypes[extension] }), file.name);
   }
   return send(url, form, null, headers);
+}
+
+export function postInvoice(url, payload, attachments, headers = {}) {
+  if (!attachments.length) return postJson(url, payload, headers);
+  return postMultipart(url, { ...payload, attachments: attachmentMetadata(attachments) }, attachments, headers);
+}
+
+export function postDraft(url, invoice, attachments, version) {
+  const payload = {
+    invoice: attachments.length ? { ...invoice, attachments: attachmentMetadata(attachments) } : invoice,
+    ...(version === undefined ? {} : { version })
+  };
+  if (!attachments.length) return postJson(url, payload);
+  return postMultipart(url, payload, attachments, {});
+}
+
+export function restoreDraftAttachments(draft) {
+  const invalid = () => { throw new RequestError("Die Anlagen des Entwurfs konnten nicht vollständig geladen werden.", 0); };
+  const invoice = draft?.invoice;
+  if (!invoice || typeof invoice !== "object" || Array.isArray(invoice)) invalid();
+  const metadata = Object.hasOwn(invoice, "attachments") ? invoice.attachments : [];
+  const files = draft?.files ?? {};
+  if (!Array.isArray(metadata) || metadata.length > 5 || !files || typeof files !== "object" || Array.isArray(files) ||
+      Object.keys(files).length !== metadata.length) invalid();
+  const ids = new Set();
+  const names = new Set();
+  let total = 0;
+  return metadata.map(item => {
+    if (!item || typeof item.id !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(item.id) ||
+        item.id === "invoice" || ids.has(item.id) || typeof item.filename !== "string" ||
+        !/^[^./\\:"<>|?*][^/\\:"<>|?*]*\.(?:pdf|jpe?g|png|heic|heif)$/iu.test(item.filename) ||
+        /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(item.filename) ||
+        [...item.filename].length > 120 || (item.description != null && typeof item.description !== "string") ||
+        (item.description != null && ([...item.description].length > 160 || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(item.description))) ||
+        (item.strip_metadata !== undefined && typeof item.strip_metadata !== "boolean")) invalid();
+    const extension = item.filename.split(".").pop().toLowerCase();
+    const encoded = Object.hasOwn(files, item.id) ? files[item.id] : null;
+    if (typeof encoded !== "string" || !encoded.length || encoded.length > 6990508 || encoded.length % 4 !== 0 ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) invalid();
+    let binary;
+    try { binary = atob(encoded); } catch { invalid(); }
+    if (btoa(binary) !== encoded) invalid();
+    total += binary.length;
+    const output = /^(heic|heif)$/.test(extension) ? item.filename.replace(/\.[^.]+$/, ".jpg") : item.filename;
+    const key = output.toLowerCase();
+    if (total > 5 * 1024 * 1024 || names.has(key) || (extension === "pdf" && item.strip_metadata)) invalid();
+    ids.add(item.id);
+    names.add(key);
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    return {
+      id: item.id,
+      file: new File([bytes], item.filename, { type: attachmentMediaTypes[extension] }),
+      description: item.description ?? "",
+      stripMetadata: item.strip_metadata ?? false
+    };
+  });
 }
 
 export function postPng(url, file, headers = {}) {

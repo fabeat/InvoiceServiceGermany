@@ -4,10 +4,10 @@ import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Body, Depends, FastAPI, Header, Request, Response
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, Query, Request, Response
 from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -41,11 +41,13 @@ from invoices.database import ApiKey, database_url, engine_for, key_digest, plat
 from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
+from invoices.draft_routes import draft_routes
 from invoices.errors import Error, Problem
 from invoices.export_routes import blocked_response, export_routes
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
+from invoices.persistence.drafts import DraftConflict, MissingDraft
 from invoices.persistence.platforms import (
     DuplicateCompany,
     PlatformKey,
@@ -76,6 +78,18 @@ def error_response(problem: Problem) -> JSONResponse:
     )
 
 
+UUID_DASHED = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+UUID_TEXT = rf"(?:{UUID_DASHED}|[0-9a-fA-F]{{32}})"
+# Match the UI's Starlette UUID converter and the draft endpoint's Pydantic UUID parser.
+UI_UUID = r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}"
+DRAFT_UUID = rf"(?:{UUID_TEXT}|\{{{UUID_DASHED}\}}|urn:uuid:{UUID_DASHED})"
+ISSUER_PATH = r"v1/issuers/[a-z0-9][a-z0-9_-]{0,63}"
+MULTIPART_PATH = re.compile(
+    rf"/(?:{ISSUER_PATH}/invoices(?:/preview)?|ui/c/{UI_UUID}/(?:preview|issue)"
+    rf"|(?:v1|{ISSUER_PATH}|ui(?:/c/{UI_UUID})?)/drafts(?:/{DRAFT_UUID})?)"
+)
+
+
 class BodyLimit:
     """Bound even chunked requests before parsing JSON or loading images."""
 
@@ -90,12 +104,7 @@ class BodyLimit:
         multipart = (
             scope["method"] == "POST"
             and (
-                scope["path"] in UPLOAD_PATHS
-                or re.fullmatch(
-                    r"/(?:v1/issuers/[a-z0-9_-]{1,64}/invoices(?:/preview)?|ui/c/[0-9a-f-]{36}/(?:preview|issue))",
-                    scope["path"],
-                )
-                is not None
+                scope["path"] in UPLOAD_PATHS or MULTIPART_PATH.fullmatch(scope["path"]) is not None
             )
             and (self.ui_enabled or not scope["path"].startswith("/ui/"))
             and Headers(scope=scope).get("content-type", "").split(";", 1)[0].strip().lower()
@@ -222,6 +231,22 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
                 422,
                 "unsupported_glyph",
                 "Die Vorlage unterstützt einzelne Zeichen oder die Schreibrichtung nicht.",
+            )
+        )
+
+    @app.exception_handler(MissingDraft)
+    async def draft_missing(_: Request, exc: MissingDraft) -> JSONResponse:
+        return error_response(
+            Problem(404, "draft_missing", "Der Entwurf ist nicht mehr verfügbar.")
+        )
+
+    @app.exception_handler(DraftConflict)
+    async def draft_conflict(_: Request, exc: DraftConflict) -> JSONResponse:
+        return error_response(
+            Problem(
+                409,
+                "draft_changed",
+                "Der Entwurf wurde inzwischen geändert. Bitte laden Sie ihn erneut.",
             )
         )
 
@@ -445,6 +470,9 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     ):
         missing = errors(404) if policy is for_company else {}
         app.include_router(profile_routes(db, policy, prefix, issuer_path), responses=missing)
+        app.include_router(
+            draft_routes(db, policy("draft:manage")), prefix=prefix, responses=missing
+        )
         app.include_router(billing_routes(db, archive, policy, prefix), responses=missing)
         app.include_router(export_routes(db, archive, policy, prefix), responses=missing)
     if access:
@@ -555,7 +583,7 @@ def profile_routes(
             "issuer:write",
             "Aussteller",
             "Ausstellerprofil ändern",
-            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
             example={
                 "invoice_prefix": "FG-RE",
                 "payment_terms_days": 14,
@@ -604,7 +632,7 @@ def profile_routes(
             "invoice:preview",
             "Rechnungen",
             "PDF-Vorschau erstellen",
-            "Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
+            "Erzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
             example=INVOICE_EXAMPLE,
             api_prefix=prefix,
             multipart_model=InvoiceRequest,
@@ -620,6 +648,14 @@ def profile_routes(
                         "Vorschau zur Anzeige im Browser mit festem Dateinamen.",
                         'inline; filename="entwurf.pdf"',
                     ),
+                    "X-Draft-Id": {
+                        "description": "ID des neuen Entwurfs, nur bei persist=true.",
+                        "schema": {"type": "string", "format": "uuid"},
+                    },
+                    "X-Draft-Version": {
+                        "description": "Version des neuen Entwurfs, nur bei persist=true.",
+                        "schema": {"type": "integer", "minimum": 1},
+                    },
                     "X-Preview-Fingerprint": {
                         "description": "Prüfwert für die unveränderte Freigabe dieser Vorschau.",
                         "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
@@ -633,7 +669,19 @@ def profile_routes(
         payload: InvoiceRequest,
         current: Annotated[IssuerSnapshot, Depends(authorize("invoice:preview"))],
         expected: Digest = None,
+        persist: Annotated[
+            Literal["true", "false"],
+            Query(
+                description="Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf."
+            ),
+        ] = "false",
     ) -> Response:
-        return preview_response(bind(request, payload), current, expected)
+        if len(request.query_params.getlist("persist")) > 1:
+            raise Problem(422, "invalid_draft", "Bitte geben Sie persist nur einmal an.")
+        if persist == "true" and "draft:manage" not in request.state.scopes:
+            raise Problem(403, "forbidden", "Die Berechtigung für Entwürfe fehlt.")
+        return preview_response(
+            bind(request, payload), current, expected, save_to=db if persist == "true" else None
+        )
 
     return router

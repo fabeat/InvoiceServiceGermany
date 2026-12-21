@@ -19,8 +19,9 @@ from invoices.contracts import (
 from invoices.documents import UnsupportedGlyph, template_hash
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable, validated_pdf
 from invoices.domain import calculation
+from invoices.draft_contracts import DraftRef
 from invoices.outbox import queue
-from invoices.persistence import Event, Invoice
+from invoices.persistence import Event, Invoice, drafts
 from invoices.persistence.archiving import lock_issuer
 from invoices.persistence.billing import summary
 from invoices.persistence.models import IssuerRecord
@@ -249,6 +250,7 @@ def issue(
     original_id: UUID | None = None,
     original: OriginalReference | None = None,
     replaces_id: UUID | None = None,
+    draft: DraftRef | None = None,
 ) -> UUID:
     issuer_id = prepared.issuer.issuer_id
     year = prepared.issue_date.year
@@ -295,6 +297,8 @@ def issue(
             _check_links(session, issuer_id, original_id, replaces_id)
             if not claim_number(session, issuer_id, year, number, prefix):
                 continue
+            if draft:
+                drafts.remove(session, issuer_id, draft.id, draft.version)
             enabled = freeze_archive(session, issuer_id, archive or local_archive())
             row = Invoice(
                 issuer_id=issuer_id,

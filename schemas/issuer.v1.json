@@ -175,13 +175,38 @@
       ]
     },
     "tax_number": {
-      "description": "Steuernummer des Ausstellers für die Rechnung.",
+      "anyOf": [
+        {
+          "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Steuernummer des Finanzamts. Bei elf Ziffern das Landesformat mit Schrägstrichen verwenden. Keine persönliche Steuer-ID.",
       "examples": [
         "22/123/45678"
       ],
-      "pattern": "^[0-9][0-9/ ]{8,16}[0-9]$",
-      "title": "Tax Number",
-      "type": "string"
+      "title": "Tax Number"
+    },
+    "vat_id": {
+      "anyOf": [
+        {
+          "pattern": "^DE[0-9]{9}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Deutsche Umsatzsteuer-Identifikationsnummer. Ohne beide Kennungen sind nur Entwürfe und Vorschauen möglich.",
+      "examples": [
+        "DE123456788"
+      ],
+      "title": "Vat Id"
     }
   },
   "required": [
@@ -190,7 +215,6 @@
     "postal_code",
     "city",
     "country",
-    "tax_number",
     "tax_category"
   ],
   "title": "Issuer",

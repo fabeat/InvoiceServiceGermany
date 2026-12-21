@@ -199,6 +199,18 @@ tbody tr:hover { background: #f8faf3; }
 .notice-error { color: #7e2924; background: var(--danger-soft); border-color: #e0b5ac; }
 .notice-info { color: var(--teal-dark); background: var(--teal-soft); border-color: #bbd5c7; margin: 0 0 18px; }
 .notice-info .text-link { margin-left: 5px; }
+.notice-warning { color: #694b16; background: #fcf3d9; border-color: #e2cc91; margin-bottom: 18px; }
+.draft-panel { margin-bottom: 24px; }
+.draft-list { list-style: none; padding: 0; margin: 0; }
+.draft-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 26px; border-bottom: 1px solid var(--line); }
+.draft-list li:last-child { border-bottom: 0; }
+.draft-list strong, .draft-list small { display: block; overflow-wrap: anywhere; }
+.draft-list small, .draft-empty { color: var(--muted); font-size: 13px; }
+.draft-empty { padding: 17px 26px; margin: 0; }
+@media (max-width: 760px) {
+  .draft-list li { padding: 15px 17px; flex-wrap: wrap; }
+  .draft-empty { padding: 17px; }
+}
 .error-link { border: 0; background: transparent; padding: 0 0 0 8px; color: inherit; text-decoration: underline; font-weight: 650; }
 [aria-invalid="true"] { border-color: var(--danger); }
 .editor-workspace > form, .editor-workspace > .preview-panel { min-width: 0; }

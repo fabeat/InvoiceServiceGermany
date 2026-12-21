@@ -67,6 +67,7 @@ type Scope = Literal[
     "issuer:write",
     "archive:manage",
     "invoice:preview",
+    "draft:manage",
     "invoice:issue",
     "invoice:cancel",
     "invoice:read",
@@ -143,10 +144,19 @@ class Issuer(Address):
         description="Präfix der Rechnungsnummer, 1 bis 12 Zeichen. Beginnt mit A–Z, danach auch Ziffern und einzelne Bindestriche zwischen Zeichen. Ab der ersten Nummernvergabe dauerhaft gesperrt.",
         examples=["RE", "FG-RE"],
     )
-    tax_number: str = Field(
-        description="Steuernummer des Ausstellers für die Rechnung.",
+    tax_number: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Steuernummer des Finanzamts. Bei elf Ziffern das Landesformat mit Schrägstrichen verwenden. Keine persönliche Steuer-ID.",
         examples=["22/123/45678"],
         pattern=r"^[0-9][0-9/ ]{8,16}[0-9]$",
+    )
+    vat_id: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Deutsche Umsatzsteuer-Identifikationsnummer. Ohne beide Kennungen sind nur Entwürfe und Vorschauen möglich.",
+        examples=["DE123456788"],
+        pattern=r"^DE[0-9]{9}$",
     )
     tax_category: TaxCategory = Field(
         description="Steuerliche Einordnung des Ausstellers. Sie muss zur Steuerkategorie der Positionen passen.",
@@ -190,16 +200,39 @@ class Issuer(Address):
 
     @field_validator("tax_number")
     @classmethod
-    def check_tax_number(cls, value: str) -> str:
+    def check_tax_number(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         if not 10 <= sum(c.isdigit() for c in value) <= 13:
             raise ValueError("Invalid tax number length")
         return value
+
+    @property
+    def founding_mode(self) -> bool:
+        return not (self.tax_number or self.vat_id)
 
     @field_validator("iban")
     @classmethod
     def check_iban(cls, value: str | None) -> str | None:
         if value and int(value[4:] + "1314" + value[2:4]) % 97 != 1:
             raise ValueError("Invalid IBAN checksum")
+        return value
+
+
+class NewIssuer(Issuer):
+    """Keep earlier stored profiles and issued snapshots readable."""
+
+    @field_validator("tax_number")
+    @classmethod
+    def require_regional_format(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.replace(" ", "")
+        if not re.fullmatch(
+            r"(?:[0-9]{2,3}/[0-9]{3}/[0-9]{5}|[0-9]{3}/[0-9]{4}/[0-9]{4}|[0-9]{10}|[0-9]{13})",
+            value,
+        ):
+            raise ValueError("Use a regional format or a supported numeric tax number")
         return value
 
 

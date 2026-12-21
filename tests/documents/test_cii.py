@@ -1,10 +1,12 @@
 """Tests for issued CII documents against the bundled local rules."""
 
 from datetime import date
+from io import BytesIO
 from uuid import UUID
 from xml.etree import ElementTree as ET
 
 import pytest
+from pypdf import PdfReader
 
 from invoices.contracts import (
     Attachment,
@@ -15,11 +17,20 @@ from invoices.contracts import (
     Issuer,
     IssuerSnapshot,
     OriginalReference,
+    Preview,
     ServicePeriod,
     TaxCategory,
+    Template,
 )
+from invoices.documents import DocumentRenderError, assert_supported, render_invoice, render_preview
 from invoices.documents.cii import build_xml
-from invoices.documents.validation import check_xml
+from invoices.documents.validation import (
+    _header_blocks,
+    _visible_tax_identifiers,
+    assemble,
+    check_xml,
+    embedded_xml,
+)
 from invoices.domain import calculate
 
 _NS = {
@@ -272,3 +283,194 @@ def test_one_field_per_document(field: str) -> None:
     docs[0].insert(3 if field == "Name" else 4, second)
     with pytest.raises(Exception, match="not valid against the official XML Schema Definition"):
         check_xml(ET.tostring(root, encoding="utf-8"))
+
+
+def _with_identifiers(
+    snapshot: IssuanceSnapshot, template: str, tax_number: str | None, vat_id: str | None
+) -> IssuanceSnapshot:
+    profile = snapshot.issuer.profile.model_copy(
+        update={"tax_number": tax_number, "vat_id": vat_id}
+    )
+    request = snapshot.request.model_copy(
+        update={"template": Template.model_validate({"id": template})}
+    )
+    return snapshot.model_copy(
+        update={
+            "issuer": snapshot.issuer.model_copy(update={"profile": profile}),
+            "request": request,
+        }
+    )
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+@pytest.mark.parametrize("category", ["standard", "small_business"])
+@pytest.mark.parametrize(
+    ("tax_number", "vat_id"),
+    [("22/123/45678", None), (None, "DE123456788"), ("22/123/45678", "DE123456788")],
+)
+def test_steuerkennungen_stimmen_in_pdf_und_validiertem_cii_ueberein(
+    template: str, category: TaxCategory, tax_number: str | None, vat_id: str | None
+) -> None:
+    snapshot = _with_identifiers(
+        _snapshot(category, cancellation=False, iban=None), template, tax_number, vat_id
+    )
+    xml = build_xml(snapshot)
+    root = ET.fromstring(xml)
+    registrations = root.findall(
+        f"{_TRANSACTION}/ram:ApplicableHeaderTradeAgreement/ram:SellerTradeParty/"
+        "ram:SpecifiedTaxRegistration/ram:ID",
+        _NS,
+    )
+    assert [(node.get("schemeID"), node.text) for node in registrations] == [
+        (scheme, value) for scheme, value in (("FC", tax_number), ("VA", vat_id)) if value
+    ]
+    pdf = assemble(render_invoice(snapshot), xml)
+    assert embedded_xml(pdf) == xml
+    text = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages)
+    for label, value in (("Steuernummer", tax_number), ("USt-IdNr.", vat_id)):
+        if value:
+            assert f"{label} · {value}" in text
+        else:
+            assert label not in text
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+@pytest.mark.parametrize(
+    ("tax_number", "vat_id"),
+    [("22/123/45678", None), (None, "DE123456788"), ("22/123/45678", "DE123456788")],
+)
+def test_steuerkennungsfoermige_namen_und_strassen_sind_adressdaten(
+    template: str, tax_number: str | None, vat_id: str | None
+) -> None:
+    snapshot = _with_identifiers(
+        _snapshot("standard", cancellation=False, iban=None), template, tax_number, vat_id
+    )
+    profile = snapshot.issuer.profile.model_copy(
+        update={"name": "Steuernummer · 22/123/45678", "street": "USt-IdNr. · DE123456788"}
+    )
+    customer = snapshot.request.customer.model_copy(
+        update={"name": "USt-IdNr. · DE123456788", "street": "Steuernummer · 22/123/45678"}
+    )
+    snapshot = snapshot.model_copy(
+        update={
+            "issuer": snapshot.issuer.model_copy(update={"profile": profile}),
+            "request": snapshot.request.model_copy(update={"customer": customer}),
+        }
+    )
+    xml = build_xml(snapshot)
+    assert check_xml(xml) == []
+    assert embedded_xml(assemble(render_invoice(snapshot), xml)) == xml
+
+
+def test_unvollstaendige_adresse_reicht_nicht_zum_ausblenden_einer_steuerzeile() -> None:
+    document = ET.fromstring(
+        "<CrossIndustryInvoice><SupplyChainTradeTransaction><ApplicableHeaderTradeAgreement>"
+        "<BuyerTradeParty><Name>Steuernummer · 22/123/45678</Name></BuyerTradeParty>"
+        "</ApplicableHeaderTradeAgreement></SupplyChainTradeTransaction></CrossIndustryInvoice>"
+    )
+    assert _header_blocks("Steuernummer·22/123/45678", document) == []
+
+
+@pytest.mark.parametrize("cancellation", [False, True])
+def test_ausstellername_wiederholt_das_gesamte_freitextfeld(cancellation: bool) -> None:
+    snapshot = _with_identifiers(
+        _snapshot("standard", cancellation=cancellation, iban=None), "modern", "22/123/45678", None
+    )
+    text = "Wort " * (4 if cancellation else 5) + "Steuernummer · 22/123/45678"
+    if snapshot.original:
+        label = "Stornogrund"
+        original = snapshot.original.model_copy(update={"reason": text})
+        snapshot = snapshot.model_copy(update={"original": original})
+    else:
+        label = "Referenz"
+        request = snapshot.request.model_copy(update={"external_reference": text})
+        snapshot = snapshot.model_copy(update={"request": request})
+    profile = snapshot.issuer.profile.model_copy(update={"name": f"{label} · {text}"})
+    issuer = snapshot.issuer.model_copy(update={"profile": profile})
+    snapshot = snapshot.model_copy(update={"issuer": issuer})
+    xml = build_xml(snapshot)
+    assert embedded_xml(assemble(render_invoice(snapshot), xml)) == xml
+
+
+@pytest.mark.parametrize(
+    ("template", "reference_words", "reason_words"),
+    [("classic", 15, 14), ("modern", 5, 4), ("minimal", 9, 6), ("plain", 11, 8)],
+)
+@pytest.mark.parametrize("cancellation", [False, True])
+def test_umgebrochene_referenz_und_stornogrund_sind_keine_steuerzeilen(
+    template: str, reference_words: int, reason_words: int, cancellation: bool
+) -> None:
+    snapshot = _with_identifiers(
+        _snapshot("standard", cancellation=cancellation, iban=None), template, "22/123/45678", None
+    )
+    label = "Steuernummer · 22/123/45678"
+    if snapshot.original:
+        original = snapshot.original.model_copy(update={"reason": "Wort " * reason_words + label})
+        snapshot = snapshot.model_copy(update={"original": original})
+    else:
+        request = snapshot.request.model_copy(
+            update={"external_reference": "Wort " * reference_words + label}
+        )
+        snapshot = snapshot.model_copy(update={"request": request})
+
+    pdf = render_invoice(snapshot)
+    lines = PdfReader(BytesIO(pdf)).pages[0].extract_text().splitlines()
+    assert sum(line.strip().startswith("Steuernummer ·") for line in lines) == 2
+    xml = build_xml(snapshot)
+    assert embedded_xml(assemble(pdf, xml)) == xml
+    # Without a matching XML field the continuation must still count as an extra tax line.
+    with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+        assemble(pdf, xml.replace(b"Wort ", b"Text ", 1))
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+@pytest.mark.parametrize("category", ["standard", "small_business"])
+def test_gruendung_ohne_steuerkennung_bleibt_vorschau(template: str, category: TaxCategory) -> None:
+    snapshot = _with_identifiers(
+        _snapshot(category, cancellation=False, iban=None), template, None, None
+    )
+    preview = Preview.model_validate(snapshot.model_dump(exclude={"number", "original"}))
+    pdf = render_preview(preview)
+    reader = PdfReader(BytesIO(pdf))
+    text = " ".join(page.extract_text() for page in reader.pages)
+    assert "ENTWURF" in text
+    assert "Steuerangaben fehlen · Entwurf" in text
+    assert "Steuernummer" not in text and "USt-IdNr." not in text
+    assert not reader.attachments
+    for render in (assert_supported, render_invoice, render_preview):
+        with pytest.raises(DocumentRenderError, match="no tax identifier"):
+            render(snapshot)
+    with pytest.raises(ValueError, match="no tax identifier"):
+        build_xml(snapshot)
+
+
+def test_hybridpruefung_erkennt_abweichende_umsatzsteuer_id() -> None:
+    snapshot = _with_identifiers(
+        _snapshot("standard", cancellation=False, iban=None), "classic", None, "DE123456788"
+    )
+    changed = _with_identifiers(snapshot, "classic", None, "DE987654321")
+    with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+        assemble(render_invoice(snapshot), build_xml(changed))
+
+
+@pytest.mark.parametrize("fehler", ["fehlt", "doppelt", "unbekannt", "ohne_schema", "leer"])
+def test_ungueltige_steuerregistrierungen_werden_abgewiesen(fehler: str) -> None:
+    root = ET.fromstring(build_xml(_snapshot("standard", cancellation=False, iban=None)))
+    seller = root.find(".//{*}SellerTradeParty")
+    assert seller is not None
+    registration = seller.find("{*}SpecifiedTaxRegistration")
+    assert registration is not None
+    identifier = registration.find("{*}ID")
+    assert identifier is not None
+    if fehler == "fehlt":
+        seller.remove(registration)
+    elif fehler == "doppelt":
+        seller.append(ET.fromstring(ET.tostring(registration)))
+    elif fehler == "unbekannt":
+        identifier.set("schemeID", "XX")
+    elif fehler == "ohne_schema":
+        del identifier.attrib["schemeID"]
+    else:
+        identifier.text = None
+    with pytest.raises(ValueError, match="seller tax registration"):
+        _visible_tax_identifiers(root)

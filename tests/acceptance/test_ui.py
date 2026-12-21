@@ -594,6 +594,7 @@ def test_form_settings_follow_profile_without_changing_scope(
     assert updated.is_success
     assert client.get(url, headers=proxy()).json() == {
         "scope": scope,
+        "founding_mode": False,
         "template": design,
         "default_tax_rate": None,
         **changes,

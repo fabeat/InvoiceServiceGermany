@@ -14,6 +14,8 @@ from invoices.database import PlatformEvent, key_digest
 from invoices.persistence.platforms import create_platform, register_company
 from invoices.platform_contracts import REGISTRATION_EXAMPLE, Registration
 
+from .test_attachments import _post
+from .test_draft_files import _large_pdf, _uuid_forms, _with_pdf
 from .ui_client import ORIGIN, PROVIDER, SECRET, CsrfMetadata, proxy
 
 
@@ -57,6 +59,44 @@ def auth(client: TestClient, root: str = "/ui", sub: str = "admin"):
     metadata.feed(page.text)
     assert metadata.token
     return proxy(sub) | {"Origin": ORIGIN, "X-CSRF-Token": metadata.token}
+
+
+@pytest.mark.parametrize("variant", range(4), ids=["lower", "upper", "compact", "compact-upper"])
+def test_plattform_oberflaeche_erkennt_uuid_varianten_bei_dateien(
+    admin_ui, invoice, monkeypatch, variant
+):
+    client, root = admin_ui
+    monkeypatch.setattr("invoices.documents.validation.check_pdfa", lambda _: None)
+    company = _uuid_forms(root.rsplit("/", 1)[1])[variant]
+    headers = auth(client, root, "other")
+    pdf = _large_pdf()
+    payload = _with_pdf(invoice)
+    created = _post(client, root + "/drafts", {"invoice": payload}, pdf, headers)
+    assert created.status_code == 201, created.text
+    draft_id = _uuid_forms(created.json()["id"])[variant]
+    prefix = "/ui/c/" + company
+    target = f"{prefix}/drafts/{draft_id}"
+    update = {"invoice": payload, "version": 1}
+    assert _post(client, target, update, pdf, headers | proxy("admin")).status_code == 403
+    updated = _post(client, target, update, pdf, headers)
+    assert updated.status_code == 200, updated.text
+    preview = _post(client, prefix + "/preview", payload, pdf, headers)
+    assert preview.status_code == 200, preview.text
+    assert _post(client, prefix + "/issue", payload, pdf, headers).status_code == 403
+    assert _post(client, prefix + "/issue/status", payload, pdf, headers).status_code == 413
+    issued = _post(
+        client,
+        prefix + "/issue",
+        payload,
+        pdf,
+        headers
+        | {
+            "X-Confirm": "issue",
+            "Idempotency-Key": str(uuid4()),
+            "X-Preview-Fingerprint": preview.headers["X-Preview-Fingerprint"],
+        },
+    )
+    assert issued.status_code == 200, issued.text
 
 
 def test_getrennte_unternehmen_und_tabs(admin_ui):

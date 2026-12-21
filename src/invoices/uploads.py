@@ -1,4 +1,4 @@
-"""Decode the optional multipart transport without persisting draft documents."""
+"""Decode the optional multipart transport for invoices and drafts."""
 
 from typing import Any
 
@@ -14,6 +14,7 @@ from invoices.contracts import (
     MAX_BODY_BYTES,
     AttachmentError,
     InvoiceRequest,
+    Record,
 )
 from invoices.errors import Problem
 
@@ -21,7 +22,7 @@ MAX_UPLOAD_BYTES = MAX_BODY_BYTES + MAX_ATTACHMENT_BYTES + 32 * 1024
 UPLOAD_PATHS = {"/v1/invoices", "/v1/invoices/preview", "/ui/preview", "/ui/issue"}
 
 
-def multipart_content(model: type[InvoiceRequest], example: str) -> dict[str, Any]:
+def multipart_content(model: type[Record], example: str) -> dict[str, Any]:
     """Describe the JSON text part and the files keyed by attachment ID."""
     return {
         "multipart/form-data": {

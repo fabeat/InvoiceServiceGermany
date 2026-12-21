@@ -16,10 +16,12 @@ class Element {
 
 let instance = 0;
 
-async function setup(locked = false) {
+async function setup(locked = false, initialTaxNumber = "22/123/45678") {
   const prefix = new Element({ name: "invoice_prefix", value: "RE", readOnly: locked });
   const name = new Element({ name: "name", value: "Beispielstudio GmbH" });
   const category = new Element({ name: "tax_category", value: "standard" });
+  const taxNumber = new Element({ name: "tax_number", value: initialTaxNumber });
+  const vatId = new Element({ name: "vat_id", value: "" });
   const number = new Element({ dataset: { year: "2031" } });
   const lock = new Element({ hidden: !locked });
   const alert = new Element({ hidden: true });
@@ -44,19 +46,20 @@ async function setup(locked = false) {
   };
   const profile = new Element({
     action: "/ui/issuer", dataset: { defaultTaxRate: "null" },
-    elements: { invoice_prefix: prefix, name, tax_category: category }
+    elements: { invoice_prefix: prefix, name, tax_category: category, tax_number: taxNumber, vat_id: vatId }
   });
+  profile.elements.namedItem = key => profile.elements[key];
   profile.querySelector = selector => selector === ".design-editor" ? design
     : selector === "[data-tax-rate]" ? tax : selector.includes('role="alert"') ? alert : status;
   profile.querySelectorAll = selector => selector.startsWith("[name]")
-    ? [prefix, name, category] : [];
+    ? [prefix, name, category, taxNumber, vatId] : [];
   const logo = new Element({ action: "/ui/issuer/logo", elements: { logo: { files: [{}] } } });
   logo.querySelector = () => new Element();
   logo.reset = () => {};
   const elements = {
     "issuer-form": profile, "logo-form": logo, "issuer-version": version,
     "issuer-conflict": conflict, "issuer-prefix-number": number, "issuer-prefix-lock": lock,
-    "logo-status": new Element()
+    "logo-status": new Element(), "issuer-tax-warning": new Element(), "issuer-founding-notice": new Element()
   };
   globalThis.document = {
     getElementById: id => elements[id],
@@ -70,6 +73,8 @@ async function setup(locked = false) {
       yield ["tax_category", category.value];
       yield ["payment_terms_days", "14"];
       yield ["iban", ""];
+      yield ["tax_number", taxNumber.value];
+      yield ["vat_id", vatId.value];
     }
   };
   const requests = [];
@@ -81,7 +86,7 @@ async function setup(locked = false) {
   await import(`../../src/invoices/ui/issuer.js?instance=${++instance}`);
   const submit = form => form.listeners.submit({ preventDefault() {}, currentTarget: form });
   return {
-    prefix, name, number, lock, alert, profile, logo, requests, submit,
+    prefix, name, number, lock, alert, profile, logo, requests, submit, taxNumber, vatId,
     respond(value) { response = value; }
   };
 }
@@ -119,6 +124,68 @@ test("Eine zwischenzeitliche Nummernvergabe sperrt nur das Präfix", async () =>
   const payload = JSON.parse(ui.requests[2].options.body);
   assert.equal(Object.hasOwn(payload, "invoice_prefix"), false);
   assert.equal(payload.name, "Neuer Beispielname");
+});
+
+test("Leere Steuerangaben werden beim Profilpatch ausdrücklich entfernt", async () => {
+  const ui = await setup();
+  ui.taxNumber.value = "";
+  ui.vatId.value = "de123456789";
+  ui.respond({ ok: true, body: {
+    version: 2, profile: { invoice_prefix: "RE", name: ui.name.value }, invoice_prefix_locked: false
+  } });
+  await ui.submit(ui.profile);
+  const payload = JSON.parse(ui.requests[0].options.body);
+  assert.equal(payload.tax_number, null);
+  assert.equal(payload.vat_id, "DE123456789");
+});
+
+test("Persönliche Steuer-ID und ungültige Umsatzsteuer-ID werden abgewiesen", async () => {
+  const ui = await setup();
+  ui.taxNumber.value = "12345678901";
+  await ui.submit(ui.profile);
+  assert.equal(ui.requests.length, 0);
+  assert.match(ui.alert.textContent, /persönliche Steuer-ID/);
+  ui.taxNumber.value = "";
+  ui.vatId.value = "DE12345678";
+  await ui.submit(ui.profile);
+  assert.equal(ui.requests.length, 0);
+  assert.match(ui.alert.textContent, /9 Ziffern/);
+});
+
+test("Neue Steuernummern folgen den zulässigen Formaten", async () => {
+  await setup();
+  const { normalizeTaxIdentifiers } = await import("../../src/invoices/ui/http.js");
+  for (const tax of ["22/123/45678", "123/456/78901", "123/4567/8901", "1234567890", "1234567890123", "22 / 123 / 45678"]) {
+    assert.equal(normalizeTaxIdentifiers({ tax_number: tax }, false).tax_number, tax.replaceAll(" ", ""));
+  }
+  for (const tax of ["12345678901", "123456789012", "12/3456/7890", "12345/67890", "22//123/45678"]) {
+    assert.throws(() => normalizeTaxIdentifiers({ tax_number: tax }, false));
+  }
+});
+
+test("Eine unveränderte alte Steuernummer wird ohne erneute Prüfung ausgelassen", async () => {
+  const ui = await setup(false, "12345/67890");
+  ui.name.value = "Neuer Beispielname";
+  ui.respond({ ok: true, body: {
+    version: 2, profile: { invoice_prefix: "RE", name: ui.name.value, tax_number: "12345/67890" },
+    invoice_prefix_locked: false
+  } });
+  await ui.submit(ui.profile);
+  assert.equal(Object.hasOwn(JSON.parse(ui.requests[0].options.body), "tax_number"), false);
+  ui.taxNumber.value = "12345/67891";
+  await ui.submit(ui.profile);
+  assert.equal(ui.requests.length, 1);
+  assert.match(ui.alert.textContent, /persönliche Steuer-ID/);
+});
+
+test("Nur eindeutige Entwurfskonflikte gelten als veralteter Stand", async () => {
+  await setup();
+  const { isDraftConflict } = await import("../../src/invoices/ui/http.js");
+  assert.equal(isDraftConflict({ status: 409, code: "draft_changed" }), true);
+  assert.equal(isDraftConflict({ status: 404, code: "draft_missing" }), true);
+  assert.equal(isDraftConflict({ status: 409, code: "invoice_conflict" }), false);
+  assert.equal(isDraftConflict({ status: 500, code: "draft_changed" }), false);
+  assert.equal(isDraftConflict(null), false);
 });
 
 test("Eine Logospeicherung übernimmt eine neue Sperre und verwirft den Präfixentwurf", async () => {
