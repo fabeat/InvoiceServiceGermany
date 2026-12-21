@@ -356,14 +356,50 @@ def test_contact_whitespace_contract(examples, key, value, valid):
                 model.model_validate(payload)
 
 
-@pytest.mark.parametrize("quantity", ["1", "1.0", "1.0000", "0.5", "2"])
-def test_lump_sum_requires_one(examples, quantity):
+@pytest.mark.parametrize(
+    "quantity", ["1", "1.0", "1.0000", "2", "999999.0000", "2.00", "0.5", "2.01", "1000000"]
+)
+def test_lump_sum_requires_whole_quantity(examples, quantity):
     data = json.loads((examples / "invoice.json").read_bytes())
     data["lines"][0].update(unit="LS", quantity=quantity)
-    valid = quantity.startswith("1")
+    valid = quantity not in {"0.5", "2.01", "1000000"}
     assert Draft202012Validator(InvoiceRequest.model_json_schema()).is_valid(data) == valid
     if valid:
         InvoiceRequest.model_validate(data)
     else:
         with pytest.raises(ValidationError):
             InvoiceRequest.model_validate(data)
+
+
+@pytest.mark.parametrize("value", [None, "0.01", "0.10", "1", "10.0", "99.99"])
+def test_optional_discount_keeps_undiscounted_snapshots_unchanged(examples, value):
+    data = json.loads((examples / "invoice.json").read_bytes())
+    data["lines"][0]["discount_percent"] = value
+    Draft202012Validator(InvoiceRequest.model_json_schema()).validate(data)
+    line = InvoiceRequest.model_validate(data).lines[0]
+    assert line.discount_percent == value
+    assert ("discount_percent" in line.model_dump()) == (value is not None)
+
+
+@pytest.mark.parametrize(
+    "value", [0, 10, True, "", "0", "0.00", "-1", "100", "1.123", "01", "1,5", "5\n", " 5"]
+)
+def test_discount_contract_rejects_invalid_values(examples, value):
+    data = json.loads((examples / "invoice.json").read_bytes())
+    data["lines"][0]["discount_percent"] = value
+    assert not Draft202012Validator(InvoiceRequest.model_json_schema()).is_valid(data)
+    with pytest.raises(ValidationError):
+        InvoiceRequest.model_validate(data)
+
+
+@pytest.mark.parametrize("discounts", [(), (0,), (-1,), (1, 2)])
+def test_calculated_discounts_require_a_complete_nonnegative_breakdown(discounts):
+    with pytest.raises(ValidationError):
+        CalculatedInvoice(
+            line_net_cents=(100,),
+            line_discount_cents=discounts,
+            net_cents=100,
+            tax_rate_percent=19,
+            tax_cents=19,
+            gross_cents=119,
+        )

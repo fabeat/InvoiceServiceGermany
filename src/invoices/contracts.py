@@ -340,11 +340,23 @@ class ServicePeriod(Record):
         return self
 
 
+_WHOLE_QUANTITY = re.compile(r"^[1-9][0-9]{0,5}(?:[.]0{1,4})?(?![\s\S])")
+type DiscountPercent = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=False,
+        pattern=re.compile(
+            r"^(?:[1-9][0-9]?(?:[.][0-9]{1,2})?|0[.](?:[1-9][0-9]?|0[1-9]))(?![\s\S])"
+        ),
+    ),
+]
+
+
 class InvoiceLine(Record):
     model_config = ConfigDict(
         json_schema_extra={
             "if": {"properties": {"unit": {"const": "LS"}}},
-            "then": {"properties": {"quantity": {"pattern": r"^1(?:[.]0{1,4})?$"}}},
+            "then": {"properties": {"quantity": {"pattern": _WHOLE_QUANTITY.pattern}}},
         }
     )
     description: Label = Field(
@@ -363,15 +375,21 @@ class InvoiceLine(Record):
         pattern=r"^(?:[1-9][0-9]{0,5}(?:\.[0-9]{1,4})?|0\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
         max_length=11,
     )
-    unit: Literal["HUR", "C62", "DAY", "LS"] = Field(
-        description="Einheit der Menge als Code für Stunden (HUR), Stück (C62), Tage (DAY) oder Pauschale (LS, immer Menge 1).",
-        examples=["HUR", "DAY", "LS"],
+    unit: Literal["HUR", "C62", "DAY", "LS", "WEE", "MON", "ANN", "KMT", "MIN"] = Field(
+        description="Stunden (HUR), Stück (C62), Tage (DAY), ganze Pauschalen (LS), Wochen (WEE), Monate (MON), Jahre (ANN), Kilometer (KMT) oder Minuten (MIN).",
+        examples=["HUR", "DAY", "LS", "MON"],
     )
     unit_net_cents: int = Field(
         description="Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen.",
         examples=[10000],
         ge=1,
         le=999999999,
+    )
+    discount_percent: DiscountPercent | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Optionaler Positionsrabatt von 0.01 bis 99.99 Prozent als Dezimaltext. Rabatt und verbleibender Nettobetrag müssen gerundet jeweils mindestens einen Cent betragen.",
+        examples=["10", "2.5"],
     )
     tax_category: TaxCategory = Field(
         description="Steuerkategorie der Position. Sie muss zum Ausstellerprofil passen.",
@@ -386,8 +404,8 @@ class InvoiceLine(Record):
 
     @model_validator(mode="after")
     def check_lump_sum(self) -> Self:
-        if self.unit == "LS" and not re.fullmatch(r"1(?:[.]0{1,4})?", self.quantity):
-            raise ValueError("A lump sum requires a quantity of one")
+        if self.unit == "LS" and not _WHOLE_QUANTITY.fullmatch(self.quantity):
+            raise ValueError("Lump sums require whole quantities")
         return self
 
 
@@ -564,6 +582,9 @@ class TaxGroup(Record):
 
 class CalculatedInvoice(Record):
     line_net_cents: tuple[int, ...]
+    line_discount_cents: tuple[Annotated[int, Field(ge=0)], ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     net_cents: int
     tax_cents: int
     gross_cents: int
@@ -578,6 +599,11 @@ class CalculatedInvoice(Record):
 
     @model_validator(mode="after")
     def check_rate_structure(self) -> Self:
+        if self.line_discount_cents is not None and (
+            len(self.line_discount_cents) != len(self.line_net_cents)
+            or not any(self.line_discount_cents)
+        ):
+            raise ValueError("Invalid line discounts")
         if self.tax_rate_percent is None:
             if (
                 not self.line_tax_rates
@@ -591,6 +617,10 @@ class CalculatedInvoice(Record):
         elif self.line_tax_rates is not None or self.tax_groups is not None:
             raise ValueError("Ambiguous tax breakdown")
         return self
+
+    @property
+    def discounts(self) -> tuple[int, ...]:
+        return self.line_discount_cents or (0,) * len(self.line_net_cents)
 
     @property
     def rates(self) -> tuple[str, ...]:

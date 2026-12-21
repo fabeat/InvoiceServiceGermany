@@ -200,11 +200,17 @@ prüfen.
 - `editor` kann zusätzlich eine Rechnung eingeben, die Vorlage wählen,
   die Vorschau prüfen und die Ausstellung bestätigen. Im Nummernfeld steht
   „Rechnungsnummer · VORSCHAU“. Die Vorschau reserviert keine Nummer.
-- Wählen Sie je Position **Stunden**, **Stück**, **Tage** oder **Pauschale**. Für einen halben
-  Tag tragen Sie als Menge `0,5` und als Einzelpreis den vollen Tagessatz ein.
-  Für Reisekosten oder einen Festpreis wählen Sie **Pauschale** und tragen
-  den Nettobetrag ein. Die Menge wird auf 1 gesetzt. Belege fügen Sie unter
-  **Anlagen** hinzu.
+- Wählen Sie je Position Stück, Minuten, Stunden, Tage, Wochen, Monate,
+  Jahre, Kilometer oder eine Pauschale. Für einen halben Tag tragen Sie
+  als Menge `0,5` und als Einzelpreis den vollen Tagessatz ein.
+- Bei **Pauschale** geben Sie eine ganze Anzahl und den Nettopreis je
+  Pauschale ein. Zwei Anfahrten zu je 50 € ergeben 100 € netto. Bei
+  Menge 1 steht im PDF „Pauschale“, bei Menge 2 „2 Pauschalen“.
+  Belege fügen Sie unter **Anlagen** hinzu.
+- **Rabatt (%)** gilt für die jeweilige Position. Lassen Sie das Feld leer
+  oder geben Sie einen Wert zwischen `0,01` und `99,99` ein. Bei 600 € netto
+  und `12,5` zieht der Dienst 75 € vor der Steuer ab. In der Vorschau sehen
+  Sie den Rabatt unter der Leistung und rechts den verbleibenden Nettobetrag.
 - Unter **Ausstellerprofil → Kontakt für Rückfragen** können Sie Name,
   E-Mail und Telefon einzeln hinterlegen. In einer Rechnung können Sie den
   Profilkontakt übernehmen, ausblenden oder für diesen Beleg ersetzen.

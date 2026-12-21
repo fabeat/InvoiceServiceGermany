@@ -102,7 +102,7 @@ Zum Ausprobieren ein separates Testunternehmen verwenden.
   - [GET /v1/issuers/{external_id}/smtp](#operation-51) · SMTP-Einstellungen lesen
   - [PUT /v1/issuers/{external_id}/smtp](#operation-52) · SMTP-Einstellungen ändern
 - **Modelle**
-  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Contact`](#modell-Contact) · [`ContactLabel`](#modell-ContactLabel) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`DraftInput`](#modell-DraftInput) · [`DraftPage`](#modell-DraftPage) · [`DraftSummary`](#modell-DraftSummary) · [`DraftUpdate`](#modell-DraftUpdate) · [`DraftVersion`](#modell-DraftVersion) · [`DraftView`](#modell-DraftView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template) · [`Version`](#modell-Version)
+  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Contact`](#modell-Contact) · [`ContactLabel`](#modell-ContactLabel) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`DiscountPercent`](#modell-DiscountPercent) · [`DraftInput`](#modell-DraftInput) · [`DraftPage`](#modell-DraftPage) · [`DraftSummary`](#modell-DraftSummary) · [`DraftUpdate`](#modell-DraftUpdate) · [`DraftVersion`](#modell-DraftVersion) · [`DraftView`](#modell-DraftView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template) · [`Version`](#modell-Version)
 
 ## Archivierung
 
@@ -2825,6 +2825,14 @@ Vorgaben Erlaubt `"queued"`, `"sending"`, `"retry"`, `"sent"`, `"unknown"`, `"fa
 
 Weitere Felder sind nicht erlaubt.
 
+<a id="modell-DiscountPercent"></a>
+
+### `DiscountPercent`
+
+Typ `string`
+
+Vorgaben Muster im OpenAPI-Vertrag
+
 <a id="modell-DraftInput"></a>
 
 ### `DraftInput`
@@ -2985,10 +2993,11 @@ Weitere Felder sind nicht erlaubt.
 | --- | --- | --- | --- | --- | --- |
 | `description` | [`Label`](#modell-Label) | Ja | Nein | Pflichtbezeichnung der abgerechneten Leistung, bis zu 160 Zeichen. | Beispiel `"Softwareentwicklung"` |
 | `details` | [`LineDetails`](#modell-LineDetails) | Nein | Ja | Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen. | Beispiel `"Import von Bestandsdaten\nAbgleich mit dem Kundenportal"` |
+| `discount_percent` | [`DiscountPercent`](#modell-DiscountPercent) | Nein | Ja | Optionaler Positionsrabatt von 0.01 bis 99.99 Prozent als Dezimaltext. Rabatt und verbleibender Nettobetrag müssen gerundet jeweils mindestens einen Cent betragen. | Beispiel `"10"`, `"2.5"` |
 | `quantity` | `string` | Ja | Nein | Positive Dezimalmenge als Zeichenfolge mit höchstens vier Nachkommastellen und Punkt als Dezimaltrennzeichen. | Höchstlänge `11` · Muster im OpenAPI-Vertrag · Beispiel `"32"` |
 | `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerkategorie der Position. Sie muss zum Ausstellerprofil passen. | Beispiel `"standard"` |
 | `tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard steht für 19 %, reduced für 7 %. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben. | Beispiel `"reduced"`, `"5.5"`, `"7.8"` |
-| `unit` | `string` | Ja | Nein | Einheit der Menge als Code für Stunden (HUR), Stück (C62), Tage (DAY) oder Pauschale (LS, immer Menge 1). | Erlaubt `"HUR"`, `"C62"`, `"DAY"`, `"LS"` · Beispiel `"HUR"`, `"DAY"`, `"LS"` |
+| `unit` | `string` | Ja | Nein | Stunden (HUR), Stück (C62), Tage (DAY), ganze Pauschalen (LS), Wochen (WEE), Monate (MON), Jahre (ANN), Kilometer (KMT) oder Minuten (MIN). | Erlaubt `"HUR"`, `"C62"`, `"DAY"`, `"LS"`, `"WEE"`, `"MON"`, `"ANN"`, `"KMT"`, `"MIN"` · Beispiel `"HUR"`, `"DAY"`, `"LS"`, `"MON"` |
 | `unit_net_cents` | `integer` | Ja | Nein | Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen. | Minimum `1.0` · Maximum `999999999.0` · Beispiel `10000` |
 
 Weitere Felder sind nicht erlaubt.

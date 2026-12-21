@@ -278,3 +278,98 @@ def test_kleinunternehmer_duerfen_keine_steuerangabe_setzen(auftrag, aussteller,
         calculate(auftrag.model_copy(update={"lines": [position]}), aussteller)
     assert fehler.value.line_index == 0
     assert fehler.value.field == "tax_rate"
+
+
+def test_positionsrabatte_und_steuergruppen_werden_getrennt_gerundet(auftrag, aussteller):
+    position = auftrag.lines[0]
+    positionen = [
+        position.model_copy(
+            update={"quantity": "0.5", "unit_net_cents": 101, "discount_percent": "50"}
+        ),
+        position.model_copy(update={"quantity": "1", "unit_net_cents": 25}),
+        position.model_copy(
+            update={
+                "quantity": "1",
+                "unit_net_cents": 101,
+                "discount_percent": "12.50",
+                "tax_rate": "reduced",
+            }
+        ),
+        position.model_copy(
+            update={
+                "quantity": "1",
+                "unit_net_cents": 10,
+                "discount_percent": "5",
+                "tax_rate": "reduced",
+            }
+        ),
+    ]
+    with localcontext() as kontext:
+        kontext.prec = 2
+        kontext.rounding = ROUND_DOWN
+        kontext.traps[Inexact] = True
+        ergebnis = calculate(auftrag.model_copy(update={"lines": positionen}), aussteller)
+    assert ergebnis.line_discount_cents == (26, 0, 13, 1)
+    assert ergebnis.line_net_cents == (25, 25, 88, 9)
+    assert ergebnis.groups == (
+        TaxGroup(rate_percent="19", net_cents=50, tax_cents=10),
+        TaxGroup(rate_percent="7", net_cents=97, tax_cents=7),
+    )
+    assert (ergebnis.net_cents, ergebnis.tax_cents, ergebnis.gross_cents) == (147, 17, 164)
+
+
+@pytest.mark.parametrize(
+    ("betrag", "rabatt", "rabatt_cent", "netto_cent"),
+    [(5000, "0.01", 1, 4999), (10000, "99.99", 9999, 1), (100, "0.50", 1, 99)],
+)
+def test_rabattgrenzen_und_kleinunternehmer(
+    auftrag, aussteller, betrag, rabatt, rabatt_cent, netto_cent
+):
+    aussteller = aussteller.model_copy(update={"tax_category": "small_business"})
+    position = auftrag.lines[0].model_copy(
+        update={
+            "quantity": "1",
+            "unit_net_cents": betrag,
+            "tax_category": "small_business",
+            "discount_percent": rabatt,
+        }
+    )
+    ergebnis = calculate(auftrag.model_copy(update={"lines": [position]}), aussteller)
+    assert ergebnis.line_discount_cents == (rabatt_cent,)
+    assert ergebnis.line_net_cents == (netto_cent,)
+    assert (ergebnis.net_cents, ergebnis.tax_cents, ergebnis.gross_cents) == (
+        netto_cent,
+        0,
+        netto_cent,
+    )
+
+
+@pytest.mark.parametrize(("betrag", "rabatt"), [(4999, "0.01"), (5000, "99.99"), (1, "50")])
+def test_rabatt_muss_nach_rundung_positiven_restnettobetrag_lassen(
+    auftrag, aussteller, betrag, rabatt
+):
+    position = auftrag.lines[0].model_copy(
+        update={"quantity": "1", "unit_net_cents": betrag, "discount_percent": rabatt}
+    )
+    with pytest.raises(InvalidLines) as fehler:
+        calculate(auftrag.model_copy(update={"lines": [auftrag.lines[0], position]}), aussteller)
+    assert fehler.value.line_index == 1
+    assert fehler.value.field == "discount_percent"
+
+
+@pytest.mark.parametrize(
+    "rabatt", ["0", "0.00", "100", "100.00", "-1", "1.001", "01", "1e1", "NaN", "", " 5", 5]
+)
+def test_ungueltige_ungepruefte_rabatte_werden_abgewiesen(auftrag, aussteller, rabatt):
+    position = auftrag.lines[0].model_copy(update={"discount_percent": rabatt})
+    with pytest.raises(InvalidLines) as fehler:
+        calculate(auftrag.model_copy(update={"lines": [position]}), aussteller)
+    assert fehler.value.line_index == 0
+    assert fehler.value.field == "discount_percent"
+
+
+def test_ohne_rabatt_bleibt_die_bisherige_darstellung_erhalten(auftrag, aussteller):
+    ergebnis = calculate(auftrag, aussteller)
+    assert ergebnis.line_discount_cents is None
+    assert "line_discount_cents" not in ergebnis.model_dump()
+    assert "discount_percent" not in auftrag.lines[0].model_dump()

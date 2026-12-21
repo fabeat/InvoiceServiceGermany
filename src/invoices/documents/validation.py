@@ -1,5 +1,5 @@
 import subprocess
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,7 +13,7 @@ from pypdf.generic import StreamObject
 from saxonche import PySaxonProcessor
 
 from invoices.documents.facturx_adapter import check_xsd, generate
-from invoices.documents.units import display_quantity, quantity_unit_label
+from invoices.documents.units import display_quantity
 
 RULES = Path(facturx.__file__).parent / "xsd_and_schematron/facturx-en16931/FACTUR-X_EN16931.xslt"
 
@@ -94,9 +94,33 @@ def _visible_lines(document: ET.Element) -> str:
         net = line.findtext(".//{*}LineTotalAmount")
         if not name or quantity is None or not quantity.text or not price or not net or not rate:
             raise ValueError("Missing line item")
-        unit = quantity_unit_label(quantity.attrib["unitCode"], quantity.text)
-        count = display_quantity(quantity.attrib["unitCode"], quantity.text)
-        rows.append(f"{name}{details}{count}{unit}{_amount(price)}€{_amount(net)}€")
+        amount = display_quantity(quantity.attrib["unitCode"], quantity.text)
+        allowances = line.findall(
+            "./{*}SpecifiedLineTradeSettlement/{*}SpecifiedTradeAllowanceCharge"
+        )
+        if len(allowances) > 1:
+            raise ValueError("Invalid line allowance")
+        discount = ""
+        if allowances:
+            allowance = allowances[0]
+            indicator = allowance.findtext("{*}ChargeIndicator/{*}Indicator")
+            percent = allowance.findtext("{*}CalculationPercent")
+            basis = allowance.findtext("{*}BasisAmount")
+            value = allowance.findtext("{*}ActualAmount")
+            reason = allowance.findtext("{*}Reason")
+            if (
+                indicator not in {"false", "0"}
+                or not percent
+                or not basis
+                or not value
+                or reason != "Rabatt"
+            ):
+                raise ValueError("Invalid line allowance")
+            with localcontext(Context(prec=40)):
+                if Decimal(basis) != Decimal(net) + Decimal(value):
+                    raise ValueError("Invalid line allowance basis")
+            discount = f"Rabatt · {_rate(percent)} % · −{_amount(value)} €"
+        rows.append(f"{name}{details}{discount}{amount}{_amount(price)}€{_amount(net)}€")
         if mixed:
             rows.append(f"USt. {_rate(rate)} %")
     return "".join(rows)

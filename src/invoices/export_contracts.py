@@ -82,6 +82,7 @@ class ExportEntry:
     service_end: date
     totals: CalculatedInvoice
     related_number: str | None
+    discount_rates: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True)

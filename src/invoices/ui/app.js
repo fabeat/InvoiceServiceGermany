@@ -2,6 +2,23 @@ import { createDesign } from "./design.js";
 import { bindCodepointLimits, fieldLabel, isDraftConflict, postDraft, postInvoice, postJson, RequestError, restoreDraftAttachments, showMessage } from "./http.js";
 import { createTaxRate, validRate } from "./tax-rate.js";
 
+const lineUnits = ["HUR", "C62", "DAY", "WEE", "MON", "ANN", "KMT", "MIN", "LS"];
+
+export function validQuantity(value, unit) {
+  if (typeof value !== "string") return false;
+  if (unit === "LS") return /^[1-9][0-9]{0,5}(?:\.0{1,4})?(?![\s\S])/.test(value);
+  return /^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,4})?(?![\s\S])/.test(value) && /[1-9]/.test(value);
+}
+
+export function validDiscount(value) {
+  return typeof value === "string" &&
+    /^(?:[1-9][0-9]?(?:\.[0-9]{1,2})?|0\.(?:[1-9][0-9]?|0[1-9]))(?![\s\S])/.test(value);
+}
+
+function decimalInput(value) {
+  return value.trim().replace(",", ".");
+}
+
 const uiRoot = document.body.dataset.uiRoot;
 
 function goToInvoice(view) {
@@ -465,6 +482,17 @@ if (invoiceForm) {
       .find(input => input.dataset.field === name) || null;
   }
 
+  function pathForInput(input) {
+    if (input.dataset.field) return input.dataset.field;
+    if (contactPath(input)) return contactPath(input);
+    if (input.hasAttribute("data-design-accent")) return "template.accent";
+    if (!input.dataset.line) return null;
+    const index = Array.from(lines.querySelectorAll(".line-item")).indexOf(input.closest(".line-item"));
+    const field = input.dataset.line === "price" ? "unit_net_cents" :
+      input.dataset.line.startsWith("tax_rate_") ? "tax_rate" : input.dataset.line;
+    return index < 0 ? null : `body.lines.${index}.${field}`;
+  }
+
   function clearEditorError() {
     if (errorTarget) {
       errorTarget.removeAttribute("aria-invalid");
@@ -660,29 +688,18 @@ if (invoiceForm) {
     const values = {
       description: line.description ?? "",
       details: line.details ?? "",
-      quantity: line.quantity ?? "1",
+      quantity: line.quantity?.replace(".", ",") ?? "1",
       unit: line.unit ?? "",
+      discount_percent: line.discount_percent?.replace(".", ",") ?? "",
       price: line.unit_net_cents ? (`${Math.floor(line.unit_net_cents / 100)},${String(line.unit_net_cents % 100).padStart(2, "0")}`) : ""
     };
     Object.entries(values).forEach(([name, value]) => { item.querySelector(`[data-line="${name}"]`).value = value; });
     const unit = item.querySelector('[data-line="unit"]');
-    const quantity = item.querySelector('[data-line="quantity"]');
-    let previousUnit = unit.value;
-    let previousQuantity = null;
     function updateUnit() {
       const lumpSum = unit.value === "LS";
-      if (lumpSum && previousUnit !== "LS") {
-        previousQuantity = quantity.value;
-        quantity.value = "1";
-        quantity.setCustomValidity("");
-      } else if (!lumpSum && previousUnit === "LS" && previousQuantity !== null) {
-        quantity.value = previousQuantity;
-        quantity.setCustomValidity("");
-      }
-      quantity.readOnly = lumpSum;
       item.querySelector("[data-line-quantity-help]").hidden = !lumpSum;
-      item.querySelector("[data-line-price-label]").textContent = lumpSum ? "Pauschalpreis netto (€)" : "Einzelpreis netto (€)";
-      previousUnit = unit.value;
+      item.querySelector("[data-line-price-label]").textContent = lumpSum ? "Preis je Pauschale netto (€)" : "Einzelpreis netto (€)";
+      validateLineInputs(item);
     }
     updateUnit();
     unit.addEventListener("change", updateUnit);
@@ -751,19 +768,36 @@ if (invoiceForm) {
     return "";
   }
 
+  function validateLineInputs(item) {
+    const quantity = item.querySelector('[data-line="quantity"]');
+    const unit = item.querySelector('[data-line="unit"]').value;
+    const discount = item.querySelector('[data-line="discount_percent"]');
+    const amount = decimalInput(quantity.value);
+    const percent = decimalInput(discount.value);
+    quantity.setCustomValidity(amount && !validQuantity(amount, unit)
+      ? unit === "LS" ? "Bitte geben Sie eine ganze Anzahl von 1 bis 999.999 Pauschalen ein."
+        : "Bitte geben Sie eine positive Menge mit höchstens vier Nachkommastellen ein." : "");
+    discount.setCustomValidity(percent && !validDiscount(percent)
+      ? "Bitte geben Sie einen Rabatt von 0,01 bis 99,99 % mit höchstens zwei Nachkommastellen ein." : "");
+  }
+
   function readForm(allowBlank = false) {
     const get = name => invoiceForm.querySelector(`[data-field="${name}"]`).value.trim();
     const entries = Array.from(lines.querySelectorAll(".line-item")).map((item, index) => {
       const field = name => item.querySelector(`[data-line="${name}"]`);
       const quantity = field("quantity");
-      const normalized = quantity.value.trim().replace(",", ".");
-      if (field("unit").value === "LS" && !/^1(?:\.0{1,4})?$/.test(normalized)) {
-        throw new RequestError("Für eine Pauschale muss die Menge 1 sein.", 422, "invalid_input", `body.lines.${index}.quantity`);
-      }
-      if (!allowBlank && (!/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,4})?$/.test(normalized) || !/[1-9]/.test(normalized))) {
-        quantity.setCustomValidity("Bitte geben Sie eine positive Menge mit höchstens vier Nachkommastellen ein.");
+      const normalized = decimalInput(quantity.value);
+      const unit = field("unit").value;
+      if (!allowBlank && !validQuantity(normalized, unit)) {
+        validateLineInputs(item);
         quantity.reportValidity();
-        throw new RequestError("Bitte prüfen Sie die Mengen der Positionen.", 422, "invalid_input", `body.lines.${index}.quantity`);
+        throw new RequestError(quantity.validationMessage || "Bitte prüfen Sie die Mengen der Positionen.", 422, "invalid_input", `body.lines.${index}.quantity`);
+      }
+      const discount = decimalInput(field("discount_percent").value);
+      if (!allowBlank && discount && !validDiscount(discount)) {
+        validateLineInputs(item);
+        field("discount_percent").reportValidity();
+        throw new RequestError("Bitte prüfen Sie den Rabatt der Position.", 422, "invalid_input", `body.lines.${index}.discount_percent`);
       }
       const details = field("details").value;
       const error = detailsError(details);
@@ -779,8 +813,9 @@ if (invoiceForm) {
         description: field("description").value.trim(),
         ...(details.trim() ? { details } : {}),
         quantity: normalized,
-        unit: field("unit").value,
+        unit,
         unit_net_cents: parsePrice(field("price"), allowBlank, index),
+        ...(discount ? { discount_percent: discount } : {}),
         tax_category: taxCategory,
         ...(rate !== null ? { tax_rate: rate } : item.dataset.explicitNullRate && taxCategory === "standard" ? { tax_rate: null } : {})
       };
@@ -810,19 +845,23 @@ if (invoiceForm) {
     };
   }
 
-  function readJson() {
+  function readJson(forEditing = false) {
     const data = JSON.parse(jsonInput.value);
     if (data && typeof data === "object" && Object.hasOwn(data, "attachments")) {
       throw new RequestError("Bitte verwalten Sie Anlagen über die Dateiauswahl. Entfernen Sie das Feld attachments aus der JSON-Eingabe.", 422, "invalid_input", "json");
     }
-    if (Array.isArray(data?.lines) && data.lines.some(line => line?.unit === "LS" &&
-        (typeof line.quantity !== "string" || !/^1(?:\.0{1,4})?$/.test(line.quantity)))) {
-      throw new RequestError("Für eine Pauschale muss die Menge 1 sein.", 422, "invalid_input", "json");
+    if (!forEditing && Array.isArray(data?.lines) && data.lines.some(line => line?.unit === "LS" && !validQuantity(line.quantity, "LS"))) {
+      throw new RequestError("Bitte geben Sie für Pauschalen eine ganze Anzahl von 1 bis 999.999 ein.", 422, "invalid_input", "json");
+    }
+    if (!forEditing && Array.isArray(data?.lines) && data.lines.some(line => line?.discount_percent != null && !validDiscount(line.discount_percent))) {
+      throw new RequestError("Bitte geben Sie Rabatte als Dezimaltext von 0.01 bis 99.99 mit Punkt ein.", 422, "invalid_input", "json");
     }
     return data;
   }
 
   function fillForm(data) {
+    // Text inputs can preserve incomplete numbers, but strip line breaks on assignment.
+    const editableNumber = value => typeof value === "string" && !/[\r\n]/.test(value);
     const keys = (value, allowed) => value && typeof value === "object" && !Array.isArray(value) &&
       Object.keys(value).every(key => allowed.includes(key));
     const validContact = value => value == null || (keys(value, contactKeys) &&
@@ -854,12 +893,11 @@ if (invoiceForm) {
           !(typeof template.accent === "string" && /^#[0-9a-f]{6}$/i.test(template.accent))) ||
         data.customer.country !== "DE" || !["business", "private"].includes(data.customer.capacity) ||
         !Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 100 ||
-        !data.lines.every(line => keys(line, ["description", "details", "quantity", "unit", "unit_net_cents", "tax_category", "tax_rate"]) &&
+        !data.lines.every(line => keys(line, ["description", "details", "quantity", "unit", "unit_net_cents", "discount_percent", "tax_category", "tax_rate"]) &&
           typeof line.description === "string" &&
           (line.details == null || (typeof line.details === "string" && line.details.trim() && !detailsError(line.details))) &&
-          typeof line.quantity === "string" &&
-          ["HUR", "C62", "DAY", "LS"].includes(line.unit) &&
-          (line.unit !== "LS" || /^1(?:\.0{1,4})?$/.test(line.quantity)) && line.tax_category === taxCategory &&
+          lineUnits.includes(line.unit) && editableNumber(line.quantity) &&
+          (line.discount_percent == null || editableNumber(line.discount_percent)) && line.tax_category === taxCategory &&
           (line.tax_rate == null || (taxCategory === "standard" && validRate(line.tax_rate))) &&
           Number.isSafeInteger(line.unit_net_cents) && line.unit_net_cents >= 0 && line.unit_net_cents <= 999999999) ||
         (days != null && (!Number.isInteger(days) || days < 0 || days > 365))) {
@@ -884,7 +922,7 @@ if (invoiceForm) {
       if (next === "json") {
         jsonInput.value = JSON.stringify(readForm(true), null, 2);
       } else {
-        const data = readJson();
+        const data = readJson(true);
         if (Array.isArray(data?.lines) && data.lines.some(line => line?.tax_category !== taxCategory)) {
           const current = revision;
           try {
@@ -948,7 +986,7 @@ if (invoiceForm) {
         const invalid = Array.from(fields.querySelectorAll("input, select, textarea"))
           .find(input => !input.checkValidity());
         if (invalid) {
-          showEditorError(invalid.validationMessage || "Bitte prüfen Sie die Eingabedaten.", invalid.dataset.field || contactPath(invalid));
+          showEditorError(invalid.validity.customError ? invalid.validationMessage : "Bitte prüfen Sie die Eingabedaten.", pathForInput(invalid));
           invalid.reportValidity();
           return;
         }
@@ -1051,6 +1089,9 @@ if (invoiceForm) {
       event.target.setCustomValidity("");
     }
     if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
+    if (["quantity", "unit", "discount_percent"].includes(event.target.dataset.line)) {
+      validateLineInputs(event.target.closest(".line-item"));
+    }
     markEdited();
   }
   invoiceForm.addEventListener("input", onEdit);
@@ -1079,11 +1120,8 @@ if (invoiceForm) {
       const inputs = Array.from(fields.querySelectorAll("input, select, textarea"));
       const invalid = inputs.find(input => !input.checkValidity());
       if (invalid) {
-        const path = invalid.dataset.field || contactPath(invalid) || (invalid.hasAttribute("data-design-accent") ? "template.accent" : null) ||
-          (invalid.dataset.line &&
-            `body.lines.${Array.from(lines.querySelectorAll(".line-item")).indexOf(invalid.closest(".line-item"))}.${invalid.dataset.line === "price" ? "unit_net_cents" : invalid.dataset.line}`);
         const isDetails = invalid.dataset.line === "details";
-        showEditorError(isDetails ? invalid.validationMessage : "Bitte prüfen Sie die Eingabedaten.", path);
+        showEditorError(invalid.validity.customError ? invalid.validationMessage : "Bitte prüfen Sie die Eingabedaten.", pathForInput(invalid));
         if (!isDetails) invalid.reportValidity();
         return;
       }

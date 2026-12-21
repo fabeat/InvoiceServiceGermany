@@ -99,8 +99,9 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
         _ram(note, "Content", f"Stornogrund: {snapshot.original.reason}")
 
     transaction = ET.SubElement(root, "rsm:SupplyChainTradeTransaction")
-    for index, (line, net, rate) in enumerate(
-        zip(request.lines, totals.line_net_cents, totals.rates, strict=True), start=1
+    for index, (line, net, rate, discount) in enumerate(
+        zip(request.lines, totals.line_net_cents, totals.rates, totals.discounts, strict=True),
+        start=1,
     ):
         item = _ram(transaction, "IncludedSupplyChainTradeLineItem")
         _ram(_ram(item, "AssociatedDocumentLineDocument"), "LineID", str(index))
@@ -121,6 +122,14 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
         _ram(tax, "TypeCode", "VAT")
         _ram(tax, "CategoryCode", category)
         _ram(tax, "RateApplicablePercent", rate)
+        if line.discount_percent is not None:
+            allowance = _ram(settlement, "SpecifiedTradeAllowanceCharge")
+            indicator = _ram(allowance, "ChargeIndicator")
+            ET.SubElement(indicator, "udt:Indicator").text = "false"
+            _ram(allowance, "CalculationPercent", line.discount_percent)
+            _ram(allowance, "BasisAmount", _money(net + discount))
+            _ram(allowance, "ActualAmount", _money(discount))
+            _ram(allowance, "Reason", "Rabatt")
         _ram(
             _ram(settlement, "SpecifiedTradeSettlementLineMonetarySummation"),
             "LineTotalAmount",

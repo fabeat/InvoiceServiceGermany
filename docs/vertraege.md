@@ -132,15 +132,30 @@ und ihre Stornos behalten die Kontakte der ursprünglichen Rechnung.
 
 ### Positionen
 
-`lines[].unit` gibt die Einheit an. Erlaubt sind `HUR` für Stunden, `C62` für
-Stück, `DAY` für Tage und `LS` für eine Pauschale. Für einen halben Tag zu einem Tagessatz von 800 €
+`lines[].unit` gibt die Einheit an.
+
+| Code | Einheit | Beispielmenge |
+| --- | --- | --- |
+| `C62` | Stück | `"3"` |
+| `MIN` | Minuten | `"45"` |
+| `HUR` | Stunden | `"1.5"` |
+| `DAY` | Tage | `"0.5"` |
+| `WEE` | Wochen | `"2"` |
+| `MON` | Monate | `"3"` |
+| `ANN` | Jahre | `"1"` |
+| `KMT` | Kilometer | `"32.5"` |
+| `LS` | ganze Pauschalen | `"2"` |
+
+Für einen halben Tag zu einem Tagessatz von 800 €
 netto verwendet die Position `"quantity": "0.5"`, `"unit": "DAY"` und
 `"unit_net_cents": 80000`. Der Nettobetrag beträgt 400 €. Die Menge ist
 unabhängig vom Leistungszeitraum und wird nicht in Stunden umgerechnet.
 
-Für eine Pauschale wie „Reisekosten gemäß Anlage“ ist die Menge immer
-`"1"`. Der Einzelpreis entspricht dem gesamten Nettopreis der Position.
-Die API lehnt davon abweichende Mengen ab. Eine Anlage wird bei Bedarf
+Für Pauschalen sind ganze Mengen von 1 bis 999999 möglich, auch als
+`"2.00"`. Der Einzelpreis ist der Nettopreis **je Pauschale**. Für
+einen Gesamtpreis wie „Reisekosten gemäß Anlage“ setzen Sie die Menge auf
+`"1"`. Im PDF entfällt dann die Ziffer, im XML bleibt sie erhalten.
+Eine Anlage wird bei Bedarf
 getrennt über den [Multipart-Auftrag](anlagen.md) ergänzt.
 
 ```json
@@ -161,6 +176,25 @@ das JSON im Multipart-Feld `invoice` sowie je Anlagen-ID ein Dateifeld.
 Originalnamen, Reihenfolge und Quellbytes müssen bei der Wiederholung gleich
 bleiben. Ohne Dateien genügt JSON. Grenzen, Konvertierung und vollständige
 Aufrufe stehen in der [Anlagenanleitung](anlagen.md).
+
+### Positionsrabatt
+
+`lines[].discount_percent` ist ein optionaler Dezimaltext mit Punkt und
+bis zu zwei Nachkommastellen von `"0.01"` bis `"99.99"`. Ohne Rabatt das
+Feld weglassen oder `null` senden. Die Angabe gilt für den gesamten
+Positionswert vor Steuer. Der Dienst rundet zuerst Menge mal Einzelpreis
+und anschließend den Rabatt auf diesen Wert kaufmännisch auf Cent.
+Rabatt und verbleibender Nettobetrag müssen jeweils mindestens einen Cent
+betragen. Andernfalls meldet die Vorschau oder Ausstellung HTTP 422 mit
+`invalid_lines` am Rabattfeld. Die Steuer wird je Satz auf die Summe
+der rabattierten Nettobeträge berechnet.
+
+Im [Beispiel](../examples/discounts.json) ergeben drei Monate zu je 200 €
+abzüglich 12,5 % Rabatt 525 € netto. Zwei Anfahrten zu je 50 € ergeben
+weitere 100 €. Bei 19 % Umsatzsteuer sind das insgesamt 743,75 € brutto.
+Im XML bleibt der Einzelpreis erhalten. Der Nachlass steht mit Basis,
+Prozentsatz, Betrag und Grund in `SpecifiedTradeAllowanceCharge` der
+jeweiligen Position. Ein Vollstorno übernimmt diese Angaben.
 
 ## Rechnungspräfix
 
@@ -233,6 +267,12 @@ Die eingebundene Factur-X-Prüfung 7.10 rundet für einen Zweig der Regel
 und mindestens 50 Cent Steuer je Gruppe lehnt der Dienst die Vorschau und
 Ausstellung deshalb vor der Nummernvergabe mit HTTP 422 (`invalid_lines`) ab.
 Der Fehler verweist auf die erste Position der betroffenen Gruppe.
+
+Bei extrem hohen Rechnungssummen kann die Summenprüfung von Factur-X 7.10
+auch centgenau berechnete Beträge zurückweisen. Ein reproduzierbarer Fall
+sind zehn Positionen mit jeweils 999 999 Einheiten zu je 9.999.999,99 €.
+Die Vorschau kann gelingen, während die XML-Prüfung bei der Ausstellung
+mit `BR-CO-10` scheitert. Der Dienst gibt dann kein Original aus.
 
 Bei gemischten Sätzen steht der Prozentsatz im PDF neben dem Nettobetrag
 jeder Position. Bei einem einheitlichen Satz steht er im Summenblock.

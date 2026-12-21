@@ -108,16 +108,18 @@
     </aside>
   </div>
   {% if snapshot %}
+  {% set discounts = snapshot.totals.line_discount_cents|default(none) %}
   <section class="panel positions-panel">
     <div class="panel-heading"><div><h2>Positionen</h2><p>Angaben aus dem gespeicherten Auftrag</p></div></div>
     <div class="table-scroll"><table>
-      <thead><tr><th scope="col">Bezeichnung</th><th scope="col">Menge</th><th scope="col">Einheit</th><th scope="col">Steuersatz</th><th scope="col" class="amount">Netto</th></tr></thead>
+      <thead><tr><th scope="col">Bezeichnung</th><th scope="col">Menge</th><th scope="col">Einheit</th>{% if discounts %}<th scope="col">Rabatt</th>{% endif %}<th scope="col">Steuersatz</th><th scope="col" class="amount">Netto</th></tr></thead>
       <tbody>
         {% for line in snapshot.request.lines %}
         <tr>
           <td class="position-text"><strong>{{ line.description }}</strong>{% if line.details is defined and line.details %}<div class="position-details">{{ line.details }}</div>{% endif %}</td>
-          <td data-label="Menge">{{ line.quantity }}</td>
-          <td data-label="Einheit">{% if line.unit == 'HUR' %}Stunden{% elif line.unit == 'C62' %}Stück{% elif line.unit == 'DAY' %}{{ quantity_unit_label('DAY', line.quantity) }}{% elif line.unit == 'LS' %}Pauschale{% else %}Unbekannte Einheit{% endif %}</td>
+          <td data-label="Menge">{{ line.quantity | replace('.', ',') }}</td>
+          <td data-label="Einheit">{% if line.unit == 'HUR' %}Stunden{% elif line.unit == 'C62' %}Stück{% elif line.unit in ['DAY', 'WEE', 'MON', 'ANN', 'KMT', 'MIN', 'LS'] %}{{ quantity_unit_label(line.unit, line.quantity) }}{% else %}Unbekannte Einheit{% endif %}</td>
+          {% if discounts %}<td data-label="Rabatt">{% if discounts[loop.index0] and line.discount_percent is defined and line.discount_percent %}{{ line.discount_percent | replace('.', ',') }} % ({{ (discounts[loop.index0] if invoice.original_id else 0 - discounts[loop.index0])|money }}){% else %}–{% endif %}</td>{% endif %}
           <td data-label="Steuersatz">{{ snapshot.totals.rates[loop.index0] | replace('.', ',') }} %</td>
           <td class="amount nowrap" data-label="Netto">{{ (0 - snapshot.totals.line_net_cents[loop.index0] if invoice.original_id else snapshot.totals.line_net_cents[loop.index0])|money }}</td>
         </tr>

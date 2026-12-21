@@ -92,6 +92,7 @@ def _summary() -> ExportSummary:
 def _original(
     *,
     category: TaxCategory = "standard",
+    discount: str | None = None,
     cancellation: bool = False,
     replacement: bool = False,
     reference: str | None = "Auftrag 42",
@@ -130,6 +131,7 @@ def _original(
                 quantity="1",
                 unit="HUR",
                 unit_net_cents=10001,
+                discount_percent=discount,
                 tax_category=category,
             )
         ],
@@ -146,6 +148,7 @@ def _original(
             }
         ),
         totals=totals,
+        discount_rates=(discount,) if discount else (),
     )
     snapshot = IssuanceSnapshot(
         issuer=IssuerSnapshot(issuer_id=_ISSUER, version=1, profile=profile),
@@ -161,6 +164,28 @@ def _original(
         else None,
     )
     return ET.fromstring(build_xml(snapshot)), entry
+
+
+@pytest.mark.parametrize(
+    "field", ["Indicator", "BasisAmount", "ActualAmount", "CalculationPercent", "missing", "extra"]
+)
+def test_export_prueft_positionsrabatte_auch_bei_gleicher_summe(field: str) -> None:
+    document, entry = _original(discount="12.50")
+    check_export_values(document, entry)
+    parent = document.find(".//{*}SpecifiedLineTradeSettlement")
+    assert parent is not None
+    allowance = parent.find("{*}SpecifiedTradeAllowanceCharge")
+    assert allowance is not None
+    if field == "missing":
+        parent.remove(allowance)
+    elif field == "extra":
+        parent.append(allowance)
+    else:
+        element = allowance.find(".//{*}" + field)
+        assert element is not None
+        element.text = "true" if field == "Indicator" else "0.01"
+    with pytest.raises(ValueError, match="Export values"):
+        check_export_values(document, entry)
 
 
 def test_archiv_enthaelt_originale_csv_und_geprueftes_manifest() -> None:

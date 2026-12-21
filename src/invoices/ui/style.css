@@ -242,7 +242,7 @@ tbody tr:hover { background: #f8faf3; }
 @media (min-width: 760px) {
   .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .form-grid .span-all { grid-column: span 2; }
-  .line-item .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .line-item .form-grid { grid-template-columns: 0.8fr 1fr 1.4fr 1fr; }
   .line-item .form-grid .span-all { grid-column: 1 / -1; }
 }
 @media (min-width: 1050px) {

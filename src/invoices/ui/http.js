@@ -88,7 +88,7 @@ export function fieldLabel(path) {
   if (line) {
     const labels = {
       description: "Bezeichnung", details: "Beschreibung", quantity: "Menge", unit: "Einheit",
-      unit_net_cents: "Nettopreis", tax_category: "Steuerkategorie", tax_rate: "Steuersatz"
+      unit_net_cents: "Nettopreis", discount_percent: "Rabatt", tax_category: "Steuerkategorie", tax_rate: "Steuersatz"
     };
     const position = `Position ${Number(line[1]) + 1}`;
     return Object.hasOwn(labels, line[2]) ? `${position} · ${labels[line[2]]}` : position;

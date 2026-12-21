@@ -388,7 +388,7 @@ def test_vorlagen_sind_versioniert_und_unbekannte_ids_werden_abgewiesen(
     assert len(hashes) == 4
     assert (
         template_hash("classic")
-        == "ac64b9ceb24c8caedcc954eb8b069819065657502bad5c3a02be8ebfaa322f50"
+        == "5d213074baa831893a8a5e759cf8543fd30e042e604c10a22002d244fd933f32"
     )
     with pytest.raises(ValidationError):
         Template.model_validate({"id": "../classic"})

@@ -1089,12 +1089,50 @@ async function checkPlatform(context, server) {
     await unit.selectOption({ label: "Tage" });
     await expectUnsaved();
     const amount = page.locator('[data-line="quantity"]');
+    for (const [code, unfinished] of [["DAY", ""], ["DAY", "0,"], ["LS", ""], ["LS", "0,5"]]) {
+      await unit.selectOption(code);
+      await amount.fill(unfinished);
+      await page.locator('[data-mode="json"]').click();
+      await page.locator("#json-input").waitFor();
+      await page.locator('[data-mode="form"]').click();
+      await amount.waitFor();
+      assert.equal(await amount.inputValue(), unfinished);
+      assert.equal(await unit.inputValue(), code);
+    }
+    await unit.selectOption("DAY");
     await amount.fill("0,5");
     await unit.selectOption("LS");
-    assert.equal(await amount.inputValue(), "1");
-    assert.ok(await amount.evaluate(input => input.readOnly || input.disabled));
+    assert.ok(await amount.isEditable());
+    await page.locator("#preview-button").click();
+    await page.locator('[data-line="quantity"]:focus').waitFor();
+    await amount.fill("2");
+    const discount = page.locator('[data-line="discount_percent"]');
+    await discount.fill("12,");
+    await page.locator('[data-mode="json"]').click();
+    assert.equal(JSON.parse(await page.locator("#json-input").inputValue()).lines[0].discount_percent, "12.");
+    await page.locator('[data-mode="form"]').click();
+    assert.equal(await discount.inputValue(), "12,");
+    await page.locator("#draft-save").click();
+    await page.locator('[data-line="discount_percent"]:focus').waitFor();
+    await discount.fill("12,345");
+    await page.locator("#preview-button").click();
+    await page.locator('[data-line="discount_percent"]:focus').waitFor();
+    assert.equal(await discount.inputValue(), "12,345");
+    await discount.fill("12,5");
+    await page.locator('[data-mode="json"]').click();
+    const [flatRate] = JSON.parse(await page.locator("#json-input").inputValue()).lines;
+    assert.equal(flatRate.unit, "LS");
+    assert.equal(flatRate.quantity, "2");
+    assert.equal(flatRate.discount_percent, "12.5");
+    await page.locator('[data-mode="form"]').click();
+    assert.equal(await amount.inputValue(), "2");
+    assert.equal(await discount.inputValue(), "12,5");
+    for (const code of ["WEE", "MON", "ANN", "KMT", "MIN"]) {
+      await unit.selectOption(code);
+      assert.equal(await unit.inputValue(), code);
+    }
     await unit.selectOption("DAY");
-    assert.equal(await amount.inputValue(), "0,5");
+    await amount.fill("0,5");
     await page.locator("#attachment-input").setInputFiles({ ...draftFile, name: "Zweiter.pdf" });
     await expectUnsaved();
     await page.getByRole("button", { name: "Zweiter.pdf entfernen", exact: true }).click();
@@ -1113,6 +1151,7 @@ async function checkPlatform(context, server) {
     const dayLine = dayDraft.lines[0];
     assert.equal(dayLine.unit, "DAY");
     assert.equal(dayLine.quantity, "0.5");
+    assert.equal(dayLine.discount_percent, "12.5");
     await page.locator('[data-mode="form"]').click();
     assert.equal(await unit.inputValue(), "DAY");
     await page.locator("#preview-button").click();
@@ -1184,6 +1223,8 @@ async function checkPlatform(context, server) {
     assert.equal(await page.locator("#issuer-contact-phone").inputValue(), "+49 30 123456");
     await page.goto(draftUrl);
     assert.equal(await unit.inputValue(), "DAY");
+    assert.equal(await amount.inputValue(), "0,5");
+    assert.equal(await discount.inputValue(), "12,5");
     assert.equal(await page.locator("#customer-contact-email").inputValue(), buyerContact.email);
     assert.equal(await page.locator("#seller-contact-name").inputValue(), "Projektbüro");
     await sellerMode.selectOption("none");

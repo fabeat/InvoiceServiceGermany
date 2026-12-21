@@ -67,9 +67,10 @@
                 <textarea id="line-details" data-line="details" rows="2" placeholder="Ergänzende Angaben zur Leistung"></textarea>
                 <small class="field-help">Bis zu 500 Zeichen und 8 Zeilen.</small>
               </div>
-              <div class="field"><label>Menge<input data-line="quantity" required inputmode="decimal" value="1" maxlength="11"></label><small class="field-help" data-line-quantity-help hidden>Für Pauschalen gilt die Menge 1.</small></div>
-              <div class="field"><label>Einheit<select data-line="unit"><option value="HUR">Stunden</option><option value="C62">Stück</option><option value="DAY">Tage</option><option value="LS">Pauschale</option></select></label></div>
+              <div class="field"><label>Menge<input data-line="quantity" required inputmode="decimal" value="1" maxlength="11"></label><small class="field-help" data-line-quantity-help hidden>Ganze Anzahl von 1 bis 999.999 Pauschalen.</small></div>
+              <div class="field"><label>Einheit<select data-line="unit"><option value="HUR">Stunden</option><option value="C62">Stück</option><option value="DAY">Tage</option><option value="WEE">Wochen</option><option value="MON">Monate</option><option value="ANN">Jahre</option><option value="KMT">Kilometer</option><option value="MIN">Minuten</option><option value="LS">Pauschale</option></select></label></div>
               <div class="field"><label><span data-line-price-label>Einzelpreis netto (€)</span><input data-line="price" required inputmode="decimal" placeholder="0,00"></label></div>
+              <div class="field"><label><span>Rabatt (%) <span class="optional">optional</span></span><input data-line="discount_percent" inputmode="decimal" placeholder="z. B. 5,5"></label><small class="field-help">0,01 bis 99,99 %</small></div>
               {{ tax_rate() }}
             </div>
           </div>

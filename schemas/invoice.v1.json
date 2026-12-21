@@ -227,6 +227,10 @@
       "title": "Customer",
       "type": "object"
     },
+    "DiscountPercent": {
+      "pattern": "^(?:[1-9][0-9]?(?:[.][0-9]{1,2})?|0[.](?:[1-9][0-9]?|0[1-9]))(?![\\s\\S])",
+      "type": "string"
+    },
     "InvoiceLine": {
       "additionalProperties": false,
       "if": {
@@ -257,6 +261,22 @@
           "description": "Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen.",
           "examples": [
             "Import von Bestandsdaten\nAbgleich mit dem Kundenportal"
+          ]
+        },
+        "discount_percent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscountPercent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optionaler Positionsrabatt von 0.01 bis 99.99 Prozent als Dezimaltext. Rabatt und verbleibender Nettobetrag müssen gerundet jeweils mindestens einen Cent betragen.",
+          "examples": [
+            "10",
+            "2.5"
           ]
         },
         "quantity": {
@@ -294,17 +314,23 @@
           ]
         },
         "unit": {
-          "description": "Einheit der Menge als Code für Stunden (HUR), Stück (C62), Tage (DAY) oder Pauschale (LS, immer Menge 1).",
+          "description": "Stunden (HUR), Stück (C62), Tage (DAY), ganze Pauschalen (LS), Wochen (WEE), Monate (MON), Jahre (ANN), Kilometer (KMT) oder Minuten (MIN).",
           "enum": [
             "HUR",
             "C62",
             "DAY",
-            "LS"
+            "LS",
+            "WEE",
+            "MON",
+            "ANN",
+            "KMT",
+            "MIN"
           ],
           "examples": [
             "HUR",
             "DAY",
-            "LS"
+            "LS",
+            "MON"
           ],
           "title": "Unit",
           "type": "string"
@@ -330,7 +356,7 @@
       "then": {
         "properties": {
           "quantity": {
-            "pattern": "^1(?:[.]0{1,4})?$"
+            "pattern": "^[1-9][0-9]{0,5}(?:[.]0{1,4})?(?![\\s\\S])"
           }
         }
       },

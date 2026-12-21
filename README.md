@@ -128,9 +128,12 @@ von Schritt 2 entsteht ein weiteres Testunternehmen.
 
 ### Steuersätze und fachliche Grenzen
 
-Der Dienst verarbeitet inländische Leistungen in Euro mit Nettopreisen in Cent,
-Mengen in Stunden, Stück oder Tagen mit bis zu vier Nachkommastellen
-sowie Pauschalen für Festpreise oder Reisekosten.
+Der Dienst verarbeitet inländische Leistungen in Euro mit Nettopreisen in Cent.
+Für Stück, Minuten, Stunden, Tage, Wochen, Monate, Jahre und Kilometer sind
+bis zu vier Nachkommastellen möglich. Pauschalen werden in ganzen Einheiten
+abgerechnet. Jede Position kann einen prozentualen Rabatt erhalten.
+Der [Beispielauftrag mit Rabatt](examples/discounts.json) kombiniert drei
+Monate Betreuung mit zwei Anfahrtspauschalen.
 
 Im Ausstellerprofil lässt sich ein **Standardsteuersatz** festlegen.
 Je Position übernimmt **Wie im Profil** diese Vorgabe. Zur Auswahl stehen

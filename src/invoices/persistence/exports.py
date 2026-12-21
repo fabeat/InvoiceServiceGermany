@@ -125,6 +125,9 @@ def export_entry(
         service_end=saved.request.service_period.end,
         totals=totals,
         related_number=related.number if related is not None else None,
+        discount_rates=tuple(line.discount_percent for line in saved.request.lines)
+        if totals.line_discount_cents is not None
+        else (),
     )
 
 
