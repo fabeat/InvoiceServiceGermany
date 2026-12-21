@@ -3,22 +3,15 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field
 
 from invoices.contracts import InvoiceRequest, Record
 
 
 class DraftInput(Record):
     invoice: InvoiceRequest = Field(
-        description="Bearbeitbare Rechnungsdaten ohne Anlagen. Dateien erst vor der Vorschau hinzufügen."
+        description="Bearbeitbare Rechnungsdaten. Bei Anlagen alle Dateien per Multipart mitsenden."
     )
-
-    @field_validator("invoice")
-    @classmethod
-    def without_files(cls, value: InvoiceRequest) -> InvoiceRequest:
-        if value.attachments:
-            raise ValueError("Attach files when previewing the saved draft")
-        return value
 
 
 type Version = Annotated[int, Field(ge=1, le=2147483647)]
@@ -41,7 +34,14 @@ class DraftRef(DraftVersion):
 
 
 class DraftView(DraftRef):
-    invoice: InvoiceRequest = Field(description="Gespeicherte Eingaben ohne Anlagen.")
+    invoice: InvoiceRequest = Field(
+        description="Gespeicherte Eingaben mit den Metadaten der Anlagen."
+    )
+    files: dict[str, str] = Field(
+        default_factory=dict,
+        exclude_if=lambda value: not value,
+        description="Dateiinhalt je Anlagen-ID als Base64. Ohne Anlagen entfällt dieses Feld.",
+    )
     updated_at: str = Field(description="Speicherzeit in UTC.")
 
 

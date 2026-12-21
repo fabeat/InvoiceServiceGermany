@@ -58,7 +58,10 @@ Bestehende API-Schlüssel erhalten keine zusätzlichen Rechte. Die
 [Entwurfsverwaltung](vertraege.md#gründungsmodus-und-entwürfe) erfordert
 `draft:manage`. Bearbeiter in der Oberfläche können Entwürfe ihres
 Unternehmens verwalten. Die Datenbank enthält damit auch nicht ausgestellte
-Rechnungsdaten. Bei Speicherung und Sicherung entsprechend schützen.
+Rechnungsdaten samt Anlagen. Bei Speicherung und Sicherung entsprechend
+schützen. Die bis zu 5 MiB großen Dateien eines Entwurfs benötigen durch
+Base64-Kodierung zusammen bis zu rund 6,7 MiB zuzüglich der Rechnungsdaten.
+Gespeicherte Entwürfe ohne Anlagen bleiben lesbar.
 
 CLI und Dienst gemeinsam aktualisieren, offene Formulare neu laden.
 Ein Rückbau auf `0009` ist mit gespeicherten Entwürfen, Schlüsseln

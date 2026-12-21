@@ -144,23 +144,82 @@ export function postJson(url, payload, headers = {}) {
   return send(url, JSON.stringify(payload), "application/json", headers);
 }
 
-export function postInvoice(url, payload, attachments, headers = {}) {
-  if (!attachments.length) return postJson(url, payload, headers);
-  const form = new FormData();
-  const mediaTypes = {
-    pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
-    heic: "image/heic", heif: "image/heif"
-  };
-  const metadata = attachments.map(({ id, file, description, stripMetadata }) => ({
+const attachmentMediaTypes = {
+  pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png",
+  heic: "image/heic", heif: "image/heif"
+};
+
+function attachmentMetadata(attachments) {
+  return attachments.map(({ id, file, description, stripMetadata }) => ({
     id, filename: file.name, description: description.trim() || null,
     ...(stripMetadata ? { strip_metadata: true } : {})
   }));
-  form.append("invoice", JSON.stringify({ ...payload, attachments: metadata }));
+}
+
+function postMultipart(url, payload, attachments, headers) {
+  const form = new FormData();
+  form.append("invoice", JSON.stringify(payload));
   for (const { id, file } of attachments) {
     const extension = file.name.split(".").pop().toLowerCase();
-    form.append(id, new Blob([file], { type: mediaTypes[extension] }), file.name);
+    form.append(id, new Blob([file], { type: attachmentMediaTypes[extension] }), file.name);
   }
   return send(url, form, null, headers);
+}
+
+export function postInvoice(url, payload, attachments, headers = {}) {
+  if (!attachments.length) return postJson(url, payload, headers);
+  return postMultipart(url, { ...payload, attachments: attachmentMetadata(attachments) }, attachments, headers);
+}
+
+export function postDraft(url, invoice, attachments, version) {
+  const payload = {
+    invoice: attachments.length ? { ...invoice, attachments: attachmentMetadata(attachments) } : invoice,
+    ...(version === undefined ? {} : { version })
+  };
+  if (!attachments.length) return postJson(url, payload);
+  return postMultipart(url, payload, attachments, {});
+}
+
+export function restoreDraftAttachments(draft) {
+  const invalid = () => { throw new RequestError("Die Anlagen des Entwurfs konnten nicht vollständig geladen werden.", 0); };
+  const invoice = draft?.invoice;
+  if (!invoice || typeof invoice !== "object" || Array.isArray(invoice)) invalid();
+  const metadata = Object.hasOwn(invoice, "attachments") ? invoice.attachments : [];
+  const files = draft?.files ?? {};
+  if (!Array.isArray(metadata) || metadata.length > 5 || !files || typeof files !== "object" || Array.isArray(files) ||
+      Object.keys(files).length !== metadata.length) invalid();
+  const ids = new Set();
+  const names = new Set();
+  let total = 0;
+  return metadata.map(item => {
+    if (!item || typeof item.id !== "string" || !/^[a-zA-Z0-9_-]{1,40}$/.test(item.id) ||
+        item.id === "invoice" || ids.has(item.id) || typeof item.filename !== "string" ||
+        !/^[^./\\:"<>|?*][^/\\:"<>|?*]*\.(?:pdf|jpe?g|png|heic|heif)$/iu.test(item.filename) ||
+        /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(item.filename) ||
+        [...item.filename].length > 120 || (item.description != null && typeof item.description !== "string") ||
+        (item.description != null && ([...item.description].length > 160 || /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(item.description))) ||
+        (item.strip_metadata !== undefined && typeof item.strip_metadata !== "boolean")) invalid();
+    const extension = item.filename.split(".").pop().toLowerCase();
+    const encoded = Object.hasOwn(files, item.id) ? files[item.id] : null;
+    if (typeof encoded !== "string" || !encoded.length || encoded.length > 6990508 || encoded.length % 4 !== 0 ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) invalid();
+    let binary;
+    try { binary = atob(encoded); } catch { invalid(); }
+    if (btoa(binary) !== encoded) invalid();
+    total += binary.length;
+    const output = /^(heic|heif)$/.test(extension) ? item.filename.replace(/\.[^.]+$/, ".jpg") : item.filename;
+    const key = output.toLowerCase();
+    if (total > 5 * 1024 * 1024 || names.has(key) || (extension === "pdf" && item.strip_metadata)) invalid();
+    ids.add(item.id);
+    names.add(key);
+    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    return {
+      id: item.id,
+      file: new File([bytes], item.filename, { type: attachmentMediaTypes[extension] }),
+      description: item.description ?? "",
+      stripMetadata: item.strip_metadata ?? false
+    };
+  });
 }
 
 export function postPng(url, file, headers = {}) {

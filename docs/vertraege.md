@@ -39,22 +39,56 @@ Es gibt keine Nummernvergabe, Festschreibung des Archivs oder
 Versandbeauftragung. Wiederholungen bereits angenommener Aufträge bleiben
 abrufbar. Ein Vollstorno nutzt weiter die Daten des Originals.
 
-Für ausdrücklich gespeicherte Entwürfe ist das separate Recht
-`draft:manage` erforderlich. Plattformschlüssel verwenden
-`/v1/issuers/{external_id}/drafts` mit denselben Unterpfaden.
+### Vorschau mit oder ohne Speicherung
+
+Für eine Integration mit eigener Entwurfsverwaltung genügt
+`POST /v1/invoices/preview?persist=false` mit `invoice:preview`.
+Ohne Parameter gilt ebenfalls `false`. Der Dienst speichert dabei weder
+Rechnungseingaben noch Dateien als Entwurf. Die Vorschau-PDF bleibt immer
+flüchtig. Ein Plattformzugriff erzeugt wie gewohnt einen Zugriffsvermerk.
+
+Mit `?persist=true` legt eine erfolgreiche Vorschau zusätzlich einen **neuen**
+Entwurf an. Die PDF-Antwort enthält dann `X-Draft-Id` und `X-Draft-Version`.
+Dafür ist zusätzlich `draft:manage` erforderlich. Der Parameter darf nur
+einmal vorkommen. Nach Verbindungsabbruch zuerst die Liste prüfen, da ein
+erneuter Aufruf einen weiteren Entwurf anlegen kann. Für Änderungen an
+einem bestehenden Entwurf die ID und Version verwenden.
+
+### Entwürfe verwalten
+
+Die folgenden Aufrufe erfordern `draft:manage`. Bei einem Plattformschlüssel
+`/v1` durch `/v1/issuers/{external_id}` ersetzen. Die Liste enthält nur ID,
+Version, Kundenname und Änderungszeitpunkt je Eintrag. Der nächste Abruf
+verwendet `offset=25`, danach `offset=50` und so weiter.
 
 | Aufruf | Bedeutung |
 | --- | --- |
-| `POST /v1/drafts` | Im Feld `invoice` den [Auftrag](../examples/invoice.json) ohne Anlagen senden. Antwort mit ID, Version 1 und Eingaben. |
+| `POST /v1/drafts` | Im Feld `invoice` den [Auftrag](../examples/invoice.json) senden. Antwort mit ID, Version 1 und Eingaben. |
 | `GET /v1/drafts?offset=0` | Bis zu 25 Einträge in absteigender Reihenfolge der Bearbeitung sowie die Gesamtzahl. |
-| `GET /v1/drafts/{draft_id}` | Aktuellen Stand samt `version` und `invoice` laden. |
+| `GET /v1/drafts/{draft_id}` | Aktuellen Stand samt `version`, `invoice` und gegebenenfalls `files` laden. |
 | `POST /v1/drafts/{draft_id}` | Mit `version` und vollständigem `invoice` den gelesenen Stand ersetzen. |
 | `POST /v1/drafts/{draft_id}/delete` | Den Stand mit passender `version` verwerfen. |
 
-Die Entwurfsdaten liegen in der Datenbank und ihren Sicherungen. Ohne
+Mit Dateien gilt wie für die [Vorschau](anlagen.md) `multipart/form-data`.
+Das Textfeld `invoice` enthält beim Speichern den vollständigen Entwurfsauftrag
+`{"invoice":{...}}`, beim Ersetzen zusätzlich `"version":1` auf der äußeren
+Ebene. Jedes Element von `invoice.attachments` hat ein gleichnamig zur ID
+benanntes Dateifeld. Bei jedem Ersetzen alle gewünschten Anlagen mitsenden.
+Eine Aktualisierung ohne Anlagen entfernt bisherige Dateien.
+
+In den Antworten zu Speichern, Laden und Ersetzen enthält `files` die
+Base64-kodierten Dateiinhalte je Anlagen-ID. Reihenfolge, Beschreibungen
+und Dateinamen stehen in `invoice.attachments`. Für die nächste Vorschau
+oder Änderung die Dateien dekodieren und als Dateifelder senden.
+HEIC/HEIF werden zu JPEG. Die gewählte Metadatenentfernung erfolgt vor der
+Speicherung und muss für die bereinigten Dateien nicht wiederholt werden.
+Nach solchen Änderungen für die gespeicherten Dateien eine neue Vorschau
+anfordern, da der Fingerabdruck auch die Quelldateien bindet.
+
+Die Entwurfsdaten einschließlich der Dateien liegen in der Datenbank und ihren Sicherungen. Ohne
 ausdrückliche Löschung oder Übernahme bei der Ausstellung laufen sie nicht
-automatisch ab. Weder Anlagen noch Vorschau-PDF, Freigabe, Steuersummen
-oder Ausstellungsdatum werden als Teil des Entwurfs gespeichert.
+automatisch ab. Vorschau-PDF, Freigabe, Steuersummen und das Ausstellungsdatum
+sind kein Teil des Entwurfs.
 Ausgelassene Vorgaben wie die Vorlage werden beim Erstellen einer neuen
 Vorschau aus dem aktuellen Profil übernommen.
 
@@ -231,7 +265,7 @@ Die [Referenz](api.md#übersicht) nennt Rechte, Antworten und Header je Route.
 1. Mit [POST /v1/invoices/preview](api.md#operation-6) eine flüchtige PDF
    mit Entwurfsvermerk erzeugen. `X-Preview-Fingerprint` bindet die Eingabe,
    aufgelöste Konfiguration, Ausstellungsdatum und berechneten Werte einschließlich
-   Anlagen. Die Nummer ist ausgenommen. Es wird kein Entwurf gespeichert.
+   Anlagen. Die Nummer ist ausgenommen. Nur mit `persist=true` wird zusätzlich ein Entwurf gespeichert.
 2. Mit [POST /v1/invoices](api.md#operation-5) und `Idempotency-Key` ausstellen.
    Optional den bestätigten Fingerabdruck als `X-Preview-Fingerprint` senden.
    Eine fachliche Änderung verlangt eine neue Vorschau. Ein Update der

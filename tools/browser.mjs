@@ -970,11 +970,24 @@ async function checkPlatform(context, server) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   let dropReplyFor = null;
+  // Preserve Chromium's full multipart body when forwarding through the test proxy.
+  let multipartBody;
+  await page.exposeFunction("captureDraftBody", bytes => { multipartBody = Buffer.from(bytes); });
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+      if (!(options?.body instanceof FormData)) return original(url, options);
+      const request = new Request(url, options);
+      await window.captureDraftBody(Array.from(new Uint8Array(await request.clone().arrayBuffer())));
+      return original(request);
+    };
+  });
   const platformProxy = async route => {
     const url = new URL(route.request().url());
     if (url.origin !== server.origin || !url.pathname.startsWith("/ui/")) return route.abort();
     const response = await route.fetch({
       headers: { ...route.request().headers(), "Remote-Sub": "admin", "X-UI-Proxy-Secret": server.secret },
+      ...(route.request().headers()["content-type"]?.startsWith("multipart/") ? { postData: multipartBody } : {}),
       maxRedirects: 0
     });
     if (url.href === dropReplyFor && response.status() === 200) {
@@ -1023,6 +1036,9 @@ async function checkPlatform(context, server) {
     await page.locator('[data-mode="json"]').click();
     const invoice = await readFile(new URL("../examples/invoice.json", import.meta.url), "utf8");
     await page.locator("#json-input").fill(invoice);
+    const draftFile = { name: "Reise.pdf", mimeType: "application/pdf", buffer: syntheticPdf("Reise") };
+    await page.locator("#attachment-input").setInputFiles(draftFile);
+    await page.locator(".attachment-description").fill("Reisebeleg");
     await page.route(`${root}/drafts`, route => route.abort(), { times: 1 });
     await page.locator("#draft-save").click();
     await page.locator("#draft-copy").waitFor();
@@ -1037,6 +1053,10 @@ async function checkPlatform(context, server) {
     await page.locator(".draft-list a").click();
     await page.locator("#invoice-form:not([inert])").waitFor();
     assert.equal(page.url(), draftUrl);
+    assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf"]);
+    assert.equal(await page.locator(".attachment-description").inputValue(), "Reisebeleg");
+    await page.locator("#attachment-input").setInputFiles({ ...draftFile, name: "Zweiter.pdf" });
+    await page.getByRole("button", { name: "Zweiter.pdf entfernen", exact: true }).click();
     const customer = page.locator("#customer-name");
     assert.equal(await customer.inputValue(), "Musterfirma GmbH");
     await customer.fill("Erster Bearbeitungsstand");
@@ -1066,11 +1086,13 @@ async function checkPlatform(context, server) {
     assert.ok(await page.locator("#issuer-founding-notice").isHidden());
     await page.goto(draftUrl);
     assert.equal(await customer.inputValue(), "Entwurfsfirma");
+    assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf"]);
     await page.locator("#preview-button").click();
     await page.locator("#issue-button").click();
     // Simulate a second editor changing the same draft after approval.
     const changed = await page.evaluate(async root => {
       const draft = JSON.parse(document.querySelector("#invoice-form").dataset.draft);
+      delete draft.invoice.attachments;
       const response = await fetch(`${root}/drafts/${draft.id}`, {
         method: "POST",
         headers: {
@@ -1093,6 +1115,12 @@ async function checkPlatform(context, server) {
     await page.locator("#issue-button").click();
     await page.locator('#issue-form button[type="submit"]').click();
     await page.waitForURL(/\/invoices\/[a-f0-9-]+$/, { timeout: 120000 });
+    assert.equal(await page.locator(".stored-attachments strong").innerText(), "Reise.pdf");
+    const downloaded = await page.locator(".stored-attachments a").evaluate(async link => {
+      const result = await fetch(link.href);
+      return Array.from(new Uint8Array(await result.arrayBuffer()));
+    });
+    assert.deepEqual(Buffer.from(downloaded), draftFile.buffer);
     await page.goto(`${root}/`);
     await page.getByText(/KM-.*-000001/).first().waitFor();
     assert.equal(await page.locator(".draft-list a").count(), 1);

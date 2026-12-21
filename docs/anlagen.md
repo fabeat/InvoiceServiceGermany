@@ -63,7 +63,11 @@ Auch im JSON-Modus werden Dateien über die Dateiauswahl verwaltet. Das
 JSON-Eingabefeld enthält deshalb kein `attachments`. Das Formular lässt sich
 wechseln, ohne Dateien erneut auszuwählen. Eine geänderte Auswahl, Reihenfolge,
 Beschreibung oder Metadatenoption erfordert eine neue Vorschau. Nach dem
-Neuladen müssen Dateien neu gewählt werden. Bei unklarem Ausstellungsstatus
+Neuladen müssen ungespeicherte Dateien neu gewählt werden.
+Ausdrücklich [gespeicherte Entwürfe](vertraege.md#entwürfe-verwalten)
+enthalten die geprüften Anlagen einschließlich Reihenfolge und Beschreibung.
+HEIC- und HEIF-Dateien werden bereits beim Speichern konvertiert. Gewählte
+Metadatenentfernung erfolgt vor dem Speichern. Bei unklarem Ausstellungsstatus
 zuerst den Auftrag prüfen.
 
 Für den Einzelabruf in der Belegansicht **Anlage herunterladen** wählen.
@@ -184,7 +188,7 @@ Die JSON-Reihenfolge gilt auch bei abweichender Argumentreihenfolge.
   jeweils vor Base64-Kodierung. Insgesamt sind höchstens 20 Anlagenseiten
   möglich. Das JSON bleibt auf 256 KiB begrenzt. Für den Multipart-Rahmen stehen
   zusätzlich 32 KiB zur Verfügung. Am Reverse Proxy mindestens 6 MiB für die
-  beiden Upload-Wege zulassen. Das fertige Rechnungs-PDF mit Anlagen darf
+  Upload-Wege für Entwürfe, Vorschau und Ausstellung zulassen. Das fertige Rechnungs-PDF mit Anlagen darf
   höchstens 12 MiB haben. Datenbankpakete, temporären Speicher und
   E-Mail-Nachrichten einschließlich Transportkodierung berücksichtigen.
 - Pro Bild gelten höchstens 50 Millionen Pixel und 16.384 Pixel je Kante.

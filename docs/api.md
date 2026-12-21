@@ -12,7 +12,9 @@ ein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeic
 Recht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte
 Verbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.
 
-1. Mit `POST /v1/invoices/preview` einen Entwurf prüfen und `X-Preview-Fingerprint` aufheben.
+1. Mit `POST /v1/invoices/preview` eine Vorschau ohne Speicherung erzeugen und `X-Preview-Fingerprint` aufheben.
+   Nur `?persist=true` legt zusätzlich einen neuen Entwurf mit Anlagen an. Das erfordert `draft:manage`.
+   Zum Auflisten `GET /v1/drafts` nutzen.
 2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung
    und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.
 3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.
@@ -892,7 +894,9 @@ Zeigt bis zu 25 Entwürfe des Unternehmens, zuletzt bearbeitete zuerst.
 
 **Berechtigung** `draft:manage`
 
-Speichert die Eingaben ohne Anlagen, Nummer oder Freigabe. Die Vorschau bleibt flüchtig.
+Speichert Eingaben und Anlagen ohne Nummer oder Freigabe. Die Vorschau bleibt flüchtig.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftInput` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -903,6 +907,17 @@ Pflicht.
 | Medientyp | Schema | Beschreibung | Vorgaben |
 | --- | --- | --- | --- |
 | `application/json` | [`DraftInput`](#modell-DraftInput) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}}"` |
+
+Weitere Felder
+
+`string` (`binary`)
 
 Beispiel für `application/json`
 
@@ -986,7 +1001,9 @@ Liefert den aktuellen Stand. Vor Ausstellung mit dem aktuellen Profil erneut pr�
 
 **Berechtigung** `draft:manage`
 
-Ersetzt den gelesenen Stand. Bei Versionskonflikt den Entwurf erneut laden.
+Ersetzt den gelesenen Stand einschließlich aller Dateien. Ohne Anlagen werden vorhandene Dateien entfernt. Bei Versionskonflikt den Entwurf erneut laden.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftUpdate` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -1003,6 +1020,17 @@ Pflicht.
 | Medientyp | Schema | Beschreibung | Vorgaben |
 | --- | --- | --- | --- |
 | `application/json` | [`DraftUpdate`](#modell-DraftUpdate) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}, \"version\": 1}"` |
+
+Weitere Felder
+
+`string` (`binary`)
 
 Beispiel für `application/json`
 
@@ -1137,7 +1165,9 @@ Zeigt bis zu 25 Entwürfe des Unternehmens, zuletzt bearbeitete zuerst.
 
 **Berechtigung** `draft:manage`
 
-Speichert die Eingaben ohne Anlagen, Nummer oder Freigabe. Die Vorschau bleibt flüchtig.
+Speichert Eingaben und Anlagen ohne Nummer oder Freigabe. Die Vorschau bleibt flüchtig.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftInput` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -1154,6 +1184,17 @@ Pflicht.
 | Medientyp | Schema | Beschreibung | Vorgaben |
 | --- | --- | --- | --- |
 | `application/json` | [`DraftInput`](#modell-DraftInput) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}}"` |
+
+Weitere Felder
+
+`string` (`binary`)
 
 Beispiel für `application/json`
 
@@ -1239,7 +1280,9 @@ Liefert den aktuellen Stand. Vor Ausstellung mit dem aktuellen Profil erneut pr�
 
 **Berechtigung** `draft:manage`
 
-Ersetzt den gelesenen Stand. Bei Versionskonflikt den Entwurf erneut laden.
+Ersetzt den gelesenen Stand einschließlich aller Dateien. Ohne Anlagen werden vorhandene Dateien entfernt. Bei Versionskonflikt den Entwurf erneut laden.
+
+Bei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen JSON-Auftrag nach `DraftUpdate` einschließlich der Hülle `invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. Die Antwort enthält die Dateien nach Konvertierung und gewählter Metadatenentfernung als Base64 in `files`.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -1257,6 +1300,17 @@ Pflicht.
 | Medientyp | Schema | Beschreibung | Vorgaben |
 | --- | --- | --- | --- |
 | `application/json` | [`DraftUpdate`](#modell-DraftUpdate) | – | – |
+| `multipart/form-data` | `object` | – | – |
+
+Felder für `multipart/form-data`
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `invoice` | `string` | Ja | Nein | JSON als Text. Jedes weitere Dateifeld heißt wie die zugehörige Anlagen-ID. | Beispiel `"{\"invoice\": {\"schema_version\": \"1\", \"external_reference\": \"projekt-2026-11\", \"customer\": {\"name\": \"Musterfirma GmbH\", \"street\": \"Beispielweg 5\", \"postal_code\": \"10115\", \"city\": \"Berlin\", \"country\": \"DE\", \"capacity\": \"business\"}, \"currency\": \"EUR\", \"service_period\": {\"start\": \"2026-11-01\", \"end\": \"2026-11-30\"}, \"lines\": [{\"description\": \"Softwareentwicklung\", \"details\": \"Konzeption und Umsetzung\", \"quantity\": \"2.5\", \"unit\": \"HUR\", \"unit_net_cents\": 10000, \"tax_category\": \"standard\"}], \"attachments\": [{\"id\": \"beleg\", \"filename\": \"Beleg.png\", \"description\": \"Beispielanlage\"}]}, \"version\": 1}"` |
+
+Weitere Felder
+
+`string` (`binary`)
 
 Beispiel für `application/json`
 
@@ -1645,7 +1699,7 @@ Beispiel für `application/json`
 
 **Berechtigung** `invoice:preview`
 
-Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
+Erzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
 
 ### Multipart-Beispiel
 
@@ -1723,6 +1777,7 @@ curl --fail --config "$AUTH" --dump-header preview.headers --output preview.pdf 
 | Name | Ort | Typ | Pflicht | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
+| `persist` | Abfrage | `string` | Nein | Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf. | Standard `"false"` · Erlaubt `"true"`, `"false"` |
 
 **Anfragekörper**
 
@@ -1779,7 +1834,7 @@ Beispiel für `application/json`
 
 | Status | Bedeutung | Medientyp | Schema | Header |
 | --- | --- | --- | --- | --- |
-| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
+| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Draft-Id` (`string` (`uuid`) · ID des neuen Entwurfs, nur bei persist=true.)<br>`X-Draft-Version` (`integer` · Minimum `1` · Version des neuen Entwurfs, nur bei persist=true.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
 | `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
 | `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
 | `409` | Auftrag, Freigabe, Version oder Belegstatus stehen im Konflikt mit dem aktuellen Stand. | `application/json` | [`Error`](#modell-Error) | – |
@@ -2087,7 +2142,7 @@ Beispiel für `application/json`
 
 **Berechtigung** `invoice:preview`
 
-Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
+Erzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.
 
 ### Multipart-Beispiel
 
@@ -2166,6 +2221,7 @@ curl --fail --config "$AUTH" --dump-header preview.headers --output preview.pdf 
 | --- | --- | --- | --- | --- | --- |
 | `X-Preview-Fingerprint` | Header | `string` oder `null` | Nein | Optionaler Fingerabdruck der bestätigten Vorschau. Bei Abweichung folgt HTTP 409. | Muster `^[a-f0-9]{64}$` |
 | `external_id` | Pfad | `string` | Ja | Kennung des Unternehmens auf dieser Plattform. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` |
+| `persist` | Abfrage | `string` | Nein | Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf. | Standard `"false"` · Erlaubt `"true"`, `"false"` |
 
 **Anfragekörper**
 
@@ -2222,7 +2278,7 @@ Beispiel für `application/json`
 
 | Status | Bedeutung | Medientyp | Schema | Header |
 | --- | --- | --- | --- | --- |
-| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
+| `200` | PDF-Entwurf mit Freigabefingerabdruck. | `application/pdf` | `string` (`binary`) | `Cache-Control` (`string` · Festwert `"no-store"` · Die Antwort darf nicht zwischengespeichert werden.)<br>`Content-Digest` (`string` · SHA-256-Prüfsumme der übertragenen Bytes im Format sha-256=:Base64:.)<br>`Content-Disposition` (`string` · Vorschau zur Anzeige im Browser mit festem Dateinamen.)<br>`X-Draft-Id` (`string` (`uuid`) · ID des neuen Entwurfs, nur bei persist=true.)<br>`X-Draft-Version` (`integer` · Minimum `1` · Version des neuen Entwurfs, nur bei persist=true.)<br>`X-Preview-Fingerprint` (`string` · Muster `^[a-f0-9]{64}$` · Prüfwert für die unveränderte Freigabe dieser Vorschau.) |
 | `401` | Der API-Schlüssel fehlt oder ist ungültig. | `application/json` | [`Error`](#modell-Error) | – |
 | `403` | Dem Schlüssel fehlt eine erforderliche Berechtigung. | `application/json` | [`Error`](#modell-Error) | – |
 | `404` | Unternehmen, Beleg oder Anlage im zugelassenen Bereich nicht gefunden. | `application/json` | [`Error`](#modell-Error) | – |
@@ -2750,7 +2806,7 @@ Weitere Felder sind nicht erlaubt.
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
-| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Bearbeitbare Rechnungsdaten ohne Anlagen. Dateien erst vor der Vorschau hinzufügen. | – |
+| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Bearbeitbare Rechnungsdaten. Bei Anlagen alle Dateien per Multipart mitsenden. | – |
 
 Weitere Felder sind nicht erlaubt.
 
@@ -2784,7 +2840,7 @@ Weitere Felder sind nicht erlaubt.
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
-| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Bearbeitbare Rechnungsdaten ohne Anlagen. Dateien erst vor der Vorschau hinzufügen. | – |
+| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Bearbeitbare Rechnungsdaten. Bei Anlagen alle Dateien per Multipart mitsenden. | – |
 | `version` | [`Version`](#modell-Version) | Ja | Nein | Zuletzt gelesener Bearbeitungsstand. | Beispiel `1` |
 
 Weitere Felder sind nicht erlaubt.
@@ -2805,8 +2861,9 @@ Weitere Felder sind nicht erlaubt.
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
+| `files` | `object` | Nein | Nein | Dateiinhalt je Anlagen-ID als Base64. Ohne Anlagen entfällt dieses Feld. | – |
 | `id` | `string` (`uuid`) | Ja | Nein | Kennung des Entwurfs im Unternehmen. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
-| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Gespeicherte Eingaben ohne Anlagen. | – |
+| `invoice` | [`InvoiceRequest`](#modell-InvoiceRequest) | Ja | Nein | Gespeicherte Eingaben mit den Metadaten der Anlagen. | – |
 | `updated_at` | `string` | Ja | Nein | Speicherzeit in UTC. | – |
 | `version` | [`Version`](#modell-Version) | Ja | Nein | Zuletzt gelesener Bearbeitungsstand. | Beispiel `1` |
 

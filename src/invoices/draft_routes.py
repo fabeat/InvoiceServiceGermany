@@ -20,6 +20,8 @@ from invoices.draft_contracts import (
 )
 from invoices.errors import Problem
 from invoices.persistence import drafts
+from invoices.service import draft_invoice
+from invoices.uploads import bind
 
 
 def draft_reference(
@@ -95,13 +97,17 @@ def draft_routes(db: Engine, current: Callable[..., IssuerSnapshot]) -> APIRoute
             "draft:manage",
             "Entwürfe",
             "Entwurf speichern",
-            "Speichert die Eingaben ohne Anlagen, Nummer oder Freigabe. Die Vorschau bleibt flüchtig.",
+            "Speichert Eingaben und Anlagen ohne Nummer oder Freigabe. Die Vorschau bleibt flüchtig.",
             example=example,
+            multipart_model=DraftInput,
         ),
     )
-    def create_draft(payload: DraftInput, issuer: Annotated[IssuerSnapshot, auth]) -> DraftView:
+    def create_draft(
+        request: Request, payload: DraftInput, issuer: Annotated[IssuerSnapshot, auth]
+    ) -> DraftView:
+        invoice = draft_invoice(bind(request, payload.invoice))
         with Session(db) as session, session.begin():
-            return drafts.create(session, issuer.issuer_id, payload)
+            return drafts.create(session, issuer.issuer_id, DraftInput(invoice=invoice))
 
     @router.get(
         "/{draft_id}",
@@ -126,15 +132,21 @@ def draft_routes(db: Engine, current: Callable[..., IssuerSnapshot]) -> APIRoute
             "draft:manage",
             "Entwürfe",
             "Entwurf ändern",
-            "Ersetzt den gelesenen Stand. Bei Versionskonflikt den Entwurf erneut laden.",
+            "Ersetzt den gelesenen Stand einschließlich aller Dateien. Ohne Anlagen werden vorhandene Dateien entfernt. Bei Versionskonflikt den Entwurf erneut laden.",
             example=example | {"version": 1},
+            multipart_model=DraftUpdate,
         ),
     )
     def update_draft(
-        draft_id: DraftId, payload: DraftUpdate, issuer: Annotated[IssuerSnapshot, auth]
+        request: Request,
+        draft_id: DraftId,
+        payload: DraftUpdate,
+        issuer: Annotated[IssuerSnapshot, auth],
     ) -> DraftView:
+        invoice = draft_invoice(bind(request, payload.invoice))
+        update = DraftUpdate(invoice=invoice, version=payload.version)
         with Session(db) as session, session.begin():
-            return drafts.update_draft(session, issuer.issuer_id, draft_id, payload)
+            return drafts.update_draft(session, issuer.issuer_id, draft_id, update)
 
     @router.post(
         "/{draft_id}/delete",

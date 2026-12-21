@@ -4,10 +4,10 @@ import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Body, Depends, FastAPI, Header, Request, Response
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, Query, Request, Response
 from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -94,7 +94,8 @@ class BodyLimit:
             and (
                 scope["path"] in UPLOAD_PATHS
                 or re.fullmatch(
-                    r"/(?:v1/issuers/[a-z0-9_-]{1,64}/invoices(?:/preview)?|ui/c/[0-9a-f-]{36}/(?:preview|issue))",
+                    r"/(?:v1/issuers/[a-z0-9_-]{1,64}/invoices(?:/preview)?|ui/c/[0-9a-f-]{36}/(?:preview|issue)"
+                    r"|(?:v1(?:/issuers/[a-z0-9_-]{1,64})?|ui(?:/c/[0-9a-f-]{36})?)/drafts(?:/[0-9a-fA-F-]{36})?)",
                     scope["path"],
                 )
                 is not None
@@ -625,7 +626,7 @@ def profile_routes(
             "invoice:preview",
             "Rechnungen",
             "PDF-Vorschau erstellen",
-            "Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
+            "Erzeugt eine flüchtige PDF-Vorschau ohne Nummer. Nur bei persist=true speichert der Dienst nach erfolgreicher Prüfung zusätzlich einen neuen Entwurf mit Anlagen. Dafür ist draft:manage erforderlich. Jeder erfolgreiche Aufruf mit persist=true legt einen eigenen Entwurf an. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
             example=INVOICE_EXAMPLE,
             api_prefix=prefix,
             multipart_model=InvoiceRequest,
@@ -641,6 +642,14 @@ def profile_routes(
                         "Vorschau zur Anzeige im Browser mit festem Dateinamen.",
                         'inline; filename="entwurf.pdf"',
                     ),
+                    "X-Draft-Id": {
+                        "description": "ID des neuen Entwurfs, nur bei persist=true.",
+                        "schema": {"type": "string", "format": "uuid"},
+                    },
+                    "X-Draft-Version": {
+                        "description": "Version des neuen Entwurfs, nur bei persist=true.",
+                        "schema": {"type": "integer", "minimum": 1},
+                    },
                     "X-Preview-Fingerprint": {
                         "description": "Prüfwert für die unveränderte Freigabe dieser Vorschau.",
                         "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
@@ -654,7 +663,19 @@ def profile_routes(
         payload: InvoiceRequest,
         current: Annotated[IssuerSnapshot, Depends(authorize("invoice:preview"))],
         expected: Digest = None,
+        persist: Annotated[
+            Literal["true", "false"],
+            Query(
+                description="Nur true speichert zusätzlich die Eingaben mit Anlagen als neuen Entwurf."
+            ),
+        ] = "false",
     ) -> Response:
-        return preview_response(bind(request, payload), current, expected)
+        if len(request.query_params.getlist("persist")) > 1:
+            raise Problem(422, "invalid_draft", "Bitte geben Sie persist nur einmal an.")
+        if persist == "true" and "draft:manage" not in request.state.scopes:
+            raise Problem(403, "forbidden", "Die Berechtigung für Entwürfe fehlt.")
+        return preview_response(
+            bind(request, payload), current, expected, save_to=db if persist == "true" else None
+        )
 
     return router

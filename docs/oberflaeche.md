@@ -35,10 +35,12 @@ den Unternehmen der eigenen Plattform wechseln.
    Erst mit der Nummernvergabe verschwindet dieser Entwurf aus der Liste.
 
 Der Dienst speichert nur vollständig ausgefüllte, strukturell gültige
-Rechnungseingaben. Entwürfe enthalten keine Dateien. Eine Eingabe mit Anlagen
-lässt sich erst nach Entfernen der Dateien als Entwurf speichern. Vor der
-endgültigen Vorschau die Dateien wieder hinzufügen. Es gibt keine automatische
-Speicherung. Bei unklarer Antwort die Entwurfsübersicht in einem zweiten
+Rechnungseingaben mit den ausgewählten [Anlagen](anlagen.md).
+Beim erneuten Öffnen können Sie Dateien ergänzen, entfernen, umsortieren
+oder ersetzen. HEIC und HEIF werden beim Speichern zu JPEG. Wenn Sie
+Bildmetadaten entfernen lassen, enthält der gespeicherte Entwurf nur
+die bereinigte Fassung. Bewahren Sie benötigte Originaldateien selbst auf.
+Eine Vorschau allein speichert keinen Entwurf. Bei unklarer Antwort die Entwurfsübersicht in einem zweiten
 Tab prüfen. Fehlt der Stand, lässt sich die Eingabe als Kopie sichern. Siehe auch [Entwürfe in der API](vertraege.md#gründungsmodus-und-entwürfe).
 
 ## Voraussetzungen

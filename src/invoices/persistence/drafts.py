@@ -1,6 +1,8 @@
 """Transactional, issuer-scoped storage for editable invoice drafts."""
 
+import json
 import sqlite3
+from base64 import b64decode, b64encode
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -22,6 +24,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from invoices.contracts import AttachmentError
 from invoices.draft_contracts import DraftInput, DraftPage, DraftSummary, DraftUpdate, DraftView
 from invoices.persistence.models import Base
 
@@ -56,15 +59,37 @@ def _timestamp() -> str:
 
 def _payload(data: DraftInput) -> bytes:
     # Omitted fields must stay omitted so profile defaults remain effective on issuance.
-    return data.invoice.model_dump_json(exclude_unset=True).encode("utf-8")
+    invoice = data.invoice.model_dump_json(exclude_unset=True).encode("utf-8")
+    if not data.invoice.attachments:
+        return invoice
+    files = {}
+    for item in data.invoice.attachments:
+        if not item.content or item.id in files:
+            raise AttachmentError
+        files[item.id] = b64encode(item.content).decode("ascii")
+    return b'{"invoice":' + invoice + b',"files":' + json.dumps(files).encode("utf-8") + b"}"
 
 
 def _view(record: Draft) -> DraftView:
+    payload = json.loads(record.payload)
+    if "invoice" in payload:
+        if set(payload) != {"invoice", "files"} or not isinstance(payload["files"], dict):
+            raise ValueError("Invalid draft payload")
+        invoice, files = payload["invoice"], payload["files"]
+    else:
+        invoice, files = payload, {}
+    data = DraftInput.model_validate_json(json.dumps({"invoice": invoice}))
+    if set(files) != {item.id for item in data.invoice.attachments}:
+        raise ValueError("Invalid draft attachment mapping")
+    for content in files.values():
+        if not isinstance(content, str) or not b64decode(content, validate=True):
+            raise ValueError("Invalid draft attachment content")
     return DraftView(
         id=record.id,
         version=record.version,
         updated_at=record.updated_at,
-        invoice=DraftInput.model_validate_json(b'{"invoice":' + record.payload + b"}").invoice,
+        invoice=data.invoice,
+        files=files,
     )
 
 
@@ -157,7 +182,7 @@ def update_draft(session: Session, issuer_id: UUID, draft_id: UUID, data: DraftU
         issuer_id,
         draft_id,
     )
-    return DraftView(id=draft_id, version=new_version, updated_at=updated_at, invoice=data.invoice)
+    return get(session, issuer_id, draft_id)
 
 
 def remove(session: Session, issuer_id: UUID, draft_id: UUID, version: int) -> None:

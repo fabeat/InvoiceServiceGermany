@@ -24,7 +24,7 @@ Weboberfläche bedienen.
 | Aufgabe | Ergebnis |
 | --- | --- |
 | [Vorschau](docs/vertraege.md#beispielauftrag-für-vorschau-und-ausstellung) | PDF-Entwurf mit Fingerabdruck. Die Vorschau bleibt flüchtig und vergibt keine Rechnungsnummer. |
-| [Gründungsmodus und Entwürfe](docs/vertraege.md#gründungsmodus-und-entwürfe) | Unternehmen ohne Steuerkennung anlegen, Eingaben ausdrücklich speichern und nach Ergänzung der Kennung erneut prüfen. |
+| [Gründungsmodus und Entwürfe](docs/vertraege.md#gründungsmodus-und-entwürfe) | Unternehmen ohne Steuerkennung anlegen, Eingaben und Anlagen ausdrücklich speichern und nach Ergänzung der Kennung erneut prüfen. |
 | [Ausstellung und Korrektur](docs/cli.md#vom-entwurf-zum-original) | Unveränderliches Original mit [wählbarem Rechnungspräfix](docs/vertraege.md#rechnungspräfix) und eigenem Zähler je Unternehmen und Kalenderjahr. Ein Vollstorno erhält einen eigenen Beleg mit Originalbezug. |
 | [Steuersätze](docs/vertraege.md#steuersätze) | Vorgabe je Unternehmen und Ausnahmen je Position. Der Dienst gruppiert gleiche Sätze und berechnet die Steuer je Gruppe. |
 | [Gestaltung](docs/vorlagen.md) und [Anlagen](docs/anlagen.md) | Vier Vorlagen, Logo und Akzentfarbe. PDF- und Bildanlagen erscheinen als zusätzliche Seiten. |

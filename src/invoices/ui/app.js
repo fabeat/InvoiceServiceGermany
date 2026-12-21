@@ -1,5 +1,5 @@
 import { createDesign } from "./design.js";
-import { fieldLabel, isDraftConflict, postInvoice, postJson, RequestError, showMessage } from "./http.js";
+import { fieldLabel, isDraftConflict, postDraft, postInvoice, postJson, RequestError, restoreDraftAttachments, showMessage } from "./http.js";
 import { createTaxRate, validRate } from "./tax-rate.js";
 
 const uiRoot = window.location.pathname.match(/^\/ui\/c\/[0-9a-f-]{36}(?=\/)/i)?.[0] ?? "/ui";
@@ -159,7 +159,13 @@ if (invoiceForm) {
   const draftCopy = document.getElementById("draft-copy");
   const draftStatus = document.getElementById("draft-status");
   const draftCheck = document.getElementById("draft-check");
-  let draft = JSON.parse(invoiceForm.dataset.draft || "null");
+  let draft = null;
+  let draftLoadFailed = false;
+  try {
+    draft = JSON.parse(invoiceForm.dataset.draft || "null");
+  } catch {
+    draftLoadFailed = true;
+  }
   let draftBusy = false;
   let draftConflict = false;
   let foundingMode = invoiceForm.dataset.foundingMode === "true";
@@ -251,6 +257,54 @@ if (invoiceForm) {
     (move.disabled ? row.querySelector(".attachment-description") : move).focus();
   }
 
+  function appendAttachment(item) {
+    const { file } = item;
+    attachments.push(item);
+    const fragment = attachmentTemplate.content.cloneNode(true);
+    const row = fragment.querySelector(".attachment-item");
+    row.querySelector(".attachment-name").textContent = file.name;
+    row.querySelector(".attachment-size").textContent = fileSize(file.size);
+    if (convertsImage(file)) {
+      const conversion = row.querySelector(".attachment-conversion");
+      conversion.textContent = `Ausgabe als ${outputName(file)} ohne Quellmetadaten.`;
+      conversion.hidden = false;
+    }
+    const strip = row.querySelector(".strip-metadata");
+    if (["jpg", "jpeg", "png"].includes(attachmentExtension(file))) {
+      strip.closest("label").hidden = false;
+      strip.checked = item.stripMetadata;
+      strip.setAttribute("aria-label", `Bildmetadaten für ${file.name} entfernen`);
+      strip.addEventListener("change", () => {
+        item.stripMetadata = strip.checked;
+        invalidate();
+      });
+    }
+    row.querySelector(".move-attachment-up").addEventListener("click", () => moveAttachment(row, -1));
+    row.querySelector(".move-attachment-down").addEventListener("click", () => moveAttachment(row, 1));
+    const description = row.querySelector(".attachment-description");
+    description.value = item.description;
+    description.setAttribute("aria-label", `Beschreibung für ${file.name} (optional)`);
+    description.addEventListener("input", () => {
+      item.description = description.value;
+      const invalid = Array.from(description.value).length > 160 || attachmentControls.test(description.value);
+      description.setCustomValidity(invalid ? "Bitte geben Sie höchstens 160 Zeichen ohne Steuerzeichen ein." : "");
+      invalidate();
+    });
+    const remove = row.querySelector(".remove-attachment");
+    remove.setAttribute("aria-label", `${file.name} entfernen`);
+    remove.addEventListener("click", () => {
+      if (uncertainIssue || dialogBusy) return;
+      attachments.splice(attachments.indexOf(item), 1);
+      row.remove();
+      updateAttachmentOrder();
+      showMessage(attachmentError, "");
+      invalidate();
+      attachmentInput.focus();
+    });
+    attachmentList.appendChild(fragment);
+    updateAttachmentOrder();
+  }
+
   function addAttachments(files) {
     if (uncertainIssue || dialogBusy) return;
     const problems = [];
@@ -267,49 +321,9 @@ if (invoiceForm) {
       } else if (attachments.length >= 5 || attachments.reduce((sum, item) => sum + item.file.size, 0) + file.size > sizeLimit) {
         problems.push("Es sind höchstens 5 Dateien mit insgesamt 5 MiB möglich.");
       } else {
-        const item = { id: `a${++attachmentSequence}`, file, description: "", stripMetadata: false };
-        attachments.push(item);
-        const fragment = attachmentTemplate.content.cloneNode(true);
-        const row = fragment.querySelector(".attachment-item");
-        row.querySelector(".attachment-name").textContent = file.name;
-        row.querySelector(".attachment-size").textContent = fileSize(file.size);
-        if (convertsImage(file)) {
-          const conversion = row.querySelector(".attachment-conversion");
-          conversion.textContent = `Ausgabe als ${outputName(file)} ohne Quellmetadaten.`;
-          conversion.hidden = false;
-        }
-        const strip = row.querySelector(".strip-metadata");
-        if (["jpg", "jpeg", "png"].includes(attachmentExtension(file))) {
-          strip.closest("label").hidden = false;
-          strip.setAttribute("aria-label", `Bildmetadaten für ${file.name} entfernen`);
-          strip.addEventListener("change", () => {
-            item.stripMetadata = strip.checked;
-            invalidate();
-          });
-        }
-        row.querySelector(".move-attachment-up").addEventListener("click", () => moveAttachment(row, -1));
-        row.querySelector(".move-attachment-down").addEventListener("click", () => moveAttachment(row, 1));
-        const description = row.querySelector(".attachment-description");
-        description.setAttribute("aria-label", `Beschreibung für ${file.name} (optional)`);
-        description.addEventListener("input", () => {
-          item.description = description.value;
-          const invalid = Array.from(description.value).length > 160 || attachmentControls.test(description.value);
-          description.setCustomValidity(invalid ? "Bitte geben Sie höchstens 160 Zeichen ohne Steuerzeichen ein." : "");
-          invalidate();
-        });
-        const remove = row.querySelector(".remove-attachment");
-        remove.setAttribute("aria-label", `${file.name} entfernen`);
-        remove.addEventListener("click", () => {
-          if (uncertainIssue || dialogBusy) return;
-          attachments.splice(attachments.indexOf(item), 1);
-          row.remove();
-          updateAttachmentOrder();
-          showMessage(attachmentError, "");
-          invalidate();
-          attachmentInput.focus();
-        });
-        attachmentList.appendChild(fragment);
-        updateAttachmentOrder();
+        let id;
+        do { id = `a${++attachmentSequence}`; } while (attachments.some(item => item.id === id));
+        appendAttachment({ id, file, description: "", stripMetadata: false });
         invalidate();
       }
     }
@@ -789,14 +803,28 @@ if (invoiceForm) {
     showMessage(draftStatus, message);
   }
 
+  function validDraft(view) {
+    return view && typeof view.id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id) &&
+      Number.isSafeInteger(view.version) && view.version > 0 &&
+      view.invoice && typeof view.invoice === "object" && !Array.isArray(view.invoice);
+  }
+
+  function checkAttachments() {
+    const invalid = Array.from(attachmentList.querySelectorAll(".attachment-description"))
+      .find(input => !input.checkValidity());
+    if (!invalid) return true;
+    const index = Array.from(attachmentList.children).indexOf(invalid.closest("li"));
+    showEditorError(invalid.validationMessage, `attachments.${index}.description`);
+    invalid.reportValidity();
+    return false;
+  }
+
   async function saveDraft(asNew = false) {
     if (draftBusy || uncertainIssue || previewBusy || dialogBusy || issueDialog.open) return;
     clearEditorError();
     showMessage(draftStatus, "");
-    if (attachments.length) {
-      showEditorError("Entwürfe können keine Anlagen speichern. Entfernen Sie die Anlagen zum Speichern und fügen Sie sie vor der Vorschau erneut hinzu.", "attachments");
-      return;
-    }
+    if (!checkAttachments()) return;
     let payload;
     try {
       if (mode === "form") {
@@ -818,15 +846,24 @@ if (invoiceForm) {
     invoiceForm.inert = true;
     try {
       const updating = draft && !asNew;
-      const response = await postJson(updating ? `${uiRoot}/drafts/${draft.id}` : `${uiRoot}/drafts`,
-        updating ? { invoice: payload, version: draft.version } : { invoice: payload });
+      const response = await postDraft(updating ? `${uiRoot}/drafts/${draft.id}` : `${uiRoot}/drafts`,
+        payload, attachments, updating ? draft.version : undefined);
       const result = await response.json();
-      if (!result || typeof result.id !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.id) ||
-          !Number.isSafeInteger(result.version) || result.version < 1) {
+      if (!validDraft(result) || (updating && (result.id !== draft.id || result.version <= draft.version))) {
         throw new RequestError("Die Speicherantwort konnte nicht geprüft werden.", 0);
       }
-      draft = result;
+      const saved = restoreDraftAttachments(result);
+      if (saved.length !== attachments.length || saved.some((item, index) =>
+        item.id !== attachments[index].id || item.file.name !== outputName(attachments[index].file) ||
+        item.description !== attachments[index].description.trim())) {
+        throw new RequestError("Die gespeicherten Anlagen konnten nicht geprüft werden.", 0);
+      }
+      draft = { id: result.id, version: result.version };
+      // Converted or sanitized files can differ from the previously approved upload.
+      if (saved.length) invalidate();
+      attachments.length = 0;
+      attachmentList.replaceChildren();
+      saved.forEach(appendAttachment);
       draftConflict = false;
       draftSave.disabled = false;
       draftCopy.hidden = true;
@@ -850,26 +887,36 @@ if (invoiceForm) {
   }
 
   appendLine();
-  if (draft) {
+  if (draft || draftLoadFailed) {
     draftSave.textContent = "Änderungen speichern";
     try {
-      fillForm(draft.invoice);
+      if (draftLoadFailed || !validDraft(draft)) throw new Error();
+      const restored = restoreDraftAttachments(draft);
+      const { attachments: _attachments, ...invoice } = draft.invoice;
+      restored.forEach(appendAttachment);
+      draft = { id: draft.id, version: draft.version };
+      try {
+        fillForm(invoice);
+      } catch {
+        jsonInput.value = JSON.stringify(invoice, null, 2);
+        mode = "json";
+        fields.hidden = true;
+        jsonFields.hidden = false;
+        invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
+          const active = button.dataset.mode === mode;
+          button.classList.toggle("active", active);
+          button.setAttribute("aria-pressed", String(active));
+        });
+        showMessage(draftStatus, "Der Entwurf passt nicht vollständig zu den aktuellen Vorgaben. Bitte prüfen Sie die JSON-Daten.");
+      }
     } catch {
-      jsonInput.value = JSON.stringify(draft.invoice, null, 2);
-      mode = "json";
-      fields.hidden = true;
-      jsonFields.hidden = false;
-      invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
-        const active = button.dataset.mode === mode;
-        button.classList.toggle("active", active);
-        button.setAttribute("aria-pressed", String(active));
-      });
-      showMessage(draftStatus, "Der Entwurf passt nicht vollständig zu den aktuellen Vorgaben. Bitte prüfen Sie die JSON-Daten.");
+      draftLoadFailed = true;
+      document.getElementById("draft-load-error").hidden = false;
     }
   }
   draftSave.addEventListener("click", () => { if (!draftConflict) saveDraft(); });
   draftCopy.addEventListener("click", () => saveDraft(true));
-  recoverIssue();
+  if (!draftLoadFailed) recoverIssue();
   addLine.addEventListener("click", () => {
     if (lines.children.length >= 100 || uncertainIssue) return;
     appendLine();
@@ -908,13 +955,7 @@ if (invoiceForm) {
     } finally {
       previewBusy = false;
     }
-    const invalidAttachment = Array.from(attachmentList.querySelectorAll(".attachment-description"))
-      .find(input => !input.checkValidity());
-    if (invalidAttachment) {
-      showEditorError(invalidAttachment.validationMessage, `attachments.${Array.from(attachmentList.children).indexOf(invalidAttachment.closest("li"))}.description`);
-      invalidAttachment.reportValidity();
-      return;
-    }
+    if (!checkAttachments()) return;
     if (mode === "form") {
       const inputs = Array.from(fields.querySelectorAll("input, select, textarea"));
       const invalid = inputs.find(input => !input.checkValidity());

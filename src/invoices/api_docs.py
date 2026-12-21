@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from invoices.contracts import InvoiceRequest, IssueRequest
+from invoices.draft_contracts import DraftInput
 from invoices.errors import Error
 from invoices.platform_contracts import PlatformScope
 from invoices.uploads import multipart_content
@@ -26,7 +27,9 @@ ein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeic
 Recht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte
 Verbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.
 
-1. Mit `POST /v1/invoices/preview` einen Entwurf prüfen und `X-Preview-Fingerprint` aufheben.
+1. Mit `POST /v1/invoices/preview` eine Vorschau ohne Speicherung erzeugen und `X-Preview-Fingerprint` aufheben.
+   Nur `?persist=true` legt zusätzlich einen neuen Entwurf mit Anlagen an. Das erfordert `draft:manage`.
+   Zum Auflisten `GET /v1/drafts` nutzen.
 2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung
    und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.
 3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.
@@ -176,13 +179,25 @@ def operation(
     description: str,
     *,
     example: dict[str, Any] | None = None,
-    multipart_model: type[InvoiceRequest] | None = None,
+    multipart_model: type[InvoiceRequest] | type[DraftInput] | None = None,
     api_prefix: str = "/v1",
 ) -> Operation:
     extra: dict[str, Any] = {"x-required-scope": scope}
     if example is not None:
         content = {"application/json": {"example": example}}
-        if multipart_model is not None:
+        if multipart_model is not None and issubclass(multipart_model, DraftInput):
+            draft = example | {"invoice": MULTIPART_EXAMPLE}
+            content.update(
+                multipart_content(multipart_model, json.dumps(draft, ensure_ascii=False))
+            )
+            description += (
+                "\n\nBei Anlagen enthält das Multipart-Textfeld `invoice` den vollständigen "
+                f"JSON-Auftrag nach `{multipart_model.__name__}` einschließlich der Hülle "
+                "`invoice`. Zu jeder ID in `invoice.attachments` gehört ein Dateifeld. "
+                "Die Antwort enthält die Dateien nach Konvertierung und gewählter "
+                "Metadatenentfernung als Base64 in `files`."
+            )
+        elif multipart_model is not None:
             content.update(
                 multipart_content(
                     multipart_model, json.dumps(MULTIPART_EXAMPLE, ensure_ascii=False)

@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from invoices.contracts import AttachmentError
 from invoices.database import engine_for
 from invoices.draft_contracts import DraftInput, DraftUpdate
 from invoices.persistence.drafts import (
@@ -45,6 +47,22 @@ def aussteller(engine: Engine) -> tuple[UUID, UUID]:
     with Session(engine) as session, session.begin():
         session.add_all(IssuerRecord(id=id_, current_version=1) for id_ in ids)
     return ids
+
+
+def _mit_anlagen(daten: DraftInput, files: dict[str, bytes]) -> DraftInput:
+    invoice = json.loads(daten.invoice.model_dump_json(exclude_unset=True))
+    invoice["attachments"] = [
+        {"id": id_, "filename": f"{id_}.pdf", "description": "Musteranlage"} for id_ in files
+    ]
+    input_ = DraftInput.model_validate_json(json.dumps({"invoice": invoice}))
+    attachments = [item.with_content(files[item.id]) for item in input_.invoice.attachments]
+    return input_.model_copy(
+        update={"invoice": input_.invoice.model_copy(update={"attachments": attachments})}
+    )
+
+
+def _kodiert(files: dict[str, bytes]) -> dict[str, str]:
+    return {id_: b64encode(content).decode("ascii") for id_, content in files.items()}
 
 
 def test_ausgelassene_felder_bleiben_beim_speichern_und_bearbeiten_ausgelassen(
@@ -170,7 +188,7 @@ def test_parallele_bearbeitungen_haben_genau_einen_gewinner(
         saved = create(session, aussteller[0], daten)
     barrier = Barrier(2)
 
-    def edit() -> bool:
+    def edit(inhalt: bytes) -> bytes | None:
         with Session(engine) as session:
             barrier.wait(timeout=10)
             try:
@@ -179,17 +197,23 @@ def test_parallele_bearbeitungen_haben_genau_einen_gewinner(
                         session,
                         aussteller[0],
                         saved.id,
-                        DraftUpdate(invoice=daten.invoice, version=1),
+                        DraftUpdate(
+                            invoice=_mit_anlagen(daten, {"beleg": inhalt}).invoice, version=1
+                        ),
                     )
-                return True
+                return inhalt
             except DraftConflict:
-                return False
+                return None
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(edit) for _ in range(2)]
-        assert sorted(future.result(timeout=15) for future in futures) == [False, True]
+        futures = [pool.submit(edit, content) for content in (b"%PDF-1.7 A", b"%PDF-1.7 B")]
+        results = [future.result(timeout=15) for future in futures]
+        assert results.count(None) == 1
+        winner = next(result for result in results if result is not None)
     with Session(engine) as session:
-        assert get(session, aussteller[0], saved.id).version == 2
+        loaded = get(session, aussteller[0], saved.id)
+        assert loaded.version == 2
+        assert loaded.files == _kodiert({"beleg": winner})
 
 
 def test_veralteter_sqlite_lesestand_erfordert_neue_transaktion(
@@ -258,3 +282,90 @@ def test_unerwarteter_datenbankfehler_bleibt_sichtbar(tmp_path: Path, daten: Dra
             update_draft(session, uuid4(), uuid4(), DraftUpdate(invoice=daten.invoice, version=1))
     finally:
         engine.dispose()
+
+
+def test_anlagen_werden_ersetzt_und_entfernt_wie_der_entwurf(
+    engine: Engine, aussteller: tuple[UUID, UUID], daten: DraftInput
+) -> None:
+    erste = {"beleg": b"%PDF-1.7\nErster Beleg", "zweite": b"%PDF-1.7\nZweiter Beleg"}
+    neue = {"beleg": b"%PDF-1.7\nErsetzter Beleg"}
+    with Session(engine) as session, session.begin():
+        saved = create(session, aussteller[0], _mit_anlagen(daten, erste))
+        assert saved.files == _kodiert(erste)
+        assert [item.id for item in saved.invoice.attachments] == list(erste)
+        assert all(not item.content for item in saved.invoice.attachments)
+        payload = session.scalar(select(Draft.payload).where(Draft.id == saved.id))
+        assert payload is not None
+        envelope = json.loads(payload)
+        assert set(envelope) == {"invoice", "files"}
+        assert envelope["files"] == _kodiert(erste)
+        assert envelope["invoice"]["attachments"][0]["description"] == "Musteranlage"
+    with Session(engine) as session, session.begin():
+        assert get(session, aussteller[0], saved.id) == saved
+        with pytest.raises(MissingDraft):
+            get(session, aussteller[1], saved.id)
+        with pytest.raises(MissingDraft):
+            update_draft(
+                session,
+                aussteller[1],
+                saved.id,
+                DraftUpdate(invoice=_mit_anlagen(daten, neue).invoice, version=1),
+            )
+        changed = update_draft(
+            session,
+            aussteller[0],
+            saved.id,
+            DraftUpdate(invoice=_mit_anlagen(daten, neue).invoice, version=1),
+        )
+        assert changed.version == 2
+        assert changed.files == _kodiert(neue)
+        with pytest.raises(DraftConflict):
+            update_draft(
+                session,
+                aussteller[0],
+                saved.id,
+                DraftUpdate(invoice=_mit_anlagen(daten, erste).invoice, version=1),
+            )
+        assert get(session, aussteller[0], saved.id) == changed
+        ohne = update_draft(
+            session, aussteller[0], saved.id, DraftUpdate(invoice=daten.invoice, version=2)
+        )
+        assert ohne.version == 3
+        assert not ohne.files and not ohne.invoice.attachments
+        payload = session.scalar(select(Draft.payload).where(Draft.id == saved.id))
+        assert payload == daten.invoice.model_dump_json(exclude_unset=True).encode()
+    with Session(engine) as session:
+        assert get(session, aussteller[0], saved.id) == ohne
+
+
+def test_fehlender_anlageninhalt_verhindert_speichern_und_bearbeiten(
+    engine: Engine, aussteller: tuple[UUID, UUID], daten: DraftInput
+) -> None:
+    gebunden = _mit_anlagen(daten, {"beleg": b""})
+    with Session(engine) as session, session.begin():
+        saved = create(session, aussteller[0], daten)
+        with pytest.raises(AttachmentError):
+            create(session, aussteller[0], gebunden)
+        with pytest.raises(AttachmentError):
+            update_draft(
+                session, aussteller[0], saved.id, DraftUpdate(invoice=gebunden.invoice, version=1)
+            )
+        assert get(session, aussteller[0], saved.id) == saved
+        assert listing(session, aussteller[0]).total == 1
+
+
+@pytest.mark.parametrize(
+    "files", [[], {}, {"falsch": "YWJj"}, {"beleg": ""}, {"beleg": "???"}, {"beleg": 1}]
+)
+def test_beschaedigte_anlagenzuordnung_wird_nicht_gelesen(
+    engine: Engine, aussteller: tuple[UUID, UUID], daten: DraftInput, files: object
+) -> None:
+    with Session(engine) as session, session.begin():
+        saved = create(session, aussteller[0], _mit_anlagen(daten, {"beleg": b"%PDF-1.7"}))
+        record = session.get(Draft, saved.id)
+        assert record is not None
+        envelope = json.loads(record.payload)
+        envelope["files"] = files
+        record.payload = json.dumps(envelope).encode()
+    with Session(engine) as session, pytest.raises(ValueError):
+        get(session, aussteller[0], saved.id)

@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session
 
 from invoices import issuance, jobs, ledger, mailing
 from invoices.api_docs import INVOICE_EXAMPLE, RETRY_HEADER, errors, operation
@@ -24,12 +25,13 @@ from invoices.contracts import (
 )
 from invoices.documents import render_preview
 from invoices.documents.cii import attachment_bytes
-from invoices.draft_contracts import DraftRef
+from invoices.draft_contracts import DraftInput, DraftRef
 from invoices.draft_routes import Reference
 from invoices.errors import Error, Problem
 from invoices.mail_contracts import DeliveryView, SendRequest
 from invoices.originals import original_document
-from invoices.service import fingerprint, prepare_preview
+from invoices.persistence import drafts
+from invoices.service import draft_invoice, fingerprint, prepare_preview
 from invoices.uploads import bind
 
 DIGEST_HEADER = {
@@ -84,7 +86,11 @@ def berlin_today() -> date:
 
 
 def preview_response(
-    payload: InvoiceRequest, current: IssuerSnapshot, expected: str | None = None
+    payload: InvoiceRequest,
+    current: IssuerSnapshot,
+    expected: str | None = None,
+    *,
+    save_to: Engine | None = None,
 ) -> Response:
     prepared = prepare_preview(payload, current, berlin_today())
     digest = fingerprint(prepared)
@@ -95,7 +101,7 @@ def preview_response(
             "Die Daten haben sich geändert. Bitte erstellen Sie eine neue Vorschau.",
         )
     pdf = render_preview(prepared)
-    return Response(
+    response = Response(
         pdf,
         media_type="application/pdf",
         headers={
@@ -105,6 +111,13 @@ def preview_response(
             "Content-Disposition": 'inline; filename="entwurf.pdf"',
         },
     )
+    if save_to is not None:
+        draft = DraftInput(invoice=draft_invoice(payload, rendered=prepared.request))
+        with Session(save_to) as session, session.begin():
+            saved = drafts.create(session, current.issuer_id, draft)
+        response.headers["X-Draft-Id"] = str(saved.id)
+        response.headers["X-Draft-Version"] = str(saved.version)
+    return response
 
 
 def dispatch(

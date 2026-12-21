@@ -18,7 +18,7 @@
   {% endif %}
   {% if can_issue and drafts is defined and (drafts.items or issuer.founding_mode|default(false)) %}
   <section class="panel draft-panel" aria-labelledby="draft-title">
-    <div class="panel-heading"><div><h2 id="draft-title">Gespeicherte Entwürfe</h2><p>Nur gespeicherte Rechnungsdaten erscheinen hier. Anlagen werden erst zur Vorschau hinzugefügt.</p></div></div>
+    <div class="panel-heading"><div><h2 id="draft-title">Gespeicherte Entwürfe</h2><p>Öffnen Sie einen Entwurf, um Rechnungsdaten und gespeicherte Anlagen zu bearbeiten.</p></div></div>
     {% if drafts.items %}
     <ul class="draft-list">
       {% for draft in drafts.items %}
