@@ -68,7 +68,7 @@ Für die nächste Kontrolle die letzte geschützte Fassung nur lesbar einbinden.
 ```bash
 umask 077
 set -C
-invoices check-archive "$ISSUER_ID" --baseline /nachweise/vorher.json > folgepruefung.json
+INVOICE_FILE_ROOT=/nachweise invoices check-archive "$ISSUER_ID" --baseline vorher.json > folgepruefung.json
 ```
 
 | Exitcode | Bedeutung und Reaktion |

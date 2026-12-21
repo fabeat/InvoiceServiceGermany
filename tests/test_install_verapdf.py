@@ -17,6 +17,7 @@ def installer_sandbox(tmp_path: Path) -> tuple[dict[str, str], Path]:
     events = tmp_path / "events"
     scripts = {
         "curl": """#!/bin/sh
+printf '%s\\n' "$@" > "$CURL_ARGS"
 printf 'download\\n' >> "$EVENTS"
 printf 'synthetic archive' > installer.zip
 """,
@@ -45,7 +46,11 @@ INSTALL
         path = binaries / name
         path.write_text(script)
         path.chmod(0o700)
-    env = os.environ | {"PATH": f"{binaries}{os.pathsep}{os.defpath}", "EVENTS": str(events)}
+    env = os.environ | {
+        "PATH": f"{binaries}{os.pathsep}{os.defpath}",
+        "EVENTS": str(events),
+        "CURL_ARGS": str(tmp_path / "curl-args"),
+    }
     return env, events
 
 
@@ -183,4 +188,11 @@ def test_gueltiges_ziel_installiert_mit_lokalem_download_ersatz(
     assert result.returncode == 0, result.stderr
     assert result.stdout == "synthetic veraPDF version\n"
     assert events.read_text().splitlines() == ["download", "checksum", "extract", "install"]
+    curl_args = Path(env["CURL_ARGS"]).read_text().splitlines()
+    assert curl_args[curl_args.index("--proto") + 1] == "=https"
+    assert curl_args[curl_args.index("--proto-redir") + 1] == "=https"
+    assert (
+        "https://software.verapdf.org/releases/1.30/verapdf-greenfield-1.30.4-installer.zip"
+        in curl_args
+    )
     assert (target / "verapdf").is_file()

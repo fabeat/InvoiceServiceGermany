@@ -47,6 +47,11 @@ from invoices.issuers import IssuerView
 from invoices.service import prepare_preview
 
 
+@pytest.fixture(autouse=True)
+def cli_file_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(tmp_path))
+
+
 def test_operator_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -64,7 +69,9 @@ def test_operator_lifecycle(
     run("migrate")
     run("migrate")
     run("check-db")
-    issuer = json.loads(run("create-issuer", str(examples / "issuer.json")))
+    profile = tmp_path / "issuer.json"
+    profile.write_bytes((examples / "issuer.json").read_bytes())
+    issuer = json.loads(run("create-issuer", str(profile)))
     settings = json.loads(run("get-archive", issuer["issuer_id"]))
     assert settings == {"mode": "local", "version": 1, "locked": False, "s3_available": False}
     assert (
@@ -330,7 +337,38 @@ def test_liste_und_versandverlauf(workflow_cli: CliRunner) -> None:
     )
 
 
-def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path: Path) -> None:
+@pytest.mark.parametrize("action", ["preview", "issue"])
+def test_gepruefte_eingabe_bleibt_bis_zum_senden_gebunden(
+    workflow_cli: CliRunner, tmp_path: Path, action: str
+) -> None:
+    source = tmp_path / "auftrag.json"
+    source.write_bytes(b"{}")
+    code, out, _ = workflow_cli.run("check-input", "--", str(source))
+    assert code == 0
+    approved = json.loads(out)["sha256"]
+    options = (
+        ("--output", str(tmp_path / "entwurf.pdf"))
+        if action == "preview"
+        else ("--fingerprint", DIGEST, "--idempotency-key", "synthetic", "--confirm")
+    )
+    for data in (b"{ }", b'{"replaces_invoice_id":null}', b'{"email_to":null}'):
+        source.write_bytes(data)
+        digests = [approved]
+        if data != b"{ }":
+            digests.append(hashlib.sha256(data).hexdigest())
+        for digest in digests:
+            code, out, err = workflow_cli.run(
+                action, str(source), *options, "--input-sha256", digest
+            )
+            assert code == 2 and err and not out
+    assert not workflow_cli.transport.connections
+    assert not (tmp_path / "entwurf.pdf").exists()
+
+
+@pytest.mark.parametrize("geprueft", [False, True])
+def test_vorschau_und_bestaetigte_ausstellung(
+    workflow_cli: CliRunner, tmp_path: Path, geprueft: bool
+) -> None:
     cli = workflow_cli
     source = tmp_path / "auftrag.json"
     payload = {"external_reference": "synthetisch-1", "lines": [{"description": "Prüfung"}]}
@@ -341,7 +379,8 @@ def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path:
         "application/pdf",
         headers={"content-digest": document_digest(PREVIEW_PDF), "x-preview-fingerprint": DIGEST},
     )
-    code, out, err = cli.run("preview", str(source), "--output", str(output))
+    check = ("--input-sha256", hashlib.sha256(source.read_bytes()).hexdigest()) if geprueft else ()
+    code, out, err = cli.run("preview", str(source), "--output", str(output), *check)
     assert (code, err) == (0, "")
     result = json.loads(out)
     assert result["fingerprint"] == DIGEST
@@ -362,6 +401,7 @@ def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path:
         "--idempotency-key",
         "synthetic-1",
         "--confirm",
+        *check,
         stdin=json.dumps(payload, ensure_ascii=False),
     )
     assert (code, json.loads(out), err) == (0, pending, "")
@@ -429,6 +469,54 @@ def test_vorhandene_dateien_bleiben_unveraendert(workflow_cli: CliRunner, tmp_pa
     assert target.read_bytes() == b"existing"
     assert cli.run("download", INVOICE_ID, "--format", "pdf", "--output", str(target))[0] == 2
     assert target.read_bytes() == b"existing"
+
+
+def test_eingaben_ausserhalb_des_verzeichnisses_werden_nicht_versendet(
+    workflow_cli: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowed = tmp_path / "erlaubt"
+    allowed.mkdir()
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(allowed))
+    outside = tmp_path / "privat.json"
+    outside.write_bytes(b'{"private":"SYNTHETIC_PRIVATE"}')
+    (allowed / "link.json").symlink_to(outside)
+    for source in (str(outside), "../privat.json", "link.json"):
+        code, out, err = workflow_cli.run("preview", source, "--output", "entwurf.pdf")
+        assert (code, out) == (2, "")
+        assert "SYNTHETIC_PRIVATE" not in err
+    code, out, err = workflow_cli.run(
+        "preview", "-", "--attachment", f"a1={outside}", "--output", "entwurf.pdf", stdin="{}"
+    )
+    assert (code, out) == (2, "")
+    assert "SYNTHETIC_PRIVATE" not in err
+    assert not workflow_cli.transport.connections
+
+
+@pytest.mark.parametrize("action", ["preview", "download", "export"])
+def test_ausgaben_ausserhalb_des_verzeichnisses_werden_verworfen(
+    workflow_cli: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    allowed = tmp_path / "erlaubt"
+    allowed.mkdir()
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(allowed))
+    outside = tmp_path / "privat.pdf"
+    if action == "preview":
+        args = ("preview", "-")
+        content, media = PREVIEW_PDF, "application/pdf"
+    elif action == "download":
+        args = ("download", INVOICE_ID, "--format", "pdf")
+        content, media = PDF, "application/pdf"
+    else:
+        args = ("export", "accounting", "--period", "2024")
+        content, media = b"synthetic", "application/zip"
+    workflow_cli.transport.reply(
+        content,
+        media,
+        headers={"content-digest": document_digest(content), "x-preview-fingerprint": DIGEST},
+    )
+    code, out, err = workflow_cli.run(*args, "--output", str(outside), stdin="{}")
+    assert (code, out) == (2, "")
+    assert err and not outside.exists() and not list(allowed.iterdir())
 
 
 @pytest.mark.parametrize(

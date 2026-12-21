@@ -10,7 +10,6 @@ import sys
 from base64 import b64encode
 from hashlib import sha256
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from urllib.parse import urlencode, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
@@ -28,6 +27,7 @@ from invoices.errors import Error
 from invoices.export_check import check_export
 from invoices.export_contracts import ExportError, ExportHistory, ExportSummary
 from invoices.issuers import IssuerView
+from invoices.local_files import new_output, open_input
 from invoices.mail_contracts import DeliveryView
 
 _INVOICE = TypeAdapter(InvoiceView)
@@ -67,12 +67,27 @@ def _connection() -> http.client.HTTPConnection:
     raise ClientError("INVOICE_URL erfordert HTTPS oder eine lokale Loopback-Adresse.")
 
 
+def standalone_digest(data: bytes) -> str:
+    if len(data) > MAX_BODY_BYTES:
+        raise ValueError("Invoice input exceeds the JSON size limit")
+    payload = json.loads(data.decode("utf-8"))
+    if not isinstance(payload, dict) or {"email_to", "replaces_invoice_id"} & payload.keys():
+        raise ValueError("Expected a standalone invoice without delivery or replacement fields")
+    return sha256(data).hexdigest()
+
+
 def _body(args: argparse.Namespace) -> bytes:
     if args.input == "-":
         data = sys.stdin.read(MAX_BODY_BYTES + 1).encode()
     else:
-        with Path(args.input).open("rb") as stream:
+        with open_input(Path(args.input)) as stream:
             data = stream.read(MAX_BODY_BYTES + 1)
+    expected = getattr(args, "input_sha256", None)
+    if expected is not None:
+        # Validate the bytes used for this request, without reopening the approved path.
+        if standalone_digest(data) != expected:
+            raise ClientError("Die Auftragsdatei stimmt nicht mit der geprüften Eingabe überein.")
+        return data
     if len(data) > MAX_BODY_BYTES:
         raise ClientError("Die JSON-Datei ist zu groß.")
     payload = json.loads(data.decode("utf-8"))
@@ -145,9 +160,7 @@ def _attachment_body(args: argparse.Namespace, body: bytes) -> tuple[bytes, str]
         names.add(item.filename.casefold())
         output_names.add(item.output_filename.casefold())
         try:
-            if not path.is_file():
-                raise OSError
-            with path.open("rb") as stream:
+            with open_input(path) as stream:
                 content = stream.read(remaining + 1)
         except OSError:
             raise ClientError("Eine Anlage konnte nicht gelesen werden.") from None
@@ -235,11 +248,8 @@ def _path(args: argparse.Namespace) -> str:
 
 
 def _write(path: Path, content: bytes) -> None:
-    # Publish only complete private files and never replace an existing target.
-    with NamedTemporaryFile(dir=path.parent) as temp:
-        temp.write(content)
-        temp.flush()
-        os.link(temp.name, path)
+    with new_output(path) as stream:
+        stream.write(content)
 
 
 def _save_export(
@@ -248,19 +258,18 @@ def _save_export(
     if response.status != 200 or mime != "application/zip":
         raise ClientError("Der Dienst hat kein Buchhaltungs-ZIP geliefert.")
     digest = sha256()
-    with NamedTemporaryFile(dir=args.output.parent) as temp:
+    with new_output(args.output) as stream:
         while chunk := response.read(256 * 1024):
             digest.update(chunk)
-            temp.write(chunk)
+            stream.write(chunk)
         expected = f"sha-256=:{b64encode(digest.digest()).decode('ascii')}:"
         if response.getheader("Content-Digest") != expected:
             raise ClientError("Die ZIP-Prüfsumme ist ungültig.")
-        temp.seek(0)
+        stream.seek(0)
         try:
-            check_export(temp.file, args.period, args.include_xml)
+            check_export(stream, args.period, args.include_xml)
         except ValueError:
             raise ClientError("Die ZIP-Datei oder ihr Manifest ist ungültig.") from None
-        os.link(temp.name, args.output)
     return {"sha256": digest.hexdigest(), "output": str(args.output)}
 
 
@@ -279,8 +288,6 @@ def _result(args: argparse.Namespace, response: http.client.HTTPResponse, key: s
                 raise ClientError(message)
         raise ClientError("Unerwartete API-Antwort. Bitte prüfen Sie den Auftragsstatus.")
     if args.action == "export" and args.export_kind == "accounting":
-        if key in str(args.output):
-            raise ClientError("Der Ausgabepfad enthält vertrauliche Daten.")
         return json.dumps(_save_export(args, response, mime), ensure_ascii=False)
     body = response.read()
     if args.action in {"download", "preview"}:
@@ -318,6 +325,8 @@ def execute(args: argparse.Namespace) -> str:
     key = os.environ.get("INVOICE_KEY", "")
     if not re.fullmatch(r"[!-~]+", key):
         raise ClientError("Bitte stellen Sie den API-Schlüssel über INVOICE_KEY bereit.")
+    if hasattr(args, "output") and key in str(args.output):
+        raise ClientError("Der Ausgabepfad enthält vertrauliche Daten.")
     headers = {"X-API-Key": key}
     if hasattr(args, "idempotency_key"):
         if not re.fullmatch(r"[!-~]{1,128}", args.idempotency_key):

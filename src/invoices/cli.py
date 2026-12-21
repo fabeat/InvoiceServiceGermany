@@ -1,6 +1,7 @@
 import argparse
 import json
 import sys
+from hashlib import sha256
 from pathlib import Path
 from typing import Never
 from uuid import UUID
@@ -14,7 +15,7 @@ from invoices.archive import ArchiveError
 from invoices.archive_settings import ArchiveChange, get_settings, local_archive, update_settings
 from invoices.audit import audit_local
 from invoices.audit_contracts import AuditReport
-from invoices.contracts import NewIssuer
+from invoices.contracts import MAX_BODY_BYTES, NewIssuer
 from invoices.database import (
     PLATFORM_SCOPES,
     SCOPES,
@@ -28,6 +29,7 @@ from invoices.database import (
     platform_event,
 )
 from invoices.errors import Problem
+from invoices.local_files import open_input, read_input
 from invoices.mail_contracts import SMTPChange
 from invoices.persistence import create_issuer, get_issuer
 from invoices.persistence.platforms import (
@@ -51,9 +53,7 @@ def _archive_report(issuer_id: UUID, baseline_path: Path | None) -> AuditReport:
         raise ValueError("Invalid database port")
     if parsed.get_backend_name() == "sqlite" and not Path(parsed.database or "").is_file():
         raise ArchiveError("Missing SQLite database")
-    baseline = (
-        AuditReport.model_validate_json(baseline_path.read_bytes()) if baseline_path else None
-    )
+    baseline = AuditReport.model_validate_json(read_input(baseline_path)) if baseline_path else None
     engine = engine_for(url)
     try:
         return audit_local(engine, local_archive(), issuer_id, baseline)
@@ -61,9 +61,27 @@ def _archive_report(issuer_id: UUID, baseline_path: Path | None) -> AuditReport:
         engine.dispose()
 
 
+def _input_digest(path: Path, *, checksum_only: bool) -> str:
+    with open_input(path) as stream:
+        if checksum_only:
+            digest = sha256()
+            while chunk := stream.read(256 * 1024):
+                digest.update(chunk)
+            return digest.hexdigest()
+        data = stream.read(MAX_BODY_BYTES + 1)
+    return client.standalone_digest(data)
+
+
 def main() -> None:
     parser = SafeParser(prog="invoices")
     subs = parser.add_subparsers(dest="action", required=True)
+    check = subs.add_parser(
+        "check-input", help="Auftragsdatei lokal prüfen und SHA-256 ausgeben", allow_abbrev=False
+    )
+    check.add_argument("path", type=Path, help="Datei im freigegebenen Verzeichnis")
+    check.add_argument(
+        "--checksum-only", action="store_true", help="Nur die Prüfsumme ermitteln, etwa für Anlagen"
+    )
     subs.add_parser("migrate")
     subs.add_parser("check-db")
     audit = subs.add_parser(
@@ -127,6 +145,10 @@ def main() -> None:
             command.add_argument("invoice_id", type=UUID)
         if action in {"preview", "issue"}:
             command.add_argument(
+                "--input-sha256",
+                help="Prüfsumme aus check-input für Rechnungen ohne Versand und Ersatzbezug",
+            )
+            command.add_argument(
                 "--attachment",
                 action="append",
                 default=[],
@@ -171,6 +193,13 @@ def main() -> None:
                 "--output", type=Path, required=True, help="Neue unverschlüsselte ZIP-Datei"
             )
     args = parser.parse_args()
+    if args.action == "check-input":
+        try:
+            digest = _input_digest(args.path, checksum_only=args.checksum_only)
+        except OSError, ValueError, RecursionError:
+            parser.exit(2, "Dateiprüfung fehlgeschlagen. Bitte prüfen Sie Pfad und Eingabe.\n")
+        print(json.dumps({"sha256": digest}))
+        return
     if getattr(args, "workflow", False):
         try:
             print(client.execute(args))
@@ -215,7 +244,7 @@ def main() -> None:
             return
         with Session(engine) as session, session.begin():
             if args.action == "create-issuer":
-                profile = NewIssuer.model_validate_json(args.profile.read_bytes())
+                profile = NewIssuer.model_validate_json(read_input(args.profile))
                 issuer = create_issuer(session, profile)
                 result = {"issuer_id": str(issuer.issuer_id)}
             elif args.action == "create-platform":

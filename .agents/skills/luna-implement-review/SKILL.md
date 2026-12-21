@@ -23,7 +23,13 @@ Nutze diesen Ablauf für Entwicklungsaufträge mit gewünschter Luna-Umsetzung u
 
 - Starte erst nach abgeschlossener Umsetzung und Integration frische, separate Review-Unteragenten mit `gpt-6-luna` und hohem Denkaufwand. Kein Reviewer prüft eigene Umsetzung. Gib jedem den konkreten Änderungsbereich, die Dateien, Abnahmekriterien und einen Prüfschwerpunkt.
 - Die Durchsicht bleibt lesend. Reviewer melden auf Deutsch konkrete Befunde mit Schweregrad, Datei und Zeile, nachvollziehbarem Fehlerfall, Auswirkung und Korrekturvorschlag. Sie nennen den tatsächlich geprüften Umfang und offene Prüfungen. Ohne belegten Fehler melden sie keine Befunde.
-- Prüfe als Koordination kritische Stellen stichprobenartig selbst und bewerte die Befunde anhand des Codes und geeigneter Tests. Stelle bestätigte Befunde dem Menschen zur Entscheidung vor. Behebe Durchsichtsbefunde erst nach seiner Freigabe. Prüfe genehmigte Korrekturen erneut.
+- Validiere jeden Befund als Koordination anhand des Codes, der vereinbarten Anforderungen und eines geeigneten Tests oder eines nachvollziehbaren Beispiels. Verwirf Fehlalarme mit kurzer Begründung.
+
+## Bestätigte Befunde bearbeiten
+
+- Bei einem Umsetzungsauftrag behebst du eindeutige Befunde im vereinbarten Umfang ohne Rückfrage selbst oder durch die zuständige Umsetzungsrolle, wenn das vereinbarte Verhalten erhalten bleibt. Das gilt auch für Folgebefunde. Bei einem ausdrücklich rein lesenden Auftrag meldest du nur die Ergebnisse.
+- Ändert eine Korrektur das vereinbarte Verhalten oder bleibt unklar, was richtig ist, frage vor der Änderung gezielt nach. Nenne die Auswirkung und eine Empfehlung. Bearbeite unabhängige Punkte weiter. Bereits erteilte Freigaben gelten weiter.
+- Sichere die Korrektur durch passende Regressionstests ab, führe die betroffenen Prüfungen erneut aus und lasse die geänderten Stellen unabhängig nachprüfen. Berichte über behobene und offene Befunde. Die Regeln für Veröffentlichung und Betrieb bleiben unverändert.
 
 ## Abschluss
 

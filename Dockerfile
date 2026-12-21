@@ -1,4 +1,4 @@
-FROM python:3.14-slim-trixie AS runtime-base
+FROM python:3.15-slim-trixie AS runtime-base
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends default-jre-headless \
@@ -9,7 +9,7 @@ FROM runtime-base AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl unzip perl \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir uv==0.13.7
+    && pip install --only-binary :all: --no-cache-dir uv==0.13.7
 
 WORKDIR /app
 COPY tools/install-verapdf.sh tools/verapdf-install.xml ./tools/
@@ -18,7 +18,9 @@ RUN bash tools/install-verapdf.sh /opt/verapdf
 COPY pyproject.toml uv.lock ./
 COPY src/ ./src/
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON_DOWNLOADS=never
-RUN uv sync --locked --no-dev --no-editable
+RUN uv sync --locked --no-dev --no-build --no-install-project \
+    && uv build --wheel --no-build \
+    && uv pip install --python /opt/venv/bin/python --no-build --no-deps dist/*.whl
 
 FROM runtime-base AS runtime
 

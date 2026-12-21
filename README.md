@@ -1,7 +1,7 @@
 # Invoice Service Germany
 
 [![CI auf main](https://github.com/fabeat/InvoiceServiceGermany/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/fabeat/InvoiceServiceGermany/actions/workflows/check.yml)
-[![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![Python 3.15](https://img.shields.io/badge/Python-3.15-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1-477C30?logo=openapiinitiative&logoColor=white)](schemas/openapi.v1.json)
 [![Lizenz MIT](https://img.shields.io/badge/Lizenz-MIT-2563EB)](LICENSE)
 
@@ -46,7 +46,7 @@ Empfängeranschrift. [Alle vier Vorlagen mit und ohne Logo vergleichen](docs/vor
 
 Für den Schnellstart genügen Git, Docker mit **Compose ab 2.30**, Bash und
 `jq`. Der Container bringt Python, Java und veraPDF mit. Wer den Dienst
-direkt mit Python 3.14 und uv starten möchte, folgt der
+direkt mit Python 3.15 und uv starten möchte, folgt der
 [nativen Installation](docs/installation.md#nativ-mit-uv).
 
 ### 1. Dienst starten
@@ -81,8 +81,8 @@ Ende automatisch. Den gesamten Block in Bash ausführen.
   export INVOICE_KEY
 
   docker compose exec -T -e INVOICE_KEY api invoices issuer
-  docker compose exec -T -e INVOICE_KEY api invoices preview examples/invoice.json \
-    --output "/tmp/$issuer.pdf"
+  docker compose exec -T -e INVOICE_KEY -w /tmp api invoices preview - \
+    --output "$issuer.pdf" < examples/invoice.json
   docker compose cp "api:/tmp/$issuer.pdf" "./entwurf-$issuer.pdf"
   echo "Vorschau gespeichert in ./entwurf-$issuer.pdf"
 )

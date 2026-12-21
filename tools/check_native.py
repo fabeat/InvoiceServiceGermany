@@ -113,12 +113,12 @@ def verify_issuer(base_url: str, key: str, profile: dict[str, object]) -> bytes:
     return body
 
 
-def check_installation(directory: Path, database_url: str, profile_path: Path) -> None:
+def check_installation(directory: Path, database_url: str) -> None:
     environment = service_environment(database_url, directory)
-    profile = json.loads(profile_path.read_text())
+    profile = json.loads((directory / "issuer.json").read_text())
     run_cli(directory, environment, "migrate")
     run_cli(directory, environment, "check-db")
-    issuer = json.loads(run_cli(directory, environment, "create-issuer", str(profile_path)))
+    issuer = json.loads(run_cli(directory, environment, "create-issuer", "issuer.json"))
     credentials = json.loads(
         run_cli(directory, environment, "create-key", issuer["issuer_id"], "--scope", "issuer:read")
     )
@@ -133,5 +133,5 @@ def check_installation(directory: Path, database_url: str, profile_path: Path) -
 
 if __name__ == "__main__":
     root = Path.cwd()
-    check_installation(root, f"sqlite:///{root / 'data' / 'invoices.db'}", Path(sys.argv[1]))
+    check_installation(root, f"sqlite:///{root / 'data' / 'invoices.db'}")
     print("Native SQLite installation and restart passed.")

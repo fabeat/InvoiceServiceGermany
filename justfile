@@ -85,4 +85,4 @@ wheel-check:
 check: quality-tools semgrep js-check lint types coverage contract-check
 
 compose-check:
-    python3.14 -I tools/check_compose.py
+    python3.15 -I tools/check_compose.py

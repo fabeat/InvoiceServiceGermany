@@ -72,8 +72,8 @@ if missing:
 PYTHON
 
 # Install the locked runtime dependencies before testing the built wheel.
-UV_PROJECT_ENVIRONMENT="$scratch/venv" uv sync --locked --no-dev --no-install-project
-uv pip install --python "$scratch/venv/bin/python" --no-deps "${wheels[0]}"
+UV_PROJECT_ENVIRONMENT="$scratch/venv" uv sync --locked --no-build --no-dev --no-install-project
+uv pip install --no-build --python "$scratch/venv/bin/python" --no-deps "${wheels[0]}"
 (
     cd "$scratch"
     "$scratch/venv/bin/python" -I -c 'from invoices.api import create_app; assert callable(create_app)'
@@ -105,5 +105,5 @@ PYTHON
     "$scratch/venv/bin/invoices" issue --help
     cp "$project_root/tools/check_native.py" "$scratch/check_native.py"
     cp "$project_root/examples/issuer.json" "$scratch/issuer.json"
-    "$scratch/venv/bin/python" -I "$scratch/check_native.py" "$scratch/issuer.json"
+    "$scratch/venv/bin/python" -I "$scratch/check_native.py"
 )

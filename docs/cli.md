@@ -53,6 +53,52 @@ für Dokumente müssen neu sein, ihr Verzeichnis muss existieren. Der Client
 speichert Dateien mit privaten Zugriffsrechten und benötigt dafür ein
 Dateisystem mit Unterstützung für harte Links.
 
+## Arbeitsverzeichnis für Dateien
+
+Die CLI liest und schreibt nur innerhalb des aktuellen Arbeitsverzeichnisses.
+Ein Betreiber kann vor dem Start mit `INVOICE_FILE_ROOT` ein anderes bestehendes
+Verzeichnis als absoluten Pfad vorgeben. Relative Pfade beziehen sich dann auf
+dieses Verzeichnis. Absolute Pfade sind nur darin zulässig. Für
+`INVOICE_FILE_ROOT` den physischen Pfad ohne `..` und ohne symbolische Links
+in sämtlichen Verzeichniskomponenten verwenden. Auf macOS ist beispielsweise
+`/private/tmp` der physische Pfad für `/tmp`. Die Dateigrenze gilt auch für
+Anlagen, Ausstellerprofile und den Vergleichsbericht bei `check-archive`.
+
+Für automatisierte Aufträge ein eigenes privates Verzeichnis mit den freigegebenen
+Dateien verwenden. Die aufrufende Anwendung legt das Verzeichnis fest. Eingaben
+aus einem Auftrag dürfen es nicht ändern. Die CLI lehnt `..`, symbolische Links
+im Dateipfad und Eingabedateien mit mehreren harten Links ab. Ausgaben erscheinen
+erst vollständig am Ziel und überschreiben keine vorhandene Datei.
+
+Beim Umstieg bisher getrennte Eingabe- und Ausgabepfade unter einem gemeinsamen
+privaten Verzeichnis zusammenführen. Das folgende Beispiel liest den Auftrag
+und speichert den Entwurf im selben Verzeichnis.
+
+```bash
+INVOICE_FILE_ROOT=/srv/rechnungen/auftrag-42 invoices preview auftrag.json --output entwurf.pdf
+```
+
+## Eingaben lokal prüfen
+
+`invoices check-input -- auftrag.json` benötigt weder API-Schlüssel noch
+Datenbank. Es liest höchstens 256 KiB Nutzdaten als UTF-8-JSON-Objekt und
+lehnt die Felder `email_to` und `replaces_invoice_id` auch mit leerem Wert
+ab. Es gibt ausschließlich die SHA-256-Prüfsumme der unveränderten Dateibytes
+als JSON mit dem Feld `sha256` zurück. Die Vorschau übernimmt die fachliche
+Prüfung. Bei einem Fehler endet der Befehl mit Status 2 ohne Prüfsumme.
+
+Für Anlagen und gesondert geprüfte Dateien berechnet
+`invoices check-input --checksum-only -- beleg.pdf` nur die Prüfsumme.
+Beide Varianten verwenden dieselbe Pfadprüfung wie die übrigen Dateibefehle.
+
+Bei normalen Rechnungen kann die CLI die geprüfte Eingabe direkt beim
+Versenden des Auftrags abgleichen. Dazu den Wert von `sha256` aus
+`check-input` als `--input-sha256` an `preview` und `issue` übergeben.
+Die CLI prüft die gelesenen Bytes vor dem Netzwerkzugriff. Bei Abweichungen,
+`email_to` oder `replaces_invoice_id` bricht sie ab. Für die spätere Ausstellung
+und eine Wiederholung den Wert der freigegebenen Vorschau aufbewahren.
+Der Vorschaufingerabdruck bleibt zusätzlich erforderlich.
+
 ## Steuersätze je Position
 
 `invoices issuer` zeigt die Profilvorgabe unter `profile.default_tax_rate`,

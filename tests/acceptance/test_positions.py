@@ -13,7 +13,8 @@ def test_positionsformular_bietet_bezeichnung_und_optionale_beschreibung(ui):
     response = client.get("/ui/new", headers=headers)
     assert response.status_code == 200
     assert 'Bezeichnung<input data-line="description" required' in response.text
-    assert '<textarea data-line="details" rows="2" placeholder=' in response.text
+    assert '<label for="line-details">Beschreibung ' in response.text
+    assert '<textarea id="line-details" data-line="details" rows="2" placeholder=' in response.text
     assert "Bis zu 500 Zeichen und 8 Zeilen." in response.text
 
 

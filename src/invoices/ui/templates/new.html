@@ -63,8 +63,8 @@
             <div class="form-grid">
               <div class="field span-all"><label>Bezeichnung<input data-line="description" required maxlength="160" placeholder="Bezeichnung der Leistung"></label></div>
               <div class="field span-all line-details">
-                <label>Beschreibung <span class="optional">optional</span></label>
-                <textarea data-line="details" rows="2" placeholder="Ergänzende Angaben zur Leistung"></textarea>
+                <label for="line-details">Beschreibung <span class="optional">optional</span></label>
+                <textarea id="line-details" data-line="details" rows="2" placeholder="Ergänzende Angaben zur Leistung"></textarea>
                 <small class="field-help">Bis zu 500 Zeichen und 8 Zeilen.</small>
               </div>
               <div class="field"><label>Menge<input data-line="quantity" required inputmode="decimal" value="1" maxlength="11"></label><small class="field-help" data-line-quantity-help hidden>Für Pauschalen gilt die Menge 1.</small></div>
