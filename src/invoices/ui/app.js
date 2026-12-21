@@ -2,7 +2,7 @@ import { createDesign } from "./design.js";
 import { fieldLabel, isDraftConflict, postDraft, postInvoice, postJson, RequestError, restoreDraftAttachments, showMessage } from "./http.js";
 import { createTaxRate, validRate } from "./tax-rate.js";
 
-const uiRoot = window.location.pathname.match(/^\/ui\/c\/[0-9a-f-]{36}(?=\/)/i)?.[0] ?? "/ui";
+const uiRoot = document.body.dataset.uiRoot;
 
 function goToInvoice(view) {
   if (!view || typeof view.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id)) {
@@ -203,6 +203,13 @@ if (invoiceForm) {
   let uncertainIssue = false;
   let errorTarget = null;
 
+  function markEdited() {
+    invalidate();
+    if (draft && !draftLoadFailed && !draftConflict && !uncertainIssue) {
+      showMessage(draftStatus, "Ungespeicherte Änderungen.");
+    }
+  }
+
   function fileSize(bytes) {
     const format = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 2 });
     if (bytes >= 1024 * 1024) return `${format.format(bytes / (1024 * 1024))} MiB`;
@@ -252,7 +259,7 @@ if (invoiceForm) {
     const [item] = attachments.splice(index, 1);
     attachments.splice(next, 0, item);
     updateAttachmentOrder();
-    invalidate();
+    markEdited();
     const move = row.querySelector(direction < 0 ? ".move-attachment-up" : ".move-attachment-down");
     (move.disabled ? row.querySelector(".attachment-description") : move).focus();
   }
@@ -276,7 +283,7 @@ if (invoiceForm) {
       strip.setAttribute("aria-label", `Bildmetadaten für ${file.name} entfernen`);
       strip.addEventListener("change", () => {
         item.stripMetadata = strip.checked;
-        invalidate();
+        markEdited();
       });
     }
     row.querySelector(".move-attachment-up").addEventListener("click", () => moveAttachment(row, -1));
@@ -288,7 +295,7 @@ if (invoiceForm) {
       item.description = description.value;
       const invalid = Array.from(description.value).length > 160 || attachmentControls.test(description.value);
       description.setCustomValidity(invalid ? "Bitte geben Sie höchstens 160 Zeichen ohne Steuerzeichen ein." : "");
-      invalidate();
+      markEdited();
     });
     const remove = row.querySelector(".remove-attachment");
     remove.setAttribute("aria-label", `${file.name} entfernen`);
@@ -298,7 +305,7 @@ if (invoiceForm) {
       row.remove();
       updateAttachmentOrder();
       showMessage(attachmentError, "");
-      invalidate();
+      markEdited();
       attachmentInput.focus();
     });
     attachmentList.appendChild(fragment);
@@ -324,7 +331,7 @@ if (invoiceForm) {
         let id;
         do { id = `a${++attachmentSequence}`; } while (attachments.some(item => item.id === id));
         appendAttachment({ id, file, description: "", stripMetadata: false });
-        invalidate();
+        markEdited();
       }
     }
     showMessage(attachmentError, [...new Set(problems)].join(" "));
@@ -605,7 +612,7 @@ if (invoiceForm) {
       if (uncertainIssue) return;
       item.remove();
       updateLines();
-      invalidate();
+      markEdited();
       addLine.focus();
     });
     lines.appendChild(fragment);
@@ -920,19 +927,20 @@ if (invoiceForm) {
   addLine.addEventListener("click", () => {
     if (lines.children.length >= 100 || uncertainIssue) return;
     appendLine();
-    invalidate();
+    markEdited();
     lines.lastElementChild.querySelector('[data-line="description"]').focus();
   });
   invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
     button.addEventListener("click", () => switchMode(button.dataset.mode));
   });
   function onEdit(event) {
-    if (event.target.classList.contains("attachment-description") || event.target.classList.contains("strip-metadata")) return;
+    if (event.target === attachmentInput || event.target.classList.contains("attachment-description") ||
+        event.target.classList.contains("strip-metadata")) return;
     if (typeof event.target.setCustomValidity === "function" && event.target.dataset.line !== "tax_rate_custom") {
       event.target.setCustomValidity("");
     }
     if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
-    invalidate();
+    markEdited();
   }
   invoiceForm.addEventListener("input", onEdit);
   invoiceForm.addEventListener("change", onEdit);

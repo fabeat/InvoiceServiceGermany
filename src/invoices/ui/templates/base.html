@@ -12,7 +12,7 @@
   {% if issuer is defined %}<script src="/ui/app.js" type="module"></script>{% endif %}
   {% block assets %}{% endblock %}
 </head>
-<body{% if is_admin|default(false) %} class="admin-enabled"{% endif %}>
+<body data-ui-root="{{ root }}"{% if is_admin|default(false) %} class="admin-enabled"{% endif %}>
   <a class="skip-link" href="#main">Zum Inhalt springen</a>
   <header class="topbar">
     <div class="topbar-inner">

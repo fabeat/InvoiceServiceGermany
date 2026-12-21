@@ -4,14 +4,17 @@ import base64
 import json
 from io import BytesIO
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, PngImagePlugin
+from pypdf import PdfReader, PdfWriter
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from invoices.api import create_app
+from invoices.contracts import MAX_BODY_BYTES
 from invoices.database import PLATFORM_SCOPES, issue_platform_key
 from invoices.persistence.platforms import create_platform
 
@@ -21,6 +24,46 @@ from .ui_client import post_headers, proxy
 
 def _with_pdf(invoice):
     return invoice | {"attachments": [{"id": "a1", "filename": "Reisekosten.pdf"}]}
+
+
+def _large_pdf() -> bytes:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_pdf("red"))))
+    writer.add_metadata({"/Subject": "synthetic-" + "x" * MAX_BODY_BYTES})
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+def _uuid_forms(value: str) -> tuple[str, ...]:
+    identifier = UUID(value)
+    return str(identifier), str(identifier).upper(), identifier.hex, identifier.hex.upper()
+
+
+def _draft_uuid_forms(value: str) -> tuple[str, ...]:
+    return (*_uuid_forms(value), "{" + value + "}", "urn:uuid:" + value)
+
+
+@pytest.mark.parametrize("root", ["/v1", "/ui"])
+def test_grosse_entwurfsdateien_mit_uuid_varianten(ui, invoice, root):
+    client, keys = ui
+    auth = {"X-API-Key": keys["first"]} if root == "/v1" else post_headers(client)
+    pdf = _large_pdf()
+    assert len(pdf) > MAX_BODY_BYTES
+    payload = {"invoice": _with_pdf(invoice)}
+    created = _post(client, root + "/drafts", payload, pdf, auth)
+    assert created.status_code == 201, created.text
+    for version, form in enumerate(_draft_uuid_forms(created.json()["id"]), start=1):
+        updated = _post(client, root + "/drafts/" + form, payload | {"version": version}, pdf, auth)
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["version"] == version + 1
+    assert _post(client, root + "/drafts/not-a-uuid", payload, pdf, auth).status_code == 413
+    assert (
+        _post(
+            client, root + "/drafts/" + created.json()["id"] + "/delete", payload, pdf, auth
+        ).status_code
+        == 413
+    )
+    assert _post(client, root + "/issuer", payload, pdf, auth).status_code == 413
 
 
 def test_nur_ausdruecklich_gespeicherte_vorschau_hat_entwurf_und_dateien(ui, invoice):
@@ -159,9 +202,15 @@ def test_plattform_vorschau_und_liste_trennen_rechte_und_firmen(
         result = client.post(url + "?persist=true", json=invoice, headers=auth)
         assert result.headers["X-Draft-Version"] == "1"
         path = root + "/drafts/" + result.headers["X-Draft-Id"]
-        pdf = _pdf("red")
+        pdf = _large_pdf()
         data = {"invoice": _with_pdf(invoice), "version": 1}
-        assert _post(client, path, data, pdf, auth).status_code == 200
+        for version, form in enumerate(_uuid_forms(result.headers["X-Draft-Id"]), start=1):
+            target = root + "/drafts/" + form
+            updated = _post(client, target, data | {"version": version}, pdf, auth)
+            assert updated.status_code == 200, updated.text
+            assert (
+                _post(client, target, data | {"version": version}, pdf, limited).status_code == 403
+            )
         assert client.get(root + "/drafts", headers=auth).json()["total"] == 1
         assert client.get("/v1/issuers/second/drafts", headers=auth).json()["total"] == 0
         assert client.get(path.replace("first", "second"), headers=auth).status_code == 404

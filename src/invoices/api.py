@@ -78,6 +78,18 @@ def error_response(problem: Problem) -> JSONResponse:
     )
 
 
+UUID_DASHED = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+UUID_TEXT = rf"(?:{UUID_DASHED}|[0-9a-fA-F]{{32}})"
+# Match the UI's Starlette UUID converter and the draft endpoint's Pydantic UUID parser.
+UI_UUID = r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}"
+DRAFT_UUID = rf"(?:{UUID_TEXT}|\{{{UUID_DASHED}\}}|urn:uuid:{UUID_DASHED})"
+ISSUER_PATH = r"v1/issuers/[a-z0-9][a-z0-9_-]{0,63}"
+MULTIPART_PATH = re.compile(
+    rf"/(?:{ISSUER_PATH}/invoices(?:/preview)?|ui/c/{UI_UUID}/(?:preview|issue)"
+    rf"|(?:v1|{ISSUER_PATH}|ui(?:/c/{UI_UUID})?)/drafts(?:/{DRAFT_UUID})?)"
+)
+
+
 class BodyLimit:
     """Bound even chunked requests before parsing JSON or loading images."""
 
@@ -92,13 +104,7 @@ class BodyLimit:
         multipart = (
             scope["method"] == "POST"
             and (
-                scope["path"] in UPLOAD_PATHS
-                or re.fullmatch(
-                    r"/(?:v1/issuers/[a-z0-9_-]{1,64}/invoices(?:/preview)?|ui/c/[0-9a-f-]{36}/(?:preview|issue)"
-                    r"|(?:v1(?:/issuers/[a-z0-9_-]{1,64})?|ui(?:/c/[0-9a-f-]{36})?)/drafts(?:/[0-9a-fA-F-]{36})?)",
-                    scope["path"],
-                )
-                is not None
+                scope["path"] in UPLOAD_PATHS or MULTIPART_PATH.fullmatch(scope["path"]) is not None
             )
             and (self.ui_enabled or not scope["path"].startswith("/ui/"))
             and Headers(scope=scope).get("content-type", "").split(";", 1)[0].strip().lower()
