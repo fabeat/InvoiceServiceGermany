@@ -9,7 +9,37 @@ Oberfläche über die [API](vertraege.md) und die [CLI](cli.md) nutzbar.
 
 Die Oberfläche dient der Prüfung von Integrationen und der eigenständigen
 Rechnungsstellung. Sie verwendet dieselben Anwendungsfälle wie die API.
-Ein Benutzer kann je Installation genau einem Aussteller zugeordnet werden.
+Ein Firmenzugang gehört zu einem Aussteller. Ein Plattform-Admin kann zwischen
+den Unternehmen der eigenen Plattform wechseln.
+
+## Ein Unternehmen in Gründung einrichten
+
+1. Unter **Unternehmen und Schlüssel** das Unternehmen anlegen. Steuernummer
+   und USt-IdNr. leer lassen, solange keine für das Unternehmen passende
+   Kennung vorliegt. Keine persönliche Steuer-ID und keine Platzhalter eintragen.
+2. **Neue Rechnung** öffnen und die Rechnungsdaten ausfüllen. Mit
+   **Entwurf speichern** die Eingaben in der Datenbank des Unternehmens sichern.
+   Die PDF-Vorschau ist unabhängig vom Speichern möglich.
+3. In der Rechnungsübersicht unter **Gespeicherte Entwürfe** die Eingaben
+   öffnen, ändern oder löschen. Bearbeiter desselben Unternehmens haben
+   gemeinsam Zugriff. Bei einem Versionskonflikt den aktuellen Stand prüfen
+   oder die eigenen Eingaben als neuen Entwurf speichern.
+4. Sobald die Kennung vorliegt, im **Ausstellerprofil** die Steuernummer
+   oder deutsche USt-IdNr. eintragen und speichern. Der Gründungsmodus endet
+   automatisch. Die archivierten Originale und gespeicherten Entwürfe bleiben
+   unverändert. Die Steuereinordnung separat prüfen. Ab der ersten
+   Rechnung muss mindestens eine der beiden Kennungen hinterlegt bleiben.
+   Beide Felder können Sie ändern, etwa bei einem Umzug.
+5. Entwurf öffnen, gegebenenfalls Anlagen hinzufügen, Archivwahl und Präfix
+   prüfen. Eine neue Vorschau erstellen und die Ausstellung bestätigen.
+   Erst mit der Nummernvergabe verschwindet dieser Entwurf aus der Liste.
+
+Der Dienst speichert nur vollständig ausgefüllte, strukturell gültige
+Rechnungseingaben. Entwürfe enthalten keine Dateien. Eine Eingabe mit Anlagen
+lässt sich erst nach Entfernen der Dateien als Entwurf speichern. Vor der
+endgültigen Vorschau die Dateien wieder hinzufügen. Es gibt keine automatische
+Speicherung. Bei unklarer Antwort die Entwurfsübersicht in einem zweiten
+Tab prüfen. Fehlt der Stand, lässt sich die Eingabe als Kopie sichern. Siehe auch [Entwürfe in der API](vertraege.md#gründungsmodus-und-entwürfe).
 
 ## Voraussetzungen
 
@@ -219,8 +249,7 @@ keine eigenen Cookies. Schreibzugriffe erfordern denselben Origin und einen
 benutzergebundenen CSRF-Nachweis mit einer Stunde Gültigkeit. Die Oberfläche sendet JSON,
 bei Rechnungen mit Anlagen `multipart/form-data` an `/ui/preview` und
 `/ui/issue`. Auf `POST /ui/issuer/logo` ist ausschließlich `image/png`
-zulässig. Eine offene Eingabe vor dem Neuladen selbst sichern. Der Entwurf
-wird nicht auf dem Server gespeichert.
+zulässig. Vor dem Neuladen offene Änderungen ausdrücklich als Entwurf speichern.
 
 In der Detailansicht stehen die kopierbare Beleg-ID, Referenz, Status und
 gegebenenfalls ein Verarbeitungshinweis. Für eine Fehlermeldung zu einer

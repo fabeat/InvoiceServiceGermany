@@ -24,6 +24,8 @@ from invoices.contracts import (
 )
 from invoices.documents import render_preview
 from invoices.documents.cii import attachment_bytes
+from invoices.draft_contracts import DraftRef
+from invoices.draft_routes import Reference
 from invoices.errors import Error, Problem
 from invoices.mail_contracts import DeliveryView, SendRequest
 from invoices.originals import original_document
@@ -116,6 +118,7 @@ def dispatch(
     original_id: UUID | None = None,
     expected: str | None = None,
     *,
+    draft: DraftRef | None = None,
     prefix: str = "/v1/invoices",
 ) -> InvoiceView:
     view = issuance.submit(
@@ -128,6 +131,7 @@ def dispatch(
         berlin_today(),
         original_id,
         expected,
+        draft=draft,
     )
     if view.status == "failed":
         raise Problem(422, "issuance_failed", "Die Prüfung des Belegs ist fehlgeschlagen.")
@@ -214,7 +218,7 @@ def billing_routes(
             "invoice:issue",
             "Rechnungen",
             "Rechnung verbindlich ausstellen",
-            "Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Eine direkte Ausstellung ohne Vorschau ist möglich.",
+            "Erzeugt eine nummerierte Rechnung und prüft das ZUGFeRD-PDF. Bei aktivem Archiv ist das Original erst nach dessen Bestätigung abrufbar. Ohne template gilt die Gestaltung des Ausstellers. Für email_to ist zusätzlich invoice:send erforderlich. Im Gründungsmodus ohne Steuerkennung ist die Ausstellung gesperrt (HTTP 409). Ein gespeicherter Entwurf kann mit X-Draft-Id und X-Draft-Version bei erfolgreicher Nummernvergabe entfernt werden. Dafür ist draft:manage erforderlich. Die vollständigen Rechnungsdaten sind weiterhin zu übermitteln.",
             example=INVOICE_EXAMPLE,
             api_prefix=prefix,
             multipart_model=IssueRequest,
@@ -226,8 +230,11 @@ def billing_routes(
         payload: IssueRequest,
         key: Key,
         issuer: Annotated[IssuerSnapshot, Depends(authorize("invoice:issue"))],
+        draft: Reference,
         expected: Digest = None,
     ) -> InvoiceView:
+        if draft and "draft:manage" not in request.state.scopes:
+            raise Problem(403, "forbidden", "Die Berechtigung für Entwürfe fehlt.")
         if payload.email_to and "invoice:send" not in request.state.scopes:
             raise Problem(403, "forbidden", "Die Versandberechtigung fehlt.")
         return dispatch(
@@ -239,6 +246,7 @@ def billing_routes(
             key,
             bind(request, payload),
             expected=expected,
+            draft=draft,
             prefix=invoice_path(request),
         )
 

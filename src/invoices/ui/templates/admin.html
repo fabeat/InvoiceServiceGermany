@@ -9,6 +9,7 @@
   'invoice:issue': 'Rechnungen ausstellen',
   'invoice:cancel': 'Rechnungen stornieren',
   'invoice:send': 'Rechnungen per E-Mail versenden',
+  'draft:manage': 'Rechnungsentwürfe verwalten',
   'archive:manage': 'Archivierung verwalten',
   'smtp:manage': 'E-Mail-Versand konfigurieren'
 } %}
@@ -97,7 +98,9 @@
               <div class="field"><label for="admin-postal">Postleitzahl</label><input id="admin-postal" name="postal_code" required pattern="[0-9]{5}" maxlength="5" inputmode="numeric"></div>
               <div class="field"><label for="admin-city">Ort</label><input id="admin-city" name="city" required maxlength="160"></div>
               <input type="hidden" name="country" value="DE">
-              <div class="field"><label for="admin-tax">Steuernummer</label><input id="admin-tax" name="tax_number" required maxlength="18" pattern="[0-9](?:[0-9]|/| ){8,16}[0-9]"></div>
+              <div class="field span-all"><p class="field-help">Steuernummer oder Umsatzsteuer-Identifikationsnummer genügt für die spätere Ausstellung. Nach der ersten Rechnung muss mindestens eine Angabe erhalten bleiben. Beide Angaben können geändert werden.</p></div>
+              <div class="field"><label for="admin-tax">Steuernummer <span class="optional">optional</span></label><input id="admin-tax" name="tax_number" maxlength="18" aria-describedby="admin-tax-help"><small id="admin-tax-help" class="field-help">Steuernummer des Unternehmens im Format des Finanzamts, z. B. 22/123/45678. Ohne Schrägstriche sind 10 oder 13 Ziffern möglich. Keine persönliche Steuer-ID.</small></div>
+              <div class="field"><label for="admin-vat">Umsatzsteuer-Identifikationsnummer <span class="optional">optional</span></label><input id="admin-vat" name="vat_id" maxlength="11" placeholder="DE123456789" autocapitalize="characters" spellcheck="false" aria-describedby="admin-vat-help"><small id="admin-vat-help" class="field-help">Deutschland: DE und 9 Ziffern.</small></div>
               <div class="field">
                 <label for="admin-tax-category">Besteuerung</label>
                 <select id="admin-tax-category" name="tax_category" required>

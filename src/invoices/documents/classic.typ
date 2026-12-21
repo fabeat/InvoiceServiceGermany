@@ -2,7 +2,7 @@
 #let data = json(bytes(sys.inputs.at("payload")))
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
-#import "tax.typ": tax-summary
+#import "tax.typ": issuer-tax, tax-summary
 #import "annex.typ": annexes
 #let ink = rgb("#19364a")
 #let muted = rgb("#526675")
@@ -137,5 +137,5 @@
   ]
 ]
 #linebreak()
-#text(fill: muted)[Steuernummer · #text(data.issuer.tax_number)]
+#issuer-tax(data.issuer, muted)
 #annexes(data.attachments, color: accent)

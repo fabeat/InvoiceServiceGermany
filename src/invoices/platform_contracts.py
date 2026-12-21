@@ -5,14 +5,14 @@ from uuid import UUID
 
 from pydantic import Field, StringConstraints
 
-from invoices.contracts import Issuer, Record, Scope
+from invoices.contracts import Issuer, NewIssuer, Record, Scope
 
 EXTERNAL_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 ExternalId = Annotated[str, StringConstraints(strip_whitespace=False, pattern=EXTERNAL_PATTERN)]
 type PlatformScope = Scope | Literal["issuer:create"]
 
 
-class Registration(Issuer):
+class Registration(NewIssuer):
     external_id: ExternalId = Field(
         description="Dauerhafte Kennung innerhalb dieser Plattform. Kleinbuchstaben, Ziffern, Bindestrich oder Unterstrich, zuerst Buchstabe oder Ziffer.",
         examples=["firm_123"],

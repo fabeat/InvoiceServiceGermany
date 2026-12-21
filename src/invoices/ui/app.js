@@ -1,5 +1,5 @@
 import { createDesign } from "./design.js";
-import { fieldLabel, postInvoice, postJson, RequestError, showMessage } from "./http.js";
+import { fieldLabel, isDraftConflict, postInvoice, postJson, RequestError, showMessage } from "./http.js";
 import { createTaxRate, validRate } from "./tax-rate.js";
 
 const uiRoot = window.location.pathname.match(/^\/ui\/c\/[0-9a-f-]{36}(?=\/)/i)?.[0] ?? "/ui";
@@ -98,6 +98,39 @@ if (cancelForm) {
   });
 }
 
+const draftDeleteDialog = document.getElementById("draft-delete-dialog");
+if (draftDeleteDialog) {
+  const confirm = document.getElementById("draft-delete-confirm");
+  const error = document.getElementById("draft-delete-error");
+  let selected = null;
+  for (const button of document.querySelectorAll("[data-draft-delete]")) {
+    button.addEventListener("click", () => {
+      if (dialogBusy) return;
+      selected = { id: button.dataset.draftDelete, version: Number(button.dataset.draftVersion) };
+      showMessage(error, "");
+      draftDeleteDialog.showModal();
+    });
+  }
+  draftDeleteDialog.addEventListener("close", () => { selected = null; });
+  confirm.addEventListener("click", async () => {
+    if (!selected || dialogBusy) return;
+    dialogBusy = true;
+    confirm.disabled = true;
+    showMessage(error, "");
+    try {
+      await postJson(`${uiRoot}/drafts/${selected.id}/delete`, { version: selected.version });
+      window.location.reload();
+    } catch (problem) {
+      const hint = problem.status === 409 || isUncertain(problem)
+        ? " Bitte laden Sie die Übersicht neu und prüfen Sie den aktuellen Stand." : "";
+      showMessage(error, (problem.message || "Der Entwurf konnte nicht gelöscht werden.") + hint);
+    } finally {
+      dialogBusy = false;
+      confirm.disabled = false;
+    }
+  });
+}
+
 const invoiceForm = document.getElementById("invoice-form");
 if (invoiceForm) {
   const fields = document.getElementById("form-fields");
@@ -122,6 +155,14 @@ if (invoiceForm) {
   const issueButton = document.getElementById("issue-button");
   const issueRecovery = document.getElementById("issue-recovery");
   const recovery = document.getElementById("recovery");
+  const draftSave = document.getElementById("draft-save");
+  const draftCopy = document.getElementById("draft-copy");
+  const draftStatus = document.getElementById("draft-status");
+  const draftCheck = document.getElementById("draft-check");
+  let draft = JSON.parse(invoiceForm.dataset.draft || "null");
+  let draftBusy = false;
+  let draftConflict = false;
+  let foundingMode = invoiceForm.dataset.foundingMode === "true";
   const attachmentInput = document.getElementById("attachment-input");
   const casefold = JSON.parse(attachmentInput.dataset.casefold);
   const attachmentDrop = document.getElementById("attachment-drop");
@@ -417,7 +458,7 @@ if (invoiceForm) {
     }
   }
 
-  async function refreshSettings(updateTax = false, beforePreview = false) {
+  async function refreshSettings(updateTax = false, beforePreview = false, beforeIssue = false) {
     if (!settingsRequest) {
       settingsRequest = (async () => {
         const response = await fetch(`${uiRoot}/form-settings`, { cache: "no-store", redirect: "error" });
@@ -429,7 +470,15 @@ if (invoiceForm) {
     }
     try {
       const settings = await settingsRequest;
-      if (!updateTax && (uncertainIssue || dialogBusy || issueDialog.open)) return false;
+      if (!updateTax && !beforeIssue && (uncertainIssue || dialogBusy || issueDialog.open)) return false;
+      if (typeof settings.founding_mode === "boolean" && foundingMode !== settings.founding_mode) {
+        foundingMode = settings.founding_mode;
+        document.getElementById("founding-notice").hidden = !foundingMode;
+        document.getElementById("preview-founding").hidden = !foundingMode;
+        issueButton.disabled = foundingMode;
+        invalidate();
+      }
+      if (beforeIssue) return false;
       const changed = taxCategory !== settings.tax_category;
       const applyCategory = updateTax || beforePreview;
       const rateChanged = (!changed || applyCategory) && defaultTaxRate !== (settings.default_tax_rate ?? null);
@@ -637,7 +686,7 @@ if (invoiceForm) {
       currency: "EUR",
       service_period: { start: get("service_period.start"), end: get("service_period.end") },
       lines: entries,
-      payment_terms_days: get("payment_terms_days") === "" ? null : Number(get("payment_terms_days")),
+      ...(get("payment_terms_days") === "" ? {} : { payment_terms_days: Number(get("payment_terms_days")) }),
       ...(template ? { template } : {})
     };
   }
@@ -732,7 +781,94 @@ if (invoiceForm) {
     invalidate();
   }
 
+  function markDraftConflict(message, checkOverview = false) {
+    draftConflict = true;
+    draftSave.disabled = true;
+    draftCopy.hidden = false;
+    draftCheck.hidden = !checkOverview;
+    showMessage(draftStatus, message);
+  }
+
+  async function saveDraft(asNew = false) {
+    if (draftBusy || uncertainIssue || previewBusy || dialogBusy || issueDialog.open) return;
+    clearEditorError();
+    showMessage(draftStatus, "");
+    if (attachments.length) {
+      showEditorError("Entwürfe können keine Anlagen speichern. Entfernen Sie die Anlagen zum Speichern und fügen Sie sie vor der Vorschau erneut hinzu.", "attachments");
+      return;
+    }
+    let payload;
+    try {
+      if (mode === "form") {
+        const invalid = Array.from(fields.querySelectorAll("input, select, textarea"))
+          .find(input => !input.checkValidity());
+        if (invalid) {
+          showEditorError(invalid.validationMessage || "Bitte prüfen Sie die Eingabedaten.", invalid.dataset.field);
+          invalid.reportValidity();
+          return;
+        }
+      }
+      payload = mode === "form" ? readForm() : readJson();
+    } catch (problem) {
+      showEditorError(problem instanceof SyntaxError ? "Bitte prüfen Sie die JSON-Syntax." : problem.message,
+        mode === "json" ? "json" : problem.field);
+      return;
+    }
+    draftBusy = true;
+    invoiceForm.inert = true;
+    try {
+      const updating = draft && !asNew;
+      const response = await postJson(updating ? `${uiRoot}/drafts/${draft.id}` : `${uiRoot}/drafts`,
+        updating ? { invoice: payload, version: draft.version } : { invoice: payload });
+      const result = await response.json();
+      if (!result || typeof result.id !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(result.id) ||
+          !Number.isSafeInteger(result.version) || result.version < 1) {
+        throw new RequestError("Die Speicherantwort konnte nicht geprüft werden.", 0);
+      }
+      draft = result;
+      draftConflict = false;
+      draftSave.disabled = false;
+      draftCopy.hidden = true;
+      draftCheck.hidden = true;
+      draftSave.textContent = "Änderungen speichern";
+      window.history.replaceState(null, "", `${uiRoot}/new?draft_id=${draft.id}`);
+      showMessage(draftStatus, "Entwurf gespeichert. Sie können ihn später in der Übersicht öffnen.");
+    } catch (problem) {
+      if (isDraftConflict(problem)) {
+        markDraftConflict("Der gespeicherte Entwurf wurde inzwischen geändert oder gelöscht. Ihre Eingaben bleiben erhalten. Sie können sie als neuen Entwurf speichern.", true);
+      } else if (isUncertain(problem) || !(problem instanceof RequestError)) {
+        markDraftConflict("Der Speicherstatus ist unklar. Prüfen Sie zuerst die Entwurfsübersicht in einem neuen Tab. Danach können Sie Ihre Eingaben als neuen Entwurf speichern.", true);
+      } else {
+        showEditorError(problem.message || "Der Entwurf konnte nicht gespeichert werden.",
+          mode === "json" ? "json" : problem.field);
+      }
+    } finally {
+      draftBusy = false;
+      invoiceForm.inert = false;
+    }
+  }
+
   appendLine();
+  if (draft) {
+    draftSave.textContent = "Änderungen speichern";
+    try {
+      fillForm(draft.invoice);
+    } catch {
+      jsonInput.value = JSON.stringify(draft.invoice, null, 2);
+      mode = "json";
+      fields.hidden = true;
+      jsonFields.hidden = false;
+      invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
+        const active = button.dataset.mode === mode;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      });
+      showMessage(draftStatus, "Der Entwurf passt nicht vollständig zu den aktuellen Vorgaben. Bitte prüfen Sie die JSON-Daten.");
+    }
+  }
+  draftSave.addEventListener("click", () => { if (!draftConflict) saveDraft(); });
+  draftCopy.addEventListener("click", () => saveDraft(true));
   recoverIssue();
   addLine.addEventListener("click", () => {
     if (lines.children.length >= 100 || uncertainIssue) return;
@@ -756,7 +892,7 @@ if (invoiceForm) {
 
   invoiceForm.addEventListener("submit", async event => {
     event.preventDefault();
-    if (previewBusy || uncertainIssue) return;
+    if (previewBusy || uncertainIssue || draftBusy || dialogBusy) return;
     clearEditorError();
     previewBusy = true;
     try {
@@ -829,10 +965,32 @@ if (invoiceForm) {
     }
   });
 
-  issueButton.addEventListener("click", () => {
-    if (approved && !issueDialog.open) {
+  async function checkIssueSettings() {
+    try {
+      await refreshSettings(false, true, true);
+    } catch {
+      throw new RequestError("Die Ausstellereinstellungen konnten nicht geprüft werden. Bitte versuchen Sie es erneut.", 422);
+    }
+    if (foundingMode || !approved) {
+      throw new RequestError("Die Ausstellereinstellungen wurden geändert. Bitte prüfen Sie eine neue Vorschau.", 422);
+    }
+    if (draftConflict) {
+      throw new RequestError("Bitte speichern Sie den Entwurf als neuen Entwurf oder öffnen Sie den aktuellen Stand.", 422);
+    }
+  }
+
+  issueButton.addEventListener("click", async () => {
+    if (!approved || foundingMode || issueDialog.open || dialogBusy || draftBusy) return;
+    dialogBusy = true;
+    try {
+      await checkIssueSettings();
       showMessage(issueError, "");
       issueDialog.showModal();
+    } catch (problem) {
+      clearPreview();
+      showEditorError(problem.message);
+    } finally {
+      dialogBusy = false;
     }
   });
   issueForm.addEventListener("submit", async event => {
@@ -844,6 +1002,16 @@ if (invoiceForm) {
     invoiceForm.inert = true;
     showMessage(issueError, "");
     try {
+      if (!uncertainIssue) {
+        try {
+          await checkIssueSettings();
+        } catch (problem) {
+          issueDialog.close();
+          clearPreview();
+          showEditorError(problem.message);
+          return;
+        }
+      }
       try {
         sessionStorage.setItem(storageKey, approved.key);
         operationKey = approved.key;
@@ -851,13 +1019,32 @@ if (invoiceForm) {
         showMessage(issueError, "Bitte erlauben Sie den Sitzungsspeicher. Der Auftrag wurde nicht gesendet.");
         return;
       }
+      // The draft can be consumed before a lost response reaches the browser.
+      if (draft) window.history.replaceState(null, "", `${uiRoot}/new`);
       const response = await postInvoice(`${uiRoot}/issue`, approved.payload, approved.attachments, {
-        "X-Preview-Fingerprint": approved.fingerprint, "Idempotency-Key": approved.key, "X-Confirm": "issue"
+        "X-Preview-Fingerprint": approved.fingerprint, "Idempotency-Key": approved.key, "X-Confirm": "issue",
+        ...(draft ? { "X-Draft-Id": draft.id, "X-Draft-Version": String(draft.version) } : {})
       });
       await openResult(response);
       sessionStorage.removeItem(storageKey);
     } catch (problem) {
       uncertainIssue = uncertainIssue || isUncertain(problem);
+      if (draft && isDraftConflict(problem)) {
+        uncertainIssue = false;
+        sessionStorage.removeItem(storageKey);
+        operationKey = null;
+        issueDialog.close();
+        clearPreview();
+        if (problem.code === "draft_missing") window.history.replaceState(null, "", `${uiRoot}/new`);
+        markDraftConflict("Der Entwurf wurde inzwischen geändert oder gelöscht. Ihre Eingaben bleiben erhalten. Prüfen Sie den aktuellen Stand oder speichern Sie Ihre Eingaben als neuen Entwurf.", true);
+        invoiceForm.inert = false;
+        draftStatus.tabIndex = -1;
+        draftStatus.focus();
+        return;
+      }
+      if (draft && !uncertainIssue) {
+        window.history.replaceState(null, "", `${uiRoot}/new?draft_id=${draft.id}`);
+      }
       if (!uncertainIssue && problem.status === 422 &&
           ["invalid_lines", "unsupported_period", "invalid_attachment"].includes(problem.code)) {
         issueDialog.close();

@@ -133,6 +133,7 @@ def _payload(preview: Preview) -> dict[str, Any]:
             "street": _breakable(issuer.street),
             "city": f"{issuer.postal_code} {_breakable(issuer.city)}",
             "tax_number": issuer.tax_number,
+            "vat_id": issuer.vat_id,
             "iban": issuer.iban,
         },
         "customer": {
@@ -194,6 +195,9 @@ def _contains_bidi(value: object) -> bool:
 
 
 def _render(preview: Preview) -> bytes:
+    issuer = preview.issuer.profile
+    if isinstance(preview, IssuanceSnapshot) and not issuer.tax_number and not issuer.vat_id:
+        raise DocumentRenderError("The issuer has no tax identifier")
     data = _payload(preview)
     attachments = preview.request.attachments
     # Validate and rasterize outside the rendering error handler so attachment

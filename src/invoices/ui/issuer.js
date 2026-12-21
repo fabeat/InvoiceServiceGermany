@@ -1,5 +1,5 @@
 import { createDesign } from "./design.js";
-import { postJson, postPng, RequestError, showMessage } from "./http.js";
+import { normalizeTaxIdentifiers, postJson, postPng, RequestError, showMessage } from "./http.js";
 import { createTaxRate } from "./tax-rate.js";
 
 const settings = document.querySelector(".issuer-settings");
@@ -11,6 +11,7 @@ const prefix = profile.elements.invoice_prefix;
 const prefixNumber = document.getElementById("issuer-prefix-number");
 const prefixLock = document.getElementById("issuer-prefix-lock");
 let savedPrefix = prefix.value;
+let savedTaxNumber = profile.elements.tax_number.value;
 const design = createDesign(profile.querySelector(".design-editor"));
 const taxRate = createTaxRate(profile.querySelector("[data-tax-rate]"));
 const category = profile.elements.tax_category;
@@ -40,19 +41,28 @@ function profileData() {
   values.default_tax_rate = taxRate.read();
   values.payment_terms_days = Number(values.payment_terms_days);
   values.iban = values.iban.replace(/\s/g, "").toUpperCase() || null;
-  return values;
+  return normalizeTaxIdentifiers(values, true, savedTaxNumber);
+}
+
+function updateTaxWarning() {
+  document.getElementById("issuer-tax-warning").hidden = Boolean(
+    profile.elements.tax_number.value.trim() || profile.elements.vat_id.value.trim()
+  );
 }
 
 function saved(form, result) {
   version.textContent = String(result.version);
   savedPrefix = result.profile.invoice_prefix;
+  document.getElementById("issuer-founding-notice").hidden = !result.founding_mode;
   if (form === profile) {
     for (const input of profile.querySelectorAll("[name]:not([data-design-id])")) {
       input.value = result.profile[input.name] ?? "";
     }
+    savedTaxNumber = result.profile.tax_number ?? "";
     design.set(result.profile.default_template);
     taxRate.set(result.profile.default_tax_rate);
     taxRate.enable(category.value === "standard");
+    updateTaxWarning();
     document.querySelector(".issuer-text strong").textContent = result.profile.name;
   } else {
     logo.reset();
@@ -62,6 +72,9 @@ function saved(form, result) {
   setPrefixLock(result.invoice_prefix_locked);
   showMessage(form.querySelector('[role="status"]'), form === profile ? "Profil gespeichert." : "Logo gespeichert.");
 }
+
+profile.addEventListener("input", updateTaxWarning);
+updateTaxWarning();
 
 async function save(event) {
   event.preventDefault();
@@ -104,7 +117,7 @@ async function save(event) {
 for (const form of [profile, logo]) {
   form.addEventListener("submit", save);
   form.addEventListener("input", () => {
-    for (const notice of form.querySelectorAll(".notice")) showMessage(notice, "");
+    for (const notice of form.querySelectorAll('[role="alert"], [role="status"]')) showMessage(notice, "");
   });
 }
 

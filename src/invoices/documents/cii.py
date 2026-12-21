@@ -63,6 +63,8 @@ def attachment_bytes(xml: bytes, item: Attachment) -> bytes:
 
 def build_xml(snapshot: IssuanceSnapshot) -> bytes:
     issuer = snapshot.issuer.profile
+    if not issuer.tax_number and not issuer.vat_id:
+        raise ValueError("The issuer has no tax identifier")
     request = snapshot.request
     totals = snapshot.totals
     exempt = issuer.tax_category == "small_business"
@@ -117,7 +119,9 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
     seller = _party(
         _ram(agreement, "SellerTradeParty"), issuer, identifier=str(snapshot.issuer.issuer_id)
     )
-    _ram(_ram(seller, "SpecifiedTaxRegistration"), "ID", issuer.tax_number, schemeID="FC")
+    for scheme, identifier in (("FC", issuer.tax_number), ("VA", issuer.vat_id)):
+        if identifier:
+            _ram(_ram(seller, "SpecifiedTaxRegistration"), "ID", identifier, schemeID=scheme)
     _party(_ram(agreement, "BuyerTradeParty"), request.customer)
     for item in request.attachments:
         document = _ram(agreement, "AdditionalReferencedDocument")

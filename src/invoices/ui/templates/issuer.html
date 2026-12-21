@@ -19,6 +19,7 @@
     <span class="badge">Version <span id="issuer-version">{{ version }}</span></span>
   </div>
   <noscript><div class="notice notice-error">Zum Speichern muss JavaScript aktiviert sein.</div></noscript>
+  <div id="issuer-founding-notice" class="notice notice-warning" role="status" {% if not issuer.founding_mode|default(false) %}hidden{% endif %}>Gründungsmodus aktiv. Vorschauen sind möglich. Hinterlegen Sie eine Steuernummer oder Umsatzsteuer-Identifikationsnummer, um Rechnungen auszustellen.</div>
   <div id="issuer-conflict" class="notice notice-error" role="alert" hidden>
     <span></span> Ihre Eingaben bleiben hier sichtbar.
     <a class="text-link" href="{{ root }}/issuer" target="_blank" rel="noopener">Aktuellen Stand in neuem Tab öffnen</a>
@@ -35,7 +36,10 @@
       </div>
       <div class="panel-heading"><h2>Steuern und Zahlung</h2></div>
       <div class="form-grid">
-        <div class="field"><label for="issuer-tax">Steuernummer</label><input id="issuer-tax" name="tax_number" value="{{ issuer.tax_number }}" maxlength="18" required></div>
+        <div class="field"><label for="issuer-tax">Steuernummer <span class="optional">optional</span></label><input id="issuer-tax" name="tax_number" value="{{ issuer.tax_number or '' }}" maxlength="18" aria-describedby="issuer-tax-help"><small id="issuer-tax-help" class="field-help">Steuernummer des Unternehmens im Format des Finanzamts, z. B. 22/123/45678. Ohne Schrägstriche sind 10 oder 13 Ziffern möglich. Keine persönliche Steuer-ID.</small></div>
+        <div class="field"><label for="issuer-vat">Umsatzsteuer-Identifikationsnummer <span class="optional">optional</span></label><input id="issuer-vat" name="vat_id" value="{{ issuer.vat_id|default('', true) }}" maxlength="11" placeholder="DE123456789" autocapitalize="characters" spellcheck="false" aria-describedby="issuer-vat-help"><small id="issuer-vat-help" class="field-help">Deutschland: DE und 9 Ziffern.</small></div>
+        <p id="issuer-tax-warning" class="notice notice-warning span-all" {% if issuer.tax_number or issuer.vat_id|default(false) %}hidden{% endif %}>Ohne Steuernummer oder Umsatzsteuer-Identifikationsnummer bleibt die Ausstellung gesperrt. Vorschauen sind weiterhin möglich.</p>
+        <p class="field-help span-all">Nach der ersten Rechnung muss mindestens eine der beiden Steuerangaben erhalten bleiben. Beide Angaben können Sie weiterhin ändern.</p>
         <div class="field"><label for="issuer-category">Besteuerung</label>
           <select id="issuer-category" name="tax_category">
             <option value="standard" {% if issuer.tax_category == 'standard' %}selected{% endif %}>Umsatzsteuer ausweisen</option>

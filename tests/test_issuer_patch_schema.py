@@ -68,6 +68,13 @@ def _patch(client: TestClient, token: str, changes: dict[str, Any]):
         {"payment_terms_days": 365},
         {"iban": "DE36" + "0" * 18},
         {"iban": None},
+        {"tax_number": None},
+        {"tax_number": "123/1234/5678"},
+        {"tax_number": "123/123/45678"},
+        {"tax_number": "1234567890123"},
+        {"tax_number": "1234567890"},
+        {"vat_id": None},
+        {"vat_id": "DE123456788"},
         {"default_template": {"id": "modern", "accent": "teal"}},
         {"default_template": None},
         {"default_tax_rate": None},
@@ -110,7 +117,7 @@ def test_gueltige_aenderungen_passen_zu_schema_und_api(patch_api, changes) -> No
         ({"street": None}, "invalid_issuer"),
         ({"city": None}, "invalid_issuer"),
         ({"postal_code": None}, "invalid_issuer"),
-        ({"tax_number": None}, "invalid_issuer"),
+        ({"vat_id": "DEinvalid"}, "invalid_issuer"),
         ({"tax_category": None}, "invalid_issuer"),
         ({"payment_terms_days": None}, "invalid_issuer"),
         ({"name": "A" * 161}, "invalid_input"),
@@ -136,7 +143,19 @@ def test_ungueltige_aenderungen_und_fehlercodes(patch_api, changes, code) -> Non
     assert response.json()["code"] == code
 
 
-@pytest.mark.parametrize("changes", [{"tax_number": "1//////////2"}, {"iban": "DE00" + "0" * 18}])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"tax_number": "1//////////2"},
+        {"tax_number": "1/2345678901"},
+        {"tax_number": "123////45678901"},
+        {"tax_number": "12/34/5678901"},
+        {"tax_number": "123456789012"},
+        {"tax_number": "12345678901"},
+        {"tax_number": "12 345 678 901"},
+        {"iban": "DE00" + "0" * 18},
+    ],
+)
 def test_fachliche_pruefung_erfolgt_nach_schema(patch_api, changes) -> None:
     client, token, validator = patch_api
     validator.validate(changes)
@@ -150,6 +169,7 @@ def test_fachliche_pruefung_erfolgt_nach_schema(patch_api, changes) -> None:
     [
         ({"postal_code": " 20095 "}, {"postal_code": "20095"}),
         ({"tax_number": " 22/123/45678 "}, {"tax_number": "22/123/45678"}),
+        ({"tax_number": "2 2/1 23/45 678"}, {"tax_number": "22/123/45678"}),
         ({"iban": "\u00a0DE36" + "0" * 18 + "\t"}, {"iban": "DE36" + "0" * 18}),
         ({"name": "\t " + "Ä" * 160 + "\n\u00a0"}, {"name": "Ä" * 160}),
         ({"street": "\u2003Musterweg 1\u3000"}, {"street": "Musterweg 1"}),

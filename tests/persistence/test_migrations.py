@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from pathlib import Path
 
@@ -67,7 +68,7 @@ def test_upgrade_binds_only_existing_invoices(tmp_path, examples, monkeypatch):
                     status=status,
                     rules="test",
                     request_hash="a" * 64,
-                    snapshot=b"synthetic",
+                    snapshot=json.dumps({"issuer": {"profile": profile.model_dump()}}).encode(),
                     link_active=None if status == "failed" else 1,
                 )
             )

@@ -97,7 +97,9 @@ def test_plattformoperationen_beschreiben_dieselben_rechte_wie_ausstelleroperati
     for path, methods in paths.items():
         if path == "/v1/issuer" or path.startswith("/v1/issuer/"):
             platform_path = "/v1/issuers/{external_id}" + path.removeprefix("/v1/issuer")
-        elif path.startswith("/v1/invoices") or path.startswith("/v1/exports/accounting"):
+        elif path.startswith(("/v1/invoices", "/v1/drafts")) or path.startswith(
+            "/v1/exports/accounting"
+        ):
             platform_path = "/v1/issuers/{external_id}" + path.removeprefix("/v1")
         else:
             continue

@@ -9,6 +9,66 @@ Die folgenden Hinweise erklären die Übergaben und den fachlichen Ablauf.
 Die CLI verlangt für die Ausstellung eine bestätigte Vorschau und übergibt den
 Fingerabdruck mit `X-Preview-Fingerprint`.
 
+## Gründungsmodus und Entwürfe
+
+Ein [Profil ohne Steuerkennung](../examples/founding-issuer.json) ist zulässig.
+Bei der Registrierung über eine Plattform zusätzlich `external_id` mitsenden.
+Ohne `tax_number` und `vat_id` liefert das Ausstellerprofil `founding_mode: true`.
+Das Feld entfällt bei vollständigen Steuerangaben. Beim Ändern des Profils
+entfernt `null` die jeweilige Kennung. Fehlende Felder bleiben unverändert.
+
+Ab der ersten Nummernvergabe muss mindestens eine Kennung erhalten
+bleiben. Ein Versuch, beide zu entfernen, führt zu HTTP 409 mit
+`tax_identifier_required`. Ein Wechsel in einer einzigen Profiländerung
+ist jederzeit möglich, etwa mit `{"tax_number":null,"vat_id":"DE123456788"}`.
+Frühere Originale behalten ihre Angaben.
+
+Der Dienst akzeptiert bei Neueingabe eine Steuernummer im
+[Landesformat](https://www.elster.de/eportal/helpGlobal?themaGlobal=wo_ist_meine_steuernummer_bop)
+mit Gruppen aus 2/3/5, 3/3/5 oder 3/4/4 Ziffern sowie 10 oder 13 Ziffern
+ohne Schrägstriche. Bei neuen oder geänderten Steuernummern werden
+Leerzeichen entfernt. Die persönliche Steuer-ID ist dafür ungeeignet.
+Eine deutsche USt-IdNr. beginnt mit `DE` und enthält neun Ziffern. Die Formatprüfung bestätigt
+weder die Vergabe noch die Zuordnung zum Unternehmen. Sind beide Kennungen
+vorhanden, stehen beide auf dem PDF und im XML (Steuernummer als FC,
+USt-IdNr. als VA).
+
+Ohne Kennung bleibt die Neuausstellung für alle Beträge und beide
+Steuerkategorien mit HTTP 409 und `tax_identifier_missing` gesperrt.
+Es gibt keine Nummernvergabe, Festschreibung des Archivs oder
+Versandbeauftragung. Wiederholungen bereits angenommener Aufträge bleiben
+abrufbar. Ein Vollstorno nutzt weiter die Daten des Originals.
+
+Für ausdrücklich gespeicherte Entwürfe ist das separate Recht
+`draft:manage` erforderlich. Plattformschlüssel verwenden
+`/v1/issuers/{external_id}/drafts` mit denselben Unterpfaden.
+
+| Aufruf | Bedeutung |
+| --- | --- |
+| `POST /v1/drafts` | Im Feld `invoice` den [Auftrag](../examples/invoice.json) ohne Anlagen senden. Antwort mit ID, Version 1 und Eingaben. |
+| `GET /v1/drafts?offset=0` | Bis zu 25 Einträge in absteigender Reihenfolge der Bearbeitung sowie die Gesamtzahl. |
+| `GET /v1/drafts/{draft_id}` | Aktuellen Stand samt `version` und `invoice` laden. |
+| `POST /v1/drafts/{draft_id}` | Mit `version` und vollständigem `invoice` den gelesenen Stand ersetzen. |
+| `POST /v1/drafts/{draft_id}/delete` | Den Stand mit passender `version` verwerfen. |
+
+Die Entwurfsdaten liegen in der Datenbank und ihren Sicherungen. Ohne
+ausdrückliche Löschung oder Übernahme bei der Ausstellung laufen sie nicht
+automatisch ab. Weder Anlagen noch Vorschau-PDF, Freigabe, Steuersummen
+oder Ausstellungsdatum werden als Teil des Entwurfs gespeichert.
+Ausgelassene Vorgaben wie die Vorlage werden beim Erstellen einer neuen
+Vorschau aus dem aktuellen Profil übernommen.
+
+Zum Ausstellen den vollständigen Auftrag wie gewohnt prüfen und mit den
+gewünschten Anlagen senden. Die optionalen Header `X-Draft-Id` und
+`X-Draft-Version` verknüpfen die Ausstellung mit dem geladenen Entwurf.
+Sie erfordern zusätzlich zu `invoice:issue` das Recht `draft:manage`. Es
+gelten die zuletzt übermittelten, gegebenenfalls bearbeiteten Daten. Die
+Nummernvergabe und das Entfernen des Entwurfs sind eine Transaktion.
+Ohne Header bleibt der Entwurf bestehen. Bei veralteter Version folgt
+HTTP 409, bei fremdem oder entferntem Entwurf HTTP 404. Bei unklarer
+Antwort den identischen Auftrag samt beiden Headern und demselben
+Idempotenzschlüssel wiederholen.
+
 ## Beispielauftrag für Vorschau und Ausstellung
 
 Der [synthetische Auftrag](../examples/invoice.json) ergibt bei 19 % mit

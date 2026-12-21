@@ -41,11 +41,13 @@ from invoices.database import ApiKey, database_url, engine_for, key_digest, plat
 from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
+from invoices.draft_routes import draft_routes
 from invoices.errors import Error, Problem
 from invoices.export_routes import blocked_response, export_routes
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
+from invoices.persistence.drafts import DraftConflict, MissingDraft
 from invoices.persistence.platforms import (
     DuplicateCompany,
     PlatformKey,
@@ -222,6 +224,22 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
                 422,
                 "unsupported_glyph",
                 "Die Vorlage unterstützt einzelne Zeichen oder die Schreibrichtung nicht.",
+            )
+        )
+
+    @app.exception_handler(MissingDraft)
+    async def draft_missing(_: Request, exc: MissingDraft) -> JSONResponse:
+        return error_response(
+            Problem(404, "draft_missing", "Der Entwurf ist nicht mehr verfügbar.")
+        )
+
+    @app.exception_handler(DraftConflict)
+    async def draft_conflict(_: Request, exc: DraftConflict) -> JSONResponse:
+        return error_response(
+            Problem(
+                409,
+                "draft_changed",
+                "Der Entwurf wurde inzwischen geändert. Bitte laden Sie ihn erneut.",
             )
         )
 
@@ -445,6 +463,9 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     ):
         missing = errors(404) if policy is for_company else {}
         app.include_router(profile_routes(db, policy, prefix, issuer_path), responses=missing)
+        app.include_router(
+            draft_routes(db, policy("draft:manage")), prefix=prefix, responses=missing
+        )
         app.include_router(billing_routes(db, archive, policy, prefix), responses=missing)
         app.include_router(export_routes(db, archive, policy, prefix), responses=missing)
     if access:
@@ -555,7 +576,7 @@ def profile_routes(
             "issuer:write",
             "Aussteller",
             "Ausstellerprofil ändern",
-            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
             example={
                 "invoice_prefix": "FG-RE",
                 "payment_terms_days": 14,

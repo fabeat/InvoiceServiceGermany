@@ -49,6 +49,32 @@ export class RequestError extends Error {
   }
 }
 
+export function normalizeTaxIdentifiers(values, partial, originalTaxNumber) {
+  const tax = (values.tax_number ?? "").trim();
+  const vat = (values.vat_id ?? "").trim().toUpperCase();
+  const unchanged = partial && typeof originalTaxNumber === "string" && tax === originalTaxNumber.trim();
+  const compact = tax.replace(/ /g, "");
+  const taxPattern = /^(?:[0-9]{2}\/[0-9]{3}\/[0-9]{5}|[0-9]{3}\/[0-9]{3}\/[0-9]{5}|[0-9]{3}\/[0-9]{4}\/[0-9]{4}|[0-9]{10}|[0-9]{13})$/;
+  if (!unchanged && tax && !taxPattern.test(compact)) {
+    throw new RequestError("Bitte geben Sie die Steuernummer des Unternehmens im Format des Finanzamts ein. Verwenden Sie keine persönliche Steuer-ID.", 422, "invalid_input", "tax_number");
+  }
+  if (vat && !/^DE[0-9]{9}$/.test(vat)) {
+    throw new RequestError("Bitte geben Sie die Umsatzsteuer-Identifikationsnummer mit DE und 9 Ziffern ein.", 422, "invalid_input", "vat_id");
+  }
+  for (const [name, value] of [["tax_number", tax], ["vat_id", vat]]) {
+    if (name === "tax_number" && unchanged) delete values[name];
+    else if (value) values[name] = name === "tax_number" ? compact : value;
+    else if (partial) values[name] = null;
+    else delete values[name];
+  }
+  return values;
+}
+
+export function isDraftConflict(problem) {
+  return (problem?.status === 409 && problem.code === "draft_changed") ||
+    (problem?.status === 404 && problem.code === "draft_missing");
+}
+
 export function fieldLabel(path) {
   if (typeof path !== "string") return "";
   const name = path.replace(/^body\./, "");
@@ -70,7 +96,7 @@ export function fieldLabel(path) {
     template: "Vorlage", "template.id": "Vorlage", "template.accent": "Akzentfarbe",
     schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund", attachments: "Anlagen",
     name: "Name", street: "Straße", postal_code: "Postleitzahl", city: "Ort",
-    tax_number: "Steuernummer", tax_category: "Steuerkategorie", default_tax_rate: "Standardsteuersatz", iban: "IBAN",
+    tax_number: "Steuernummer", vat_id: "Umsatzsteuer-Identifikationsnummer", tax_category: "Steuerkategorie", default_tax_rate: "Standardsteuersatz", iban: "IBAN",
     invoice_prefix: "Rechnungspräfix",
     logo: "Logo", recipient: "E-Mail-Adresse des Empfängers", mode: "Versandart",
     password: "SMTP-Passwort", "server.host": "SMTP-Server", "server.port": "Verbindung",

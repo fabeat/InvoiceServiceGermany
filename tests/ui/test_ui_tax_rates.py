@@ -89,6 +89,45 @@ def test_profilvorgabe_aktualisiert_formular_und_kann_geloescht_werden(tax_ui: T
     assert settings["default_tax_rate"] is None
 
 
+def test_gruendungsmodus_und_entwurfsverwaltung_im_arbeitsbereich(
+    tax_ui: TestClient, examples: Path
+) -> None:
+    proxy = {"Remote-Sub": "owner", "X-UI-Proxy-Secret": SECRET}
+    issuer_page = tax_ui.get("/ui/issuer", headers=proxy)
+    token = re.search(r'<meta name="csrf-token" content="([^"]+)"', issuer_page.text)
+    assert token is not None
+    headers = {**proxy, "Origin": ORIGIN, "X-CSRF-Token": token[1], "X-Issuer-Version": "1"}
+    result = tax_ui.post("/ui/issuer", headers=headers, json={"tax_number": None})
+    assert result.status_code == 200
+    assert tax_ui.get("/ui/form-settings", headers=proxy).json()["founding_mode"] is True
+    profile = tax_ui.get("/ui/issuer", headers=proxy).text
+    assert 'id="issuer-vat"' in profile and "Keine persönliche Steuer-ID" in profile
+    editor = tax_ui.get("/ui/new", headers=proxy).text
+    assert 'data-founding-mode="true"' in editor
+    assert re.search(r'id="issue-button"[^>]*disabled', editor)
+    assert 'id="preview-button"' in editor and 'id="draft-save"' in editor
+
+    invoice = json.loads((examples / "invoice.json").read_text())
+    invoice["customer"]["name"] = "Test <Kunde>"
+    saved = tax_ui.post("/ui/drafts", headers=headers, json={"invoice": invoice})
+    assert saved.status_code == 201
+    draft = saved.json()
+    listing = tax_ui.get("/ui/", headers=proxy).text
+    assert "Gründungsmodus aktiv" in listing and "Test &lt;Kunde&gt;" in listing
+    assert re.search(r"\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}", listing)
+    reopened = tax_ui.get(f"/ui/new?draft_id={draft['id']}", headers=proxy)
+    assert reopened.status_code == 200 and "\\u003cKunde\\u003e" in reopened.text
+    updated = tax_ui.post(
+        f"/ui/drafts/{draft['id']}", headers=headers, json={"invoice": invoice, "version": 1}
+    )
+    assert updated.status_code == 200 and updated.json()["version"] == 2
+    stale = tax_ui.post(f"/ui/drafts/{draft['id']}/delete", headers=headers, json={"version": 1})
+    assert stale.status_code == 409
+    deleted = tax_ui.post(f"/ui/drafts/{draft['id']}/delete", headers=headers, json={"version": 2})
+    assert deleted.status_code == 200
+    assert tax_ui.get(f"/ui/new?draft_id={draft['id']}", headers=proxy).status_code == 404
+
+
 @pytest.mark.parametrize("storno", [False, True])
 def test_detailansicht_zeigt_gespeicherte_saetze_und_gruppensummen(
     examples: Path, storno: bool

@@ -915,7 +915,8 @@ async function checkApiDocs(context, origin) {
   try {
     await page.goto(`${origin}/docs`);
     await page.getByText("Rechnung verbindlich ausstellen", { exact: true }).filter({ visible: true }).first().waitFor();
-    assert.equal(await page.locator(".opblock").count(), 42);
+    assert.equal(await page.locator(".opblock").count(), 52);
+    await page.getByText("Entwurf speichern", { exact: true }).first().waitFor();
     await page.getByText("Buchhaltungs-ZIP herunterladen", { exact: true }).first().waitFor();
     await page.getByPlaceholder("Nach Schlagwort filtern").waitFor();
     await page.locator(".auth-wrapper").getByRole("button", { name: "Autorisieren" }).click();
@@ -968,27 +969,34 @@ async function checkPlatform(context, server) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.route(/^https?:/, async route => {
+  let dropReplyFor = null;
+  const platformProxy = async route => {
     const url = new URL(route.request().url());
     if (url.origin !== server.origin || !url.pathname.startsWith("/ui/")) return route.abort();
     const response = await route.fetch({
       headers: { ...route.request().headers(), "Remote-Sub": "admin", "X-UI-Proxy-Secret": server.secret },
       maxRedirects: 0
     });
+    if (url.href === dropReplyFor && response.status() === 200) {
+      dropReplyFor = null;
+      return route.abort();
+    }
     await route.fulfill({ response });
-  });
+  };
+  await context.route(/^https?:/, platformProxy);
   try {
     await page.goto(`${server.origin}/ui/admin`);
     await checkWidth(page, 360, 800);
     const form = page.locator("#admin-company-form");
     for (const [field, value] of Object.entries({
       external_id: "firm_123", name: "Musterkanzlei GmbH", street: "Musterweg 1",
-      postal_code: "20095", city: "Hamburg", tax_number: "22/123/45678", invoice_prefix: "KM"
+      postal_code: "20095", city: "Hamburg", invoice_prefix: "KM"
     })) await form.locator(`[name="${field}"]`).fill(value);
     await form.getByRole("button").click();
     await page.waitForURL(/\/ui\/c\/[a-f0-9-]+\/issuer$/);
     const root = page.url().slice(0, -"/issuer".length);
     assert.equal(await page.locator("#issuer-prefix").inputValue(), "KM");
+    await page.locator("#issuer-founding-notice").waitFor();
     await checkWidth(page, 360, 800);
     await page.getByText("Unternehmen wechseln").click();
     for (const kind of ["company", "platform"]) {
@@ -1007,12 +1015,101 @@ async function checkPlatform(context, server) {
       await revoke.waitFor({ state: "detached" });
     }
     await page.locator("#admin-company-select button").click();
-    await page.waitForURL(root + "/");
+    await page.waitForURL(`${root}/`);
     await page.locator('a[href$="/new"]').first().click();
-    await page.waitForURL(root + "/new");
-    await page.locator("#preview-button").waitFor();
+    await page.waitForURL(`${root}/new`);
+    await page.locator("#founding-notice").waitFor();
+    await checkWidth(page, 360, 800);
+    await page.locator('[data-mode="json"]').click();
+    const invoice = await readFile(new URL("../examples/invoice.json", import.meta.url), "utf8");
+    await page.locator("#json-input").fill(invoice);
+    await page.route(`${root}/drafts`, route => route.abort(), { times: 1 });
+    await page.locator("#draft-save").click();
+    await page.locator("#draft-copy").waitFor();
+    assert.deepEqual(JSON.parse(await page.locator("#json-input").inputValue()), JSON.parse(invoice));
+    await page.locator("#draft-copy").click();
+    await page.waitForURL(/draft_id=/);
+    const draftUrl = page.url();
+    await page.locator("#preview-button").click();
+    await page.locator("#preview-founding").waitFor();
+    assert.ok(await page.locator("#issue-button").isDisabled());
+    await page.goto(`${root}/`);
+    await page.locator(".draft-list a").click();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    assert.equal(page.url(), draftUrl);
+    const customer = page.locator("#customer-name");
+    assert.equal(await customer.inputValue(), "Musterfirma GmbH");
+    await customer.fill("Erster Bearbeitungsstand");
+    await page.locator("#draft-save").click();
+    await page.locator("#draft-status").filter({ hasText: "Entwurf gespeichert" }).waitFor();
+    // The server commits the update, but the client never receives its reply.
+    dropReplyFor = `${root}/drafts/${new URL(draftUrl).searchParams.get("draft_id")}`;
+    await customer.fill("Entwurfsfirma");
+    await page.locator("#draft-save").click();
+    await page.locator("#draft-copy").waitFor();
+    assert.equal(await customer.inputValue(), "Entwurfsfirma");
+    assert.ok(await page.locator("#draft-save").isDisabled());
+    const overviewOpen = page.waitForEvent("popup");
+    await page.locator("#draft-check a").click();
+    const overview = await overviewOpen;
+    await overview.locator(".draft-list strong").filter({ hasText: "Entwurfsfirma" }).waitFor();
+    assert.equal(await overview.locator(".draft-list li").count(), 1);
+    await overview.close();
+    await page.goto(`${root}/issuer`);
+    await page.locator("#issuer-tax").fill("12345678901");
+    await page.locator('#issuer-form button[type="submit"]').click();
+    await page.locator('#issuer-form [role="alert"]').waitFor();
+    await page.locator("#issuer-tax").fill("");
+    await page.locator("#issuer-vat").fill("DE123456788");
+    await page.locator('#issuer-form button[type="submit"]').click();
+    await page.getByText("Profil gespeichert.").waitFor();
+    assert.ok(await page.locator("#issuer-founding-notice").isHidden());
+    await page.goto(draftUrl);
+    assert.equal(await customer.inputValue(), "Entwurfsfirma");
+    await page.locator("#preview-button").click();
+    await page.locator("#issue-button").click();
+    // Simulate a second editor changing the same draft after approval.
+    const changed = await page.evaluate(async root => {
+      const draft = JSON.parse(document.querySelector("#invoice-form").dataset.draft);
+      const response = await fetch(`${root}/drafts/${draft.id}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content
+        },
+        body: JSON.stringify({ version: draft.version, invoice: draft.invoice })
+      });
+      return response.status;
+    }, root);
+    assert.equal(changed, 200);
+    await page.locator('#issue-form button[type="submit"]').click();
+    await page.locator("#draft-copy").waitFor({ timeout: 120000 });
+    assert.ok(await page.locator("#issue-dialog").isHidden());
+    assert.equal(await page.evaluate(() => document.activeElement.id), "draft-status");
+    assert.equal(await customer.inputValue(), "Entwurfsfirma");
+    await page.locator("#draft-copy").click();
+    await page.waitForURL(url => url.href !== draftUrl && url.searchParams.has("draft_id"));
+    await page.locator("#preview-button").click();
+    await page.locator("#issue-button").click();
+    await page.locator('#issue-form button[type="submit"]').click();
+    await page.waitForURL(/\/invoices\/[a-f0-9-]+$/, { timeout: 120000 });
+    await page.goto(`${root}/`);
+    await page.getByText(/KM-.*-000001/).first().waitFor();
+    assert.equal(await page.locator(".draft-list a").count(), 1);
+    await page.locator("[data-draft-delete]").click();
+    await page.locator("#draft-delete-confirm").click();
+    await page.locator(".draft-list").waitFor({ state: "detached" });
+    await page.goto(`${root}/issuer`);
+    await page.locator("#issuer-vat").fill("");
+    await page.locator('#issuer-form button[type="submit"]').click();
+    await page.locator('#issuer-form [role="alert"]').filter({ hasText: "hinterlegt bleiben" }).waitFor();
+    await page.locator("#issuer-tax").fill("1 23 / 4567 / 8910");
+    await page.locator('#issuer-form button[type="submit"]').click();
+    await page.getByText("Profil gespeichert.").waitFor();
+    assert.equal(await page.locator("#issuer-tax").inputValue(), "123/4567/8910");
     assert.deepEqual(errors, []);
   } finally {
+    await context.unroute(/^https?:/, platformProxy);
     await page.close();
   }
 }

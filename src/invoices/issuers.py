@@ -9,6 +9,7 @@ from invoices.contracts import (
     Issuer,
     IssuerSnapshot,
     Label,
+    NewIssuer,
     Record,
     TaxCategory,
     TaxRate,
@@ -16,7 +17,7 @@ from invoices.contracts import (
 )
 from invoices.errors import Problem
 from invoices.persistence import Conflict, get_issuer, update_issuer
-from invoices.persistence.issuers import InvoicePrefixLocked, profile_state
+from invoices.persistence.issuers import InvoicePrefixLocked, TaxIdentifierRequired, profile_state
 from invoices.service import normalize_logo
 
 _STRIP_SPACE = r"[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
@@ -69,10 +70,10 @@ def _patch_schema(schema: dict[str, Any]) -> None:
                 f" Nach Entfernen von Leerraum an den Rändern sind {label['minLength']} bis "
                 f"{label['maxLength']} Zeichen erlaubt."
             )
-        elif name in {"postal_code", "tax_number", "iban"}:
+        elif name in {"postal_code", "tax_number", "vat_id", "iban"}:
             pattern = source["pattern"]
             branches[0]["pattern"] = _trimmed_pattern(pattern[1:-1])
-        if name not in {"iban", "default_template", "default_tax_rate"}:
+        if name not in {"tax_number", "vat_id", "iban", "default_template", "default_tax_rate"}:
             field.pop("anyOf")
             field.update(branches[0])
 
@@ -105,8 +106,13 @@ class IssuerPatch(Record):
     )
     tax_number: str | None = Field(
         default=None,
-        description="Neue Steuernummer des Ausstellers. Sie muss 10 bis 13 Ziffern enthalten.",
+        description="Neue Steuernummer im Landesformat oder mit 10 bzw. 13 Ziffern. Ab der ersten Rechnung muss eine der beiden Steuerkennungen erhalten bleiben.",
         examples=["22/123/45678"],
+    )
+    vat_id: str | None = Field(
+        default=None,
+        description="Neue deutsche USt-IdNr. oder null zum Entfernen.",
+        examples=["DE123456788"],
     )
     tax_category: TaxCategory | None = Field(
         default=None,
@@ -134,6 +140,12 @@ class IssuerPatch(Record):
 
 
 class IssuerView(Record):
+    founding_mode: bool = Field(
+        default=False,
+        exclude_if=lambda value: not value,
+        description="Bei true fehlen beide Steuerkennungen. Die Ausstellung ist gesperrt.",
+        examples=[True],
+    )
     version: int = Field(
         description="Aktuelle Profilversion. Für Änderungen als X-Issuer-Version mitsenden.",
         examples=[1],
@@ -154,6 +166,7 @@ def view(session: Session, snapshot: IssuerSnapshot) -> IssuerView:
     if version != snapshot.version:
         snapshot = get_issuer(session, snapshot.issuer_id, version)
     return IssuerView(
+        founding_mode=snapshot.profile.founding_mode,
         version=snapshot.version,
         profile=snapshot.profile,
         has_logo=snapshot.logo is not None,
@@ -170,6 +183,13 @@ def _save(
         with Session(db) as session, session.begin():
             updated = update_issuer(session, current.issuer_id, version, profile, logo)
             return view(session, updated)
+    except TaxIdentifierRequired:
+        raise Problem(
+            409,
+            "tax_identifier_required",
+            "Nach der ersten Rechnung muss eine Steuernummer oder USt-IdNr. hinterlegt bleiben. Sie können beide Angaben ändern.",
+            "body.tax_number",
+        ) from None
     except InvoicePrefixLocked:
         raise Problem(
             409,
@@ -185,7 +205,12 @@ def change_profile(
     if not changes.model_fields_set:
         raise Problem(422, "empty_patch", "Bitte geben Sie Änderungen an.")
     try:
-        profile = Issuer.model_validate(
+        changed = (
+            "tax_number" in changes.model_fields_set
+            and changes.tax_number != current.profile.tax_number
+        )
+        model = NewIssuer if changed else Issuer
+        profile = model.model_validate(
             current.profile.model_dump() | changes.model_dump(exclude_unset=True)
         )
     except ValidationError as exc:

@@ -1,4 +1,4 @@
-import { postJson, showMessage } from "./http.js";
+import { normalizeTaxIdentifiers, postJson, showMessage } from "./http.js";
 
 const layout = document.querySelector(".admin-layout");
 const root = layout.dataset.uiRoot;
@@ -46,7 +46,7 @@ enableForm(document.getElementById("admin-company-select"), async form => {
 });
 
 enableForm(document.getElementById("admin-company-form"), async form => {
-  const values = Object.fromEntries(new FormData(form));
+  const values = normalizeTaxIdentifiers(Object.fromEntries(new FormData(form)), false);
   const response = await postJson(`${root}/admin/companies`, values);
   window.location.assign(companyAddress(await response.json(), "issuer"));
 });

@@ -83,6 +83,95 @@ def test_proof_erkennt_abweichenden_sichtbaren_positionstext(
         proof_build()
 
 
+def _tax_reference(visible: tuple[str, ...], registrations: tuple[tuple[str, str], ...]) -> bytes:
+    source = (ROOT / "examples/reference.typ").read_text()
+    xml = (ROOT / "examples/reference.xml").read_bytes()
+    line_break = " \\" + "\n"
+    source = source.replace("Steuernummer · 22/123/45678", line_break.join(visible))
+    old = b'<ram:SpecifiedTaxRegistration><ram:ID schemeID="FC">22/123/45678</ram:ID></ram:SpecifiedTaxRegistration>'
+    new = "".join(
+        f'<ram:SpecifiedTaxRegistration><ram:ID schemeID="{scheme}">{value}</ram:ID></ram:SpecifiedTaxRegistration>'
+        for scheme, value in registrations
+    ).encode()
+    assert old in xml
+    xml = xml.replace(old, new)
+    pdf = typst.compile(source.encode(), pdf_standards=["a-3b"], ignore_system_fonts=True)
+    return assemble(pdf, xml)
+
+
+@pytest.mark.parametrize(
+    ("visible", "registrations"),
+    [
+        ((), (("FC", "1234567890"),)),
+        (("Steuernummer · 123456789012",), (("FC", "1234567890"),)),
+        (("Steuernummer · 1234567890",), (("FC", "123456789012"),)),
+        (("Steuernummer · 1234567890", "USt-IdNr. · DE123456788"), (("FC", "1234567890"),)),
+        (("Steuernummer · 1234567890",), (("FC", "1234567890"), ("VA", "DE123456788"))),
+        (("USt-IdNr. · DE123456788",), (("FC", "1234567890"),)),
+        (("Steuernummer · 1234567890", "Steuernummer · 1234567890"), (("FC", "1234567890"),)),
+        (("USt-IdNr. · DE987654321",), (("VA", "DE123456788"),)),
+    ],
+)
+def test_steuerkennungen_muessen_vollstaendig_und_beidseitig_uebereinstimmen(
+    visible: tuple[str, ...], registrations: tuple[tuple[str, str], ...]
+) -> None:
+    with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+        _tax_reference(visible, registrations)
+
+
+def test_lange_steuerkennung_mit_leerzeichen_und_zweite_kennung() -> None:
+    pdf = _tax_reference(
+        ("Steuernummer · 12 / 345 / 6789012", "USt-IdNr. · DE123456788"),
+        (("FC", "12 / 345 / 6789012"), ("VA", "DE123456788")),
+    )
+    assert embedded_xml(pdf)
+
+
+@pytest.mark.parametrize("name", ["Beispielstudio GmbH", "Musterfirma GmbH"])
+@pytest.mark.parametrize("anzahl", [0, 1, 2])
+def test_gleichlautender_name_ersetzt_keine_steuerzeile(name: str, anzahl: int) -> None:
+    source = (ROOT / "examples/reference.typ").read_text()
+    xml = (ROOT / "examples/reference.xml").read_bytes()
+    label = "Steuernummer · 22/123/45678"
+    source = source.replace(label, (" \\" + "\n").join([label] * anzahl))
+    source = source.replace(name, label)
+    xml = xml.replace(name.encode(), label.encode())
+    pdf = typst.compile(source.encode(), pdf_standards=["a-3b"], ignore_system_fonts=True)
+    if anzahl == 1:
+        assert embedded_xml(assemble(pdf, xml)) == xml
+    else:
+        with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+            assemble(pdf, xml)
+
+
+@pytest.mark.parametrize("ausstellerkennung", [False, True])
+def test_steuerangaben_im_positionstext_sind_keine_ausstellerkennungen(
+    ausstellerkennung: bool,
+) -> None:
+    source = (ROOT / "examples/reference.typ").read_text()
+    xml = (ROOT / "examples/reference.xml").read_bytes()
+    details = "Steuernummer · 22/123/45678\nUSt-IdNr. · DE987654321\nGesamtbetrag 1 €"
+    line_break = " \\" + "\n"
+    if not ausstellerkennung:
+        source = source.replace("Steuernummer · 22/123/45678", "Steuerangaben fehlen")
+    source = source.replace(
+        "[Softwareentwicklung]",
+        "[Softwareentwicklung" + line_break + line_break.join(details.splitlines()) + "]",
+    )
+    xml = xml.replace(
+        b"<ram:Name>Softwareentwicklung</ram:Name>",
+        b"<ram:Name>Softwareentwicklung</ram:Name><ram:Description>"
+        + details.encode()
+        + b"</ram:Description>",
+    )
+    pdf = typst.compile(source.encode(), pdf_standards=["a-3b"], ignore_system_fonts=True)
+    if not ausstellerkennung:
+        with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+            assemble(pdf, xml)
+        return
+    assert embedded_xml(assemble(pdf, xml)) == xml
+
+
 @pytest.mark.parametrize(
     "output,code,error",
     [

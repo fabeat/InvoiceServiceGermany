@@ -49,6 +49,24 @@ den Dienst stoppen, Datenbank und Archiv konsistent sichern und die
 [Upgrade-Hinweise](entwicklung.md) beachten. Nur eine Instanz migrieren lassen.
 Ein Volume allein ersetzt weder Backups noch den Schutz vor Veränderungen.
 
+## Update auf Gründungsmodus und Entwürfe
+
+Nach Sicherung und Stopp aller Instanzen mit `invoices migrate` auf `0010`
+aktualisieren und mit `invoices check-db` prüfen. Die Migration ergänzt
+`invoice_drafts` und erweitert den Platz für Rechte in `api_keys`.
+Bestehende API-Schlüssel erhalten keine zusätzlichen Rechte. Die
+[Entwurfsverwaltung](vertraege.md#gründungsmodus-und-entwürfe) erfordert
+`draft:manage`. Bearbeiter in der Oberfläche können Entwürfe ihres
+Unternehmens verwalten. Die Datenbank enthält damit auch nicht ausgestellte
+Rechnungsdaten. Bei Speicherung und Sicherung entsprechend schützen.
+
+CLI und Dienst gemeinsam aktualisieren, offene Formulare neu laden.
+Ein Rückbau auf `0009` ist mit gespeicherten Entwürfen, Schlüsseln
+mit Entwurfsrecht oder inkompatiblen Profilen gesperrt. Die Prüfung umfasst
+alle Profilversionen und gespeicherten Belege. Ältere Anwendungen können
+Profile ohne Steuernummer oder mit USt-IdNr. nicht verarbeiten. Für eine Rückkehr
+zur Vorgängerversion die vollständige konsistente Sicherung verwenden.
+
 ## Plattformbetrieb
 
 [Einrichtung und Aufrufe](plattformen.md) für Dienste mit mehreren Unternehmen.

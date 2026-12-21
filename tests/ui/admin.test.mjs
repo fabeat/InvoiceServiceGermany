@@ -90,6 +90,15 @@ test("Unternehmen öffnen und anlegen verwendet die aktuelle Unternehmensadresse
   assert.deepEqual(ui.navigation, [`${root}/`, `${root}/issuer`]);
 });
 
+test("Leere Steuerangaben fehlen beim Anlegen eines Unternehmens", async () => {
+  const ui = await setup();
+  ui.company.element.values.tax_number = [""];
+  ui.company.element.values.vat_id = [""];
+  await ui.company.element.emit("submit");
+  assert.equal(Object.hasOwn(ui.requests[0].payload, "tax_number"), false);
+  assert.equal(Object.hasOwn(ui.requests[0].payload, "vat_id"), false);
+});
+
 test("Schlüssel erscheint einmalig und wird beim Schließen entfernt", async () => {
   const ui = await setup();
   ui.respond({ key: "synthetischer-schluessel", digest: "b".repeat(64) });

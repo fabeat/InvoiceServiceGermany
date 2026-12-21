@@ -28,6 +28,7 @@ from invoices.contracts import (
     IssueRequest,
     IssuerSnapshot,
 )
+from invoices.draft_routes import Reference, draft_routes
 from invoices.errors import Problem
 from invoices.export_contracts import PERIOD_PATTERN, ExportIssue, ExportSummary
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
@@ -38,7 +39,7 @@ from invoices.mailing import (
 )
 from invoices.mailing import get_settings as get_mail_settings
 from invoices.mailing import update_settings as update_mail_settings
-from invoices.persistence import get_issuer
+from invoices.persistence import drafts, get_issuer
 from invoices.persistence.exports import history as export_history
 from invoices.routes import berlin_today, dispatch, download, preview_response
 from invoices.ui.access import Access, Admin, Grant, denied, single
@@ -189,6 +190,11 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     )
     templates.filters.update(
         money=money,
+        draft_time=lambda value: (
+            datetime.fromisoformat(value)
+            .astimezone(ZoneInfo("Europe/Berlin"))
+            .strftime("%d.%m.%Y %H:%M")
+        ),
         datum=lambda d: d.strftime("%d.%m.%Y"),
         state=STATES.__getitem__,
         mail_time=lambda t: datetime.fromtimestamp(t, ZoneInfo("Europe/Berlin")).strftime(
@@ -401,9 +407,17 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     def delivery_script() -> Response:
         return asset("delivery.js", "text/javascript")
 
+    def editor_issuer(user: Annotated[User, auth]) -> IssuerSnapshot:
+        if user.grant.role != "editor":
+            raise denied()
+        return user.issuer
+
+    router.include_router(draft_routes(db, editor_issuer))
+
     @router.get("/")
     def listing(
         user: Annotated[User, auth],
+        draft_offset: Annotated[int, Query(ge=0, le=2147483647)] = 0,
         q: Annotated[str, Query(max_length=160)] = "",
         status: Literal["", "issued", "reserved", "archive_pending", "failed"] = "",
         cursor: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,
@@ -423,7 +437,23 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
                 + "/?"
                 + urlencode({"q": q, "status": status, "cursor": result.next_cursor})
             )
-        return page("list.html", user, page=result, q=q, status=status, next_url=next_url)
+        saved = None
+        if user.grant.role == "editor":
+            with Session(db) as session:
+                saved = drafts.listing(session, user.grant.issuer_id, draft_offset)
+                if draft_offset and not saved.items and saved.total:
+                    draft_offset = (saved.total - 1) // drafts.PAGE_SIZE * drafts.PAGE_SIZE
+                    saved = drafts.listing(session, user.grant.issuer_id, draft_offset)
+        return page(
+            "list.html",
+            user,
+            page=result,
+            q=q,
+            status=status,
+            next_url=next_url,
+            drafts=saved,
+            draft_offset=draft_offset,
+        )
 
     def accounting_view(
         user: User,
@@ -540,13 +570,20 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             return accounting_view(user, period, error=exc.message, status_code=exc.status)
 
     @router.get("/new")
-    def new(user: Annotated[User, auth]) -> HTMLResponse:
+    def new(user: Annotated[User, auth], draft_id: UUID | None = None) -> HTMLResponse:
         if user.grant.role != "editor":
             raise denied()
         today = berlin_today().isoformat()
+        draft = None
+        if draft_id is not None:
+            with Session(db) as session:
+                draft = drafts.get(session, user.grant.issuer_id, draft_id).model_dump(
+                    mode="json", exclude_unset=True
+                )
         return page(
             "new.html",
             user,
+            draft=draft,
             today=today,
             defaults=_defaults(user, today),
             scope=user.scope,
@@ -562,6 +599,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         return JSONResponse(
             {
                 "scope": user.scope,
+                "founding_mode": profile.founding_mode,
                 "template": profile.invoice_template.model_dump(),
                 "tax_category": profile.tax_category,
                 "default_tax_rate": profile.default_tax_rate,
@@ -645,6 +683,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         response: Response,
         payload: InvoiceRequest,
         user: Annotated[User, auth],
+        draft: Reference,
     ) -> InvoiceView:
         key = confirmed(request, "issue")
         fingerprint = single(request, "X-Preview-Fingerprint")
@@ -659,6 +698,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             key,
             IssueRequest.model_validate(bind(request, payload).invoice_fields()),
             expected=fingerprint,
+            draft=draft,
             prefix=user.root + "/invoices",
         )
 
