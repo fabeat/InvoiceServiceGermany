@@ -1,5 +1,6 @@
 import os
 import secrets
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection
@@ -14,8 +15,44 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from invoices.contracts import Scope
 from invoices.persistence import Base
+from invoices.persistence.platforms import Platform, PlatformKey
+from invoices.platform_contracts import PlatformScope
 
 SCOPES: tuple[Scope, ...] = get_args(Scope.__value__)
+
+
+PLATFORM_SCOPES: tuple[PlatformScope, ...] = (*SCOPES, "issuer:create")
+
+
+class PlatformEvent(Base):
+    __tablename__ = "platform_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    platform_id: Mapped[UUID] = mapped_column(ForeignKey("platforms.id"))
+    issuer_id: Mapped[UUID | None] = mapped_column(ForeignKey("issuers.id"))
+    actor: Mapped[str] = mapped_column(String(64))
+    operation: Mapped[str] = mapped_column(String(80))
+    key_digest: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[str] = mapped_column(String(40))
+
+
+def platform_event(
+    session: Session,
+    platform_id: UUID,
+    actor: str,
+    operation: str,
+    issuer_id: UUID | None = None,
+    digest: str | None = None,
+) -> None:
+    session.add(
+        PlatformEvent(
+            platform_id=platform_id,
+            issuer_id=issuer_id,
+            actor=actor,
+            operation=operation,
+            key_digest=digest,
+            created_at=datetime.now(UTC).isoformat(),
+        )
+    )
 
 
 class ApiKey(Base):
@@ -36,6 +73,22 @@ def issue_key(session: Session, issuer_id: UUID, scopes: tuple[Scope, ...]) -> s
     session.add(
         ApiKey(digest=key_digest(token), issuer_id=issuer_id, scopes=" ".join(sorted(set(scopes))))
     )
+    return token
+
+
+def issue_platform_key(
+    session: Session, platform_id: UUID, scopes: tuple[PlatformScope, ...], *, actor: str = "cli"
+) -> str:
+    if not scopes or not set(scopes).issubset(PLATFORM_SCOPES):
+        raise ValueError("Invalid scopes")
+    if session.get(Platform, platform_id) is None:
+        raise LookupError("Unknown platform")
+    token = "isgp_" + secrets.token_urlsafe(32)
+    digest = key_digest(token)
+    session.add(
+        PlatformKey(digest=digest, platform_id=platform_id, scopes=" ".join(sorted(set(scopes))))
+    )
+    platform_event(session, platform_id, actor, "platform-key:create", digest=digest)
     return token
 
 

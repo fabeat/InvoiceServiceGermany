@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% block title %}Buchhaltung{% endblock %}
-{% block assets %}<script src="/ui/accounting.js" type="module"></script>{% endblock %}
+{% block assets %}<script src="{{ root }}/accounting.js" type="module"></script>{% endblock %}
 {% block content %}
-  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <a class="back-link" href="{{ root }}/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
     <div>
       <p class="eyebrow"><span class="eyebrow-line"></span> Belegverwaltung</p>
@@ -16,7 +16,7 @@
     <div class="panel-heading">
       <div><h2 id="period-title">Zeitraum auswählen</h2><p>Maßgeblich ist das Ausstellungsdatum des Belegs.</p></div>
     </div>
-    <form class="accounting-picker" id="accounting-picker" action="/ui/accounting" method="get">
+    <form class="accounting-picker" id="accounting-picker" action="{{ root }}/accounting" method="get">
       <div class="field">
         <label for="accounting-year">Jahr</label>
         <input id="accounting-year" name="year" type="number" min="1000" max="{{ current_year }}" step="1" value="{{ selection.year }}" required>
@@ -61,7 +61,7 @@
       <p>Weitere Probleme mit Originalen können vorliegen. Prüfen Sie alle Originale für {{ period }}.</p>
       {% endif %}
       <button class="button button-secondary accounting-check-originals" type="submit"
-              form="accounting-picker" formaction="/ui/accounting/check" name="period" value="{{ period }}">Alle Originale prüfen</button>
+              form="accounting-picker" formaction="{{ root }}/accounting/check" name="period" value="{{ period }}">Alle Originale prüfen</button>
       <p class="accounting-picker-help accounting-check-stale" role="status" hidden>Die Auswahl wurde geändert. Zeigen Sie den Zeitraum erneut an, bevor Sie prüfen.</p>
       <a class="text-link" href="{{ retry_url }}">Zeitraum erneut anzeigen</a>
     </div>
@@ -85,7 +85,7 @@
       </dl>
       <p class="notice notice-info accounting-warning">Die ZIP-Datei ist unverschlüsselt und enthält vertrauliche Belegdaten. Speichern und übertragen Sie sie geschützt. Die Originale werden beim Download geprüft.</p>
       {% if not issues %}
-      <form class="accounting-download" action="/ui/accounting/download" method="get">
+      <form class="accounting-download" action="{{ root }}/accounting/download" method="get">
         <input type="hidden" name="period" value="{{ summary.period }}">
         <label class="accounting-check"><input type="checkbox" name="include_xml" value="true"> Original-XML zusätzlich separat beilegen</label>
         <button class="button button-primary" type="submit">ZIP für {{ summary.period }} herunterladen</button>

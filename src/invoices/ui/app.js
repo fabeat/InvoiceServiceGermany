@@ -2,11 +2,13 @@ import { createDesign } from "./design.js";
 import { fieldLabel, postInvoice, postJson, RequestError, showMessage } from "./http.js";
 import { createTaxRate, validRate } from "./tax-rate.js";
 
+const uiRoot = window.location.pathname.match(/^\/ui\/c\/[0-9a-f-]{36}(?=\/)/i)?.[0] ?? "/ui";
+
 function goToInvoice(view) {
   if (!view || typeof view.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(view.id)) {
     throw new RequestError("Die Antwort konnte nicht zugeordnet werden. Bitte versuchen Sie es erneut.", 0);
   }
-  window.location.replace(`/ui/invoices/${view.id}`);
+  window.location.replace(`${uiRoot}/invoices/${view.id}`);
 }
 
 async function openResult(response) {
@@ -80,7 +82,7 @@ if (cancelForm) {
     reason.readOnly = true;
     showMessage(error, "");
     try {
-      const response = await postJson(`/ui/invoices/${cancelForm.dataset.invoiceId}/cancel`, { reason: value }, {
+      const response = await postJson(`${uiRoot}/invoices/${cancelForm.dataset.invoiceId}/cancel`, { reason: value }, {
         "Idempotency-Key": cancelKey, "X-Confirm": "cancel"
       });
       await openResult(response);
@@ -400,7 +402,7 @@ if (invoiceForm) {
       operationKey = sessionStorage.getItem(storageKey);
       if (operationKey) {
         showMessage(recovery, "Der letzte Auftrag wird geprüft …");
-        const response = await postJson("/ui/issue/status", {}, { "Idempotency-Key": operationKey });
+        const response = await postJson(`${uiRoot}/issue/status`, {}, { "Idempotency-Key": operationKey });
         const view = await response.json();
         if (view.id !== null) {
           goToInvoice(view);
@@ -418,7 +420,7 @@ if (invoiceForm) {
   async function refreshSettings(updateTax = false, beforePreview = false) {
     if (!settingsRequest) {
       settingsRequest = (async () => {
-        const response = await fetch("/ui/form-settings", { cache: "no-store", redirect: "error" });
+        const response = await fetch(`${uiRoot}/form-settings`, { cache: "no-store", redirect: "error" });
         if (!response.ok) throw new Error();
         const settings = await response.json();
         if (settings.scope !== invoiceForm.dataset.scope) throw new Error();
@@ -804,7 +806,7 @@ if (invoiceForm) {
     previewButton.disabled = true;
     try {
       const selected = attachments.map(item => ({ ...item }));
-      const response = await postInvoice("/ui/preview", payload, selected);
+      const response = await postInvoice(`${uiRoot}/preview`, payload, selected);
       const fingerprint = response.headers.get("X-Preview-Fingerprint");
       if (!fingerprint || !/^[a-f0-9]{64}$/.test(fingerprint)) throw new Error("Die Vorschau konnte nicht geprüft werden.");
       const blob = await response.blob();
@@ -849,7 +851,7 @@ if (invoiceForm) {
         showMessage(issueError, "Bitte erlauben Sie den Sitzungsspeicher. Der Auftrag wurde nicht gesendet.");
         return;
       }
-      const response = await postInvoice("/ui/issue", approved.payload, approved.attachments, {
+      const response = await postInvoice(`${uiRoot}/issue`, approved.payload, approved.attachments, {
         "X-Preview-Fingerprint": approved.fingerprint, "Idempotency-Key": approved.key, "X-Confirm": "issue"
       });
       await openResult(response);

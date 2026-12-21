@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% block title %}{{ invoice.number }}{% endblock %}
-{% block assets %}{% if can_send_invoice and invoice.status == "issued" %}<script src="/ui/delivery.js" type="module"></script>{% endif %}{% endblock %}
+{% block assets %}{% if can_send_invoice and invoice.status == "issued" %}<script src="{{ root }}/delivery.js" type="module"></script>{% endif %}{% endblock %}
 {% block content %}
-  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <a class="back-link" href="{{ root }}/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
     <div>
       <p class="eyebrow"><span class="eyebrow-line"></span> {% if invoice.original_id %}Stornobeleg{% else %}Belegdetails{% endif %}</p>
@@ -16,7 +16,7 @@
   <div class="notice notice-info" role="status">
     {% if invoice.status == 'reserved' %}Der Beleg wird geprüft.{% else %}Die Archivierung läuft.{% endif %}
     Der Download steht nach erfolgreicher Ausstellung zur Verfügung.
-    <a class="text-link" href="/ui/invoices/{{ invoice.id }}">Status aktualisieren {{ icon('refresh', 15) }}</a>
+    <a class="text-link" href="{{ root }}/invoices/{{ invoice.id }}">Status aktualisieren {{ icon('refresh', 15) }}</a>
   </div>
   {% elif invoice.status == 'failed' %}
   <div class="notice notice-error" role="alert">
@@ -63,10 +63,10 @@
         </dl>
         {% endif %}
         <dl class="facts">
-          {% if invoice.original_id %}<div><dt>Originalbeleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.original_id }}">Original öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
-          {% if invoice.cancellation_id %}<div><dt>Stornobeleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.cancellation_id }}">Storno öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
-          {% if pending_cancellation_id %}<div><dt>Stornobeleg in Bearbeitung</dt><dd><a class="text-link" href="/ui/invoices/{{ pending_cancellation_id }}">Storno öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
-          {% if invoice.replaces_invoice_id %}<div><dt>Ersetzt Beleg</dt><dd><a class="text-link" href="/ui/invoices/{{ invoice.replaces_invoice_id }}">Beleg öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+          {% if invoice.original_id %}<div><dt>Originalbeleg</dt><dd><a class="text-link" href="{{ root }}/invoices/{{ invoice.original_id }}">Original öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+          {% if invoice.cancellation_id %}<div><dt>Stornobeleg</dt><dd><a class="text-link" href="{{ root }}/invoices/{{ invoice.cancellation_id }}">Storno öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+          {% if pending_cancellation_id %}<div><dt>Stornobeleg in Bearbeitung</dt><dd><a class="text-link" href="{{ root }}/invoices/{{ pending_cancellation_id }}">Storno öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
+          {% if invoice.replaces_invoice_id %}<div><dt>Ersetzt Beleg</dt><dd><a class="text-link" href="{{ root }}/invoices/{{ invoice.replaces_invoice_id }}">Beleg öffnen {{ icon('arrow-right', 15) }}</a></dd></div>{% endif %}
         </dl>
       </div>
     </section>
@@ -120,7 +120,7 @@
     <ul class="attachment-summary stored-attachments">
       {% for attachment in snapshot.request.attachments %}
       <li><div><strong>{{ attachment.filename }}</strong>{% if attachment.description %}<p>{{ attachment.description }}</p>{% endif %}</div>
-        <a class="button button-secondary button-small" href="/ui/invoices/{{ invoice.id }}/attachments/{{ attachment.id }}" download="{{ attachment.filename }}">{{ icon('download', 16) }} Anlage herunterladen</a></li>
+        <a class="button button-secondary button-small" href="{{ root }}/invoices/{{ invoice.id }}/attachments/{{ attachment.id }}" download="{{ attachment.filename }}">{{ icon('download', 16) }} Anlage herunterladen</a></li>
       {% endfor %}
     </ul>
   </section>
@@ -162,19 +162,19 @@
       {% else %}
       <p>Für diesen Beleg wurde noch kein Versand beauftragt.</p>
       {% endif %}
-      <a class="text-link" href="/ui/invoices/{{ invoice.id }}">Versandstatus aktualisieren {{ icon('refresh', 15) }}</a>
+      <a class="text-link" href="{{ root }}/invoices/{{ invoice.id }}">Versandstatus aktualisieren {{ icon('refresh', 15) }}</a>
     </div>
   </section>
   {% if can_send_invoice %}
   <dialog id="delivery-dialog" class="dialog" aria-labelledby="delivery-dialog-title">
-    <form id="delivery-form" method="post" action="/ui/invoices/{{ invoice.id }}/deliveries">
+    <form id="delivery-form" method="post" action="{{ root }}/invoices/{{ invoice.id }}/deliveries">
       <div class="dialog-heading"><h2 id="delivery-dialog-title">Beleg per E-Mail versenden</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">{{ icon('close', 19) }}</button></div>
       <p>Das ausgestellte Original von {{ invoice.number }} wird als PDF an einen Empfänger gesendet.</p>
       <label for="delivery-recipient">E-Mail-Adresse des Empfängers</label>
       <input id="delivery-recipient" name="recipient" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" data-max-codepoints="254" data-mailbox required>
       <p>Prüfen Sie die Adresse vor der Bestätigung. Bei unklarer Annahme prüfen Sie den bisherigen Versandstatus.</p>
       <div class="notice notice-error" id="delivery-error" role="alert" hidden></div>
-      <p id="delivery-reload" hidden><a class="text-link" href="/ui/invoices/{{ invoice.id }}">Beleg neu laden und Versandstatus prüfen</a></p>
+      <p id="delivery-reload" hidden><a class="text-link" href="{{ root }}/invoices/{{ invoice.id }}">Beleg neu laden und Versandstatus prüfen</a></p>
       <div class="dialog-actions">
         <button type="button" class="button button-secondary" data-close-dialog>Abbrechen</button>
         <button type="submit" class="button button-primary">Versand bestätigen</button>
@@ -186,8 +186,8 @@
   {% if invoice.status == 'issued' %}
   <div class="action-bar">
     <div class="action-group">
-      <a class="button button-primary" href="/ui/invoices/{{ invoice.id }}/pdf">{{ icon('download', 18) }} PDF herunterladen</a>
-      <a class="button button-secondary" href="/ui/invoices/{{ invoice.id }}/xml">{{ icon('code', 18) }} XML herunterladen</a>
+      <a class="button button-primary" href="{{ root }}/invoices/{{ invoice.id }}/pdf">{{ icon('download', 18) }} PDF herunterladen</a>
+      <a class="button button-secondary" href="{{ root }}/invoices/{{ invoice.id }}/xml">{{ icon('code', 18) }} XML herunterladen</a>
     </div>
     {% if can_cancel and not invoice.original_id and not invoice.cancellation_id and not pending_cancellation_id %}
     <button class="button button-danger-outline" type="button" data-open-dialog="cancel-dialog" disabled>{{ icon('refresh', 17) }} Stornieren</button>
@@ -195,7 +195,7 @@
   </div>
   {% if can_cancel and not invoice.original_id and not invoice.cancellation_id and not pending_cancellation_id %}
   <dialog id="cancel-dialog" class="dialog" aria-labelledby="cancel-title">
-    <form id="cancel-form" method="post" action="/ui/invoices/{{ invoice.id }}/cancel" data-invoice-id="{{ invoice.id }}">
+    <form id="cancel-form" method="post" action="{{ root }}/invoices/{{ invoice.id }}/cancel" data-invoice-id="{{ invoice.id }}">
       <div class="dialog-heading"><span class="dialog-icon">{{ icon('refresh', 21) }}</span><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">{{ icon('close', 19) }}</button></div>
       <h2 id="cancel-title">Beleg stornieren</h2>
       <p>Es wird ein eigener Stornobeleg mit Bezug auf {{ invoice.number }} erstellt. Das Original bleibt erhalten.</p>

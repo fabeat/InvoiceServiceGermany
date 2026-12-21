@@ -45,9 +45,12 @@ async def blocked_response(_: Request, exc: ExportBlocked) -> JSONResponse:
 
 
 def export_routes(
-    db: Engine, archive: LocalArchive, authorize: Callable[[Scope], Callable[..., IssuerSnapshot]]
+    db: Engine,
+    archive: LocalArchive,
+    authorize: Callable[[Scope], Callable[..., IssuerSnapshot]],
+    prefix: str = "/v1",
 ) -> APIRouter:
-    router = APIRouter(prefix="/v1/exports/accounting")
+    router = APIRouter(prefix=prefix + "/exports/accounting")
     reader = Depends(authorize("invoice:read"))
 
     @router.get(
@@ -57,7 +60,7 @@ def export_routes(
             "invoice:read",
             "Buchhaltung",
             "Buchhaltungs-ZIP herunterladen",
-            "Mit `GET /v1/exports/accounting?period=2026-Q1&include_xml=true` ein ZIP inklusive XML abrufen. Unverschlüsseltes ZIP mit Original-PDFs, CSV und Prüfsummenmanifest. Laufende Perioden sind Zwischenstände. Bei fehlenden Originalen erfolgt kein Download. Der Verlauf dokumentiert die Erstellung unabhängig vom Empfang.",
+            f"Mit `GET {prefix}/exports/accounting?period=2026-Q1&include_xml=true` ein ZIP inklusive XML abrufen. Unverschlüsseltes ZIP mit Original-PDFs, CSV und Prüfsummenmanifest. Laufende Perioden sind Zwischenstände. Bei fehlenden Originalen erfolgt kein Download. Der Verlauf dokumentiert die Erstellung unabhängig vom Empfang.",
         ),
         responses={
             **BLOCKED,

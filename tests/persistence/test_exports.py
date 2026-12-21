@@ -134,6 +134,26 @@ def test_auswahl_ist_einschliesslich_sortiert_und_ausstellergebunden(
         select_entries(engine, erster.issuer_id, date(2026, 4, 1), date(2026, 3, 1))
 
 
+def test_export_prueft_praefix_gegen_gespeicherten_aussteller(
+    engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
+) -> None:
+    erster, _ = aussteller
+    profil = erster.profile.model_copy(update={"invoice_prefix": "FG-RE"})
+    with Session(engine) as session, session.begin():
+        eigener = create_issuer(session, profil)
+        _beleg(session, eigener, date(2026, 3, 1), "FG-RE-2026-000001")
+        fremd = _beleg(session, eigener, date(2026, 3, 2), "ANDER-2026-000002")
+        _beleg(session, eigener, date(2026, 3, 3), "FG-RE-2026-000003", original=fremd)
+    auswahl = select_entries(engine, eigener.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
+    assert [eintrag.info.number for eintrag in auswahl.entries] == ["FG-RE-2026-000001"]
+    assert [problem.number for problem in auswahl.issues] == [
+        "ANDER-2026-000002",
+        "FG-RE-2026-000003",
+    ]
+    assert "Rechnungspräfix" in auswahl.issues[0].reason
+    assert "Originalbelegs" in auswahl.issues[1].reason
+
+
 def test_storno_und_neuausstellung_behalten_betraege_und_uebergreifende_bezuege(
     engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
 ) -> None:

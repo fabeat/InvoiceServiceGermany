@@ -71,6 +71,7 @@ export function fieldLabel(path) {
     schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund", attachments: "Anlagen",
     name: "Name", street: "Straße", postal_code: "Postleitzahl", city: "Ort",
     tax_number: "Steuernummer", tax_category: "Steuerkategorie", default_tax_rate: "Standardsteuersatz", iban: "IBAN",
+    invoice_prefix: "Rechnungspräfix",
     logo: "Logo", recipient: "E-Mail-Adresse des Empfängers", mode: "Versandart",
     password: "SMTP-Passwort", "server.host": "SMTP-Server", "server.port": "Verbindung",
     "server.security": "Verbindung", "server.username": "Benutzername",

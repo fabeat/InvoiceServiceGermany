@@ -120,6 +120,19 @@
       "description": "Optionale deutsche IBAN des Ausstellers ohne Leerzeichen.",
       "title": "Iban"
     },
+    "invoice_prefix": {
+      "default": "RE",
+      "description": "Präfix der Rechnungsnummer, 1 bis 12 Zeichen. Beginnt mit A–Z, danach auch Ziffern und einzelne Bindestriche zwischen Zeichen. Ab der ersten Nummernvergabe dauerhaft gesperrt.",
+      "examples": [
+        "RE",
+        "FG-RE"
+      ],
+      "maxLength": 12,
+      "minLength": 1,
+      "pattern": "^[A-Z](?:[A-Z0-9]|-(?=[A-Z0-9])){0,11}(?![\\s\\S])",
+      "title": "Invoice Prefix",
+      "type": "string"
+    },
     "name": {
       "$ref": "#/$defs/Label",
       "description": "Name oder Firma des Beteiligten.",

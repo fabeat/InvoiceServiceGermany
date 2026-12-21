@@ -32,6 +32,7 @@ from invoices.database import engine_for, issue_key, migrate
 from invoices.mail_contracts import SMTPChange
 from invoices.mail_settings import update_settings
 from invoices.persistence import create_issuer
+from invoices.persistence.platforms import create_platform
 
 
 def stop_server(server: subprocess.Popen[bytes]) -> None:
@@ -203,6 +204,7 @@ def main() -> None:
                 profile = Issuer.model_validate_json(Path("examples/issuer.json").read_text())
                 issuer = create_issuer(session, profile)
                 issuer_id = str(issuer.issuer_id)
+                platform_id = str(create_platform(session, "Testplattform"))
                 token = None
                 if sys.argv[1:] == ["--workflow"]:
                     token = issue_key(
@@ -235,7 +237,13 @@ def main() -> None:
                     "manage_archive": True,
                     "manage_smtp": True,
                     "send_invoice": True,
-                }
+                },
+                {
+                    "provider": env["UI_PROVIDER"],
+                    "sub": "admin",
+                    "platform_id": platform_id,
+                    "role": "admin",
+                },
             ]
         )
         key = folder / "local.key"

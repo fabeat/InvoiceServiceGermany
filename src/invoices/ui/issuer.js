@@ -7,6 +7,10 @@ const profile = document.getElementById("issuer-form");
 const logo = document.getElementById("logo-form");
 const version = document.getElementById("issuer-version");
 const conflict = document.getElementById("issuer-conflict");
+const prefix = profile.elements.invoice_prefix;
+const prefixNumber = document.getElementById("issuer-prefix-number");
+const prefixLock = document.getElementById("issuer-prefix-lock");
+let savedPrefix = prefix.value;
 const design = createDesign(profile.querySelector(".design-editor"));
 const taxRate = createTaxRate(profile.querySelector("[data-tax-rate]"));
 const category = profile.elements.tax_category;
@@ -14,9 +18,24 @@ taxRate.set(JSON.parse(profile.dataset.defaultTaxRate));
 taxRate.enable(category.value === "standard");
 category.addEventListener("change", () => taxRate.enable(category.value === "standard"));
 
+function showPrefixExample() {
+  prefixNumber.textContent = `${prefix.value || "RE"}-${prefixNumber.dataset.year}-000001`;
+}
+
+function setPrefixLock(locked) {
+  prefix.readOnly = locked;
+  prefix.setAttribute("aria-describedby", `issuer-prefix-help issuer-prefix-example issuer-prefix-warning${locked ? " issuer-prefix-lock" : ""}`);
+  prefixLock.hidden = !locked;
+  if (locked) prefix.value = savedPrefix;
+  showPrefixExample();
+}
+
+prefix.addEventListener("input", showPrefixExample);
+
 function profileData() {
   const values = Object.fromEntries(new FormData(profile));
   delete values["issuer-template"];
+  if (prefix.readOnly) delete values.invoice_prefix;
   values.default_template = design.read();
   values.default_tax_rate = taxRate.read();
   values.payment_terms_days = Number(values.payment_terms_days);
@@ -26,6 +45,7 @@ function profileData() {
 
 function saved(form, result) {
   version.textContent = String(result.version);
+  savedPrefix = result.profile.invoice_prefix;
   if (form === profile) {
     for (const input of profile.querySelectorAll("[name]:not([data-design-id])")) {
       input.value = result.profile[input.name] ?? "";
@@ -39,6 +59,7 @@ function saved(form, result) {
     document.getElementById("logo-status").textContent = "Logo hinterlegt";
     logo.querySelector("button").textContent = "Logo ersetzen";
   }
+  setPrefixLock(result.invoice_prefix_locked);
   showMessage(form.querySelector('[role="status"]'), form === profile ? "Profil gespeichert." : "Logo gespeichert.");
 }
 
@@ -57,7 +78,11 @@ async function save(event) {
     saved(form, await response.json());
   } catch (problem) {
     settings.inert = false;
-    if (problem.code === "issuer_changed") {
+    if (form === profile && problem.status === 409 && problem.code === "invoice_prefix_locked") {
+      setPrefixLock(true);
+      showMessage(error, "Das Präfix wurde inzwischen gesperrt und auf den gespeicherten Wert zurückgesetzt. Bitte prüfen Sie Ihre übrigen Änderungen und speichern Sie erneut.");
+      prefix.focus();
+    } else if (problem.code === "issuer_changed") {
       conflict.querySelector("span").textContent = problem.message;
       conflict.hidden = false;
       for (const button of settings.querySelectorAll("button")) button.disabled = true;

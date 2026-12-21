@@ -191,6 +191,7 @@ def test_profilrecht_invalidiert_fruehere_csrf_nachweise(settings, monkeypatch):
     original = ui_access()
     assert original is not None
     grant = original.grants["x"]
+    assert grant.role == "editor"
     assert grant.manage_issuer is False
     token = original.token(grant)
     grants[0]["manage_issuer"] = True

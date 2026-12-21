@@ -1,12 +1,14 @@
 import asyncio
 import logging
+import re
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from fastapi import Body, Depends, FastAPI, Header, Request, Response
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, Request, Response
+from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
@@ -35,7 +37,7 @@ from invoices.contracts import (
     IssuerSnapshot,
     Scope,
 )
-from invoices.database import ApiKey, database_url, engine_for, key_digest
+from invoices.database import ApiKey, database_url, engine_for, key_digest, platform_event
 from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
 from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
@@ -44,6 +46,20 @@ from invoices.export_routes import blocked_response, export_routes
 from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import SMTPChange, SMTPView
 from invoices.persistence import Conflict, get_issuer
+from invoices.persistence.platforms import (
+    DuplicateCompany,
+    PlatformKey,
+    companies,
+    register_company,
+    resolve_company,
+)
+from invoices.platform_contracts import (
+    REGISTRATION_EXAMPLE,
+    Company,
+    ExternalId,
+    PlatformScope,
+    Registration,
+)
 from invoices.routes import Digest, billing_routes, binary_headers, preview_response
 from invoices.service import UnsupportedTaxGroup
 from invoices.ui import ui_routes
@@ -73,7 +89,14 @@ class BodyLimit:
             return
         multipart = (
             scope["method"] == "POST"
-            and scope["path"] in UPLOAD_PATHS
+            and (
+                scope["path"] in UPLOAD_PATHS
+                or re.fullmatch(
+                    r"/(?:v1/issuers/[a-z0-9_-]{1,64}/invoices(?:/preview)?|ui/c/[0-9a-f-]{36}/(?:preview|issue))",
+                    scope["path"],
+                )
+                is not None
+            )
             and (self.ui_enabled or not scope["path"].startswith("/ui/"))
             and Headers(scope=scope).get("content-type", "").split(";", 1)[0].strip().lower()
             == "multipart/form-data"
@@ -112,16 +135,8 @@ class BodyLimit:
 credential = APIKeyHeader(
     name="X-API-Key",
     auto_error=False,
-    description="Unternehmensgebundener API-Schlüssel mit den erforderlichen Rechten. Niemals als URL-Parameter übergeben.",
+    description="Unternehmens- oder Plattformschlüssel mit den erforderlichen Rechten. Niemals als URL-Parameter übergeben.",
 )
-type Version = Annotated[
-    int,
-    Header(
-        alias="X-Issuer-Version",
-        ge=1,
-        description="Aktuelle Profilversion aus GET /v1/issuer. Bei HTTP 409 das Profil erneut laden.",
-    ),
-]
 
 
 def create_app(engine: Engine | None = None, *, archive_root: Path | None = None) -> FastAPI:
@@ -276,23 +291,146 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
             Problem(422, "invalid_input", "Bitte prüfen Sie die Eingabedaten.", path)
         )
 
+    def authenticate(
+        session: Session,
+        request: Request,
+        token: str | None,
+        required: PlatformScope,
+        *,
+        platform: bool,
+    ) -> ApiKey | PlatformKey:
+        key = None
+        if token and len(request.headers.getlist("X-API-Key")) == 1:
+            digest = key_digest(token)
+            key = (
+                session.get(PlatformKey, digest)
+                if token.startswith("isgp_")
+                else session.get(ApiKey, digest)
+            )
+        if key is None:
+            raise Problem(401, "unauthorized", "Ein gültiger API-Schlüssel ist erforderlich.")
+        if isinstance(key, PlatformKey) != platform or required not in key.scopes.split():
+            raise Problem(403, "forbidden", "Die Berechtigung fehlt.")
+        request.state.actor = key.digest
+        request.state.scopes = key.scopes.split()
+        return key
+
     def authorize(required: Scope) -> Callable[..., IssuerSnapshot]:
         def current(
             request: Request, token: Annotated[str | None, Depends(credential)]
         ) -> IssuerSnapshot:
             with Session(db) as session:
-                key = session.get(ApiKey, key_digest(token)) if token else None
-                if key is None:
-                    raise Problem(
-                        401, "unauthorized", "Ein gültiger API-Schlüssel ist erforderlich."
-                    )
-                if required not in key.scopes.split():
-                    raise Problem(403, "forbidden", "Die Berechtigung fehlt.")
-                request.state.actor = key.digest
-                request.state.scopes = key.scopes.split()
+                key = authenticate(session, request, token, required, platform=False)
+                assert isinstance(key, ApiKey)
                 return get_issuer(session, key.issuer_id)
 
         return current
+
+    def platform_access(required: PlatformScope) -> Callable[..., UUID]:
+        def identify(request: Request, token: Annotated[str | None, Depends(credential)]) -> UUID:
+            with Session(db) as session:
+                key = authenticate(session, request, token, required, platform=True)
+                assert isinstance(key, PlatformKey)
+                return key.platform_id
+
+        return identify
+
+    def for_company(required: Scope) -> Callable[..., IssuerSnapshot]:
+        def current(
+            request: Request,
+            platform_id: Annotated[UUID, Depends(platform_access(required))],
+            external_id: Annotated[
+                ExternalId, PathParam(description="Kennung des Unternehmens auf dieser Plattform.")
+            ],
+        ) -> IssuerSnapshot:
+            with Session(db) as session:
+                try:
+                    issuer_id = resolve_company(session, platform_id, external_id)
+                except LookupError:
+                    raise Problem(404, "issuer_missing", "Unternehmen nicht gefunden.") from None
+                issuer = get_issuer(session, issuer_id)
+            # Do not upgrade a SQLite read snapshot to a writer under concurrent traffic.
+            with Session(db) as session, session.begin():
+                platform_event(
+                    session,
+                    platform_id,
+                    request.state.actor,
+                    "access:" + request.scope["endpoint"].__name__,
+                    issuer_id,
+                )
+                return issuer
+
+        return current
+
+    @app.exception_handler(DuplicateCompany)
+    async def duplicate_company(_: Request, exc: DuplicateCompany) -> JSONResponse:
+        return error_response(
+            Problem(
+                409,
+                "company_exists",
+                "Diese Unternehmenskennung ist bereits vergeben.",
+                "body.external_id",
+            )
+        )
+
+    @app.post(
+        "/v1/issuers",
+        status_code=201,
+        responses={
+            **errors(409, 413),
+            201: {
+                "description": "Unternehmen angelegt.",
+                "headers": {
+                    "Location": {
+                        "description": "Relative Adresse des neuen Ausstellerprofils auf dieser Plattform.",
+                        "required": True,
+                        "schema": {"type": "string"},
+                        "example": "/v1/issuers/firm_123",
+                    }
+                },
+            },
+        },
+        **operation(
+            "issuer:create",
+            "Plattform",
+            "Unternehmen anlegen",
+            "Nur für Plattformschlüssel. Legt ein neues Unternehmen mit einer innerhalb der Plattform eindeutigen Kennung an. Bestehende Unternehmen werden nicht übernommen.",
+            example=REGISTRATION_EXAMPLE,
+        ),
+    )
+    def create_company(
+        registration: Registration,
+        request: Request,
+        response: Response,
+        platform_id: Annotated[UUID, Depends(platform_access("issuer:create"))],
+    ) -> Company:
+        with Session(db) as session, session.begin():
+            company = register_company(session, platform_id, registration)
+            platform_event(
+                session, platform_id, request.state.actor, "company:create", company.issuer_id
+            )
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Location"] = f"/v1/issuers/{company.external_id}"
+            return company
+
+    @app.get(
+        "/v1/issuers",
+        **operation(
+            "issuer:read",
+            "Plattform",
+            "Unternehmen auflisten",
+            "Nur für Plattformschlüssel. Liefert ausschließlich die Unternehmen der eigenen Plattform.",
+        ),
+    )
+    def list_companies(
+        request: Request,
+        response: Response,
+        platform_id: Annotated[UUID, Depends(platform_access("issuer:read"))],
+    ) -> list[Company]:
+        with Session(db) as session, session.begin():
+            response.headers["Cache-Control"] = "no-store"
+            platform_event(session, platform_id, request.state.actor, "access:list_companies")
+            return companies(session, platform_id)
 
     @app.exception_handler(Conflict)
     async def conflict_handler(_: Request, exc: Conflict) -> JSONResponse:
@@ -300,10 +438,36 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
             Problem(409, "issuer_changed", "Die Ausstellerdaten wurden inzwischen geändert.")
         )
 
+    app.exception_handler(ExportBlocked)(blocked_response)
+    for prefix, issuer_path, policy in (
+        ("/v1", "/v1/issuer", authorize),
+        ("/v1/issuers/{external_id}", "/v1/issuers/{external_id}", for_company),
+    ):
+        missing = errors(404) if policy is for_company else {}
+        app.include_router(profile_routes(db, policy, prefix, issuer_path), responses=missing)
+        app.include_router(billing_routes(db, archive, policy, prefix), responses=missing)
+        app.include_router(export_routes(db, archive, policy, prefix), responses=missing)
+    if access:
+        app.include_router(ui_routes(db, archive, access))
+    return app
+
+
+def profile_routes(
+    db: Engine,
+    authorize: Callable[[Scope], Callable[..., IssuerSnapshot]],
+    prefix: str,
+    issuer_path: str,
+) -> APIRouter:
+    router = APIRouter()
+    version_header = Header(
+        alias="X-Issuer-Version",
+        ge=1,
+        description=f"Aktuelle Profilversion aus GET {issuer_path}. Bei HTTP 409 das Profil erneut laden.",
+    )
     smtp_admin = Depends(authorize("smtp:manage"))
 
-    @app.get(
-        "/v1/issuer/smtp",
+    @router.get(
+        issuer_path + "/smtp",
         **operation(
             "smtp:manage",
             "Versand",
@@ -317,8 +481,8 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         response.headers["Cache-Control"] = "no-store"
         return mailing.get_settings(db, current.issuer_id)
 
-    @app.put(
-        "/v1/issuer/smtp",
+    @router.put(
+        issuer_path + "/smtp",
         responses=errors(409, 413),
         **operation(
             "smtp:manage",
@@ -336,8 +500,8 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     admin = Depends(authorize("archive:manage"))
 
-    @app.get(
-        "/v1/issuer/archive",
+    @router.get(
+        issuer_path + "/archive",
         **operation(
             "archive:manage",
             "Archivierung",
@@ -351,8 +515,8 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         response.headers["Cache-Control"] = "no-store"
         return get_settings(db, current.issuer_id)
 
-    @app.put(
-        "/v1/issuer/archive",
+    @router.put(
+        issuer_path + "/archive",
         responses=errors(409, 413),
         **operation(
             "archive:manage",
@@ -368,30 +532,32 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         response.headers["Cache-Control"] = "no-store"
         return update_settings(db, current.issuer_id, changes)
 
-    @app.get(
-        "/v1/issuer",
+    @router.get(
+        issuer_path,
         **operation(
             "issuer:read",
             "Aussteller",
             "Ausstellerprofil lesen",
-            "Liefert das Profil des zum Schlüssel gehörenden Unternehmens, die Versionsnummer und den Logo-Status. Diese Version für Profil- und Logoänderungen verwenden.",
+            "Liefert das Profil des ausgewählten Unternehmens, die Versionsnummer, die Präfixsperre und den Logo-Status. Diese Version für Profil- und Logoänderungen verwenden.",
         ),
     )
     def issuer(
         current: Annotated[IssuerSnapshot, Depends(authorize("issuer:read"))], response: Response
     ) -> IssuerView:
         response.headers["Cache-Control"] = "no-store"
-        return view(current)
+        with Session(db) as session:
+            return view(session, current)
 
-    @app.patch(
-        "/v1/issuer",
+    @router.patch(
+        issuer_path,
         responses=errors(409, 413),
         **operation(
             "issuer:write",
             "Aussteller",
             "Ausstellerprofil ändern",
-            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
             example={
+                "invoice_prefix": "FG-RE",
                 "payment_terms_days": 14,
                 "default_template": {"id": "modern", "accent": "#203C68"},
             },
@@ -399,15 +565,15 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     )
     def patch(
         changes: IssuerPatch,
-        version: Version,
+        version: Annotated[int, version_header],
         response: Response,
         current: Annotated[IssuerSnapshot, Depends(authorize("issuer:write"))],
     ) -> IssuerView:
         response.headers["Cache-Control"] = "no-store"
         return change_profile(db, current, version, changes)
 
-    @app.put(
-        "/v1/issuer/logo",
+    @router.put(
+        issuer_path + "/logo",
         responses=errors(409, 413),
         **operation(
             "issuer:write",
@@ -425,21 +591,22 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
                 json_schema_extra={"format": "binary"},
             ),
         ],
-        version: Version,
+        version: Annotated[int, version_header],
         response: Response,
         current: Annotated[IssuerSnapshot, Depends(authorize("issuer:write"))],
     ) -> IssuerView:
         response.headers["Cache-Control"] = "no-store"
         return change_logo(db, current, version, logo)
 
-    @app.post(
-        "/v1/invoices/preview",
+    @router.post(
+        prefix + "/invoices/preview",
         **operation(
             "invoice:preview",
             "Rechnungen",
             "PDF-Vorschau erstellen",
             "Erzeugt einen flüchtigen Entwurf mit dem Vermerk VORSCHAU. Es wird keine Nummer vergeben. Den Fingerabdruck für eine spätere Freigabe aufbewahren. Anlagen im Multipart-Format bei der Ausstellung unverändert erneut mitsenden.",
             example=INVOICE_EXAMPLE,
+            api_prefix=prefix,
             multipart_model=InvoiceRequest,
         ),
         response_class=Response,
@@ -469,9 +636,4 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
     ) -> Response:
         return preview_response(bind(request, payload), current, expected)
 
-    app.include_router(billing_routes(db, archive, authorize))
-    app.exception_handler(ExportBlocked)(blocked_response)
-    app.include_router(export_routes(db, archive, authorize))
-    if access:
-        app.include_router(ui_routes(db, archive, access))
-    return app
+    return router

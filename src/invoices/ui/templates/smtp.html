@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% block title %}E-Mail-Versand{% endblock %}
-{% block assets %}<script src="/ui/smtp.js" type="module"></script>{% endblock %}
+{% block assets %}<script src="{{ root }}/smtp.js" type="module"></script>{% endblock %}
 {% block content %}
-  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <a class="back-link" href="{{ root }}/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
     <div>
       <p class="eyebrow"><span class="eyebrow-line"></span> Einstellungen</p>
@@ -14,7 +14,7 @@
   </div>
   <section class="panel form-panel" aria-labelledby="smtp-title">
     <div class="panel-heading"><h2 id="smtp-title">Versandverbindung</h2></div>
-    <form id="smtp-form" method="post" action="/ui/smtp" data-mode="{{ settings.mode }}" data-version="{{ settings.version }}" data-global="{{ 'true' if settings.global_available else 'false' }}" data-password-set="{{ 'true' if settings.password_set else 'false' }}">
+    <form id="smtp-form" method="post" action="{{ root }}/smtp" data-mode="{{ settings.mode }}" data-version="{{ settings.version }}" data-global="{{ 'true' if settings.global_available else 'false' }}" data-password-set="{{ 'true' if settings.password_set else 'false' }}">
       <div class="form-grid">
         <div class="field span-all">
           <label for="smtp-mode">Versandart</label>
@@ -67,7 +67,7 @@
         <div class="field span-all">
           <div class="notice notice-error" role="alert" hidden></div>
           <div class="notice notice-info" role="status" hidden></div>
-          <p><a id="smtp-reload" class="text-link" href="/ui/smtp" hidden>Aktuellen Stand neu laden</a></p>
+          <p><a id="smtp-reload" class="text-link" href="{{ root }}/smtp" hidden>Aktuellen Stand neu laden</a></p>
           <button class="button button-primary" type="submit" disabled>Einstellungen speichern</button>
         </div>
       </div>

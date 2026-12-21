@@ -6,6 +6,9 @@
 .issuer-actions .notice { margin: 0 0 16px; }
 #issuer-conflict { margin: 0 0 18px; }
 #logo-help { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+#issuer-prefix[readonly] { background: var(--canvas); color: var(--muted); }
+#issuer-prefix ~ .field-help { margin: 0; }
+#issuer-prefix-lock { font-weight: 650; }
 @media (max-width: 760px) {
   .issuer-actions { padding: 18px 17px 0; }
   .issuer-settings { grid-template-columns: minmax(0, 1fr); }

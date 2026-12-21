@@ -60,6 +60,8 @@ def export_entry(
             return "Der gespeicherte Aussteller stimmt nicht mit dem Beleg überein."
         if snapshot.number != candidate.number or snapshot.issue_date != candidate.issue_date:
             return "Belegnummer oder Ausstellungsdatum stimmen nicht mit dem Belegstand überein."
+        if candidate.number.rsplit("-", 2)[0] != snapshot.issuer.profile.invoice_prefix:
+            return "Das Rechnungspräfix stimmt nicht mit dem Belegstand überein."
         if snapshot.request.external_reference != candidate.reference:
             return "Die Referenz stimmt nicht mit dem Belegstand überein."
         try:

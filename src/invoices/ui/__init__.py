@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Body, Depends, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from sqlalchemy import Engine
@@ -24,12 +24,13 @@ from invoices.contracts import (
     Cancellation,
     InvoiceRequest,
     InvoiceView,
+    Issuer,
     IssueRequest,
     IssuerSnapshot,
 )
 from invoices.errors import Problem
 from invoices.export_contracts import PERIOD_PATTERN, ExportIssue, ExportSummary
-from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile
+from invoices.issuers import IssuerPatch, IssuerView, change_logo, change_profile, view
 from invoices.mail_contracts import DeliveryView, SendRequest, SMTPChange, SMTPView
 from invoices.mailing import (
     deliveries,
@@ -40,7 +41,8 @@ from invoices.mailing import update_settings as update_mail_settings
 from invoices.persistence import get_issuer
 from invoices.persistence.exports import history as export_history
 from invoices.routes import berlin_today, dispatch, download, preview_response
-from invoices.ui.access import Access, Grant, denied, single
+from invoices.ui.access import Access, Admin, Grant, denied, single
+from invoices.ui.admin import admin_routes, verified
 from invoices.uploads import bind
 
 DIRECTORY = Path(__file__).parent
@@ -132,17 +134,21 @@ def accounting_period(
     return f"{selected_year}-{month or today.month:02d}"
 
 
-def accounting_url(period: str, cursor: int | None = None) -> str:
+def accounting_url(period: str, cursor: int | None = None, *, root: str = "/ui") -> str:
     params: dict[str, str | int] = {"period": period}
     if cursor is not None:
         params["cursor"] = cursor
-    return "/ui/accounting?" + urlencode(params)
+    return root + "/accounting?" + urlencode(params)
 
 
 @dataclass(frozen=True)
 class User:
     grant: Grant
     issuer: IssuerSnapshot
+
+    @property
+    def root(self) -> str:
+        return f"/ui/c/{self.grant.issuer_id}" if self.grant.platform_id else "/ui"
 
     @property
     def scope(self) -> str:
@@ -192,8 +198,14 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     )
 
     def current(request: Request) -> User:
-        grant = access.authorize(request)
         with Session(db) as session:
+            grant = verified(session, access, request)
+            if isinstance(grant, Admin):
+                if request.method == "GET" and request.url.path == "/ui/":
+                    raise HTTPException(
+                        303, headers={"Location": "/ui/admin", "Cache-Control": "no-store"}
+                    )
+                raise denied()
             try:
                 issuer = get_issuer(session, grant.issuer_id)
             except LookupError:
@@ -201,12 +213,35 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         return User(grant, issuer)
 
     auth = Depends(current)
-    router = APIRouter(prefix="/ui", include_in_schema=False, dependencies=[auth])
+    router = APIRouter(include_in_schema=False, dependencies=[auth])
+    entry = APIRouter(prefix="/ui", include_in_schema=False)
 
-    def page(name: str, user: User, **context: object) -> HTMLResponse:
+    def authorized_asset(request: Request) -> None:
+        with Session(db) as session:
+            grant = verified(session, access, request)
+            if isinstance(grant, Grant) and grant.platform_id is None:
+                try:
+                    get_issuer(session, grant.issuer_id)
+                except LookupError:
+                    raise denied() from None
+
+    assets = APIRouter(include_in_schema=False, dependencies=[Depends(authorized_asset)])
+    headers = {
+        "Content-Security-Policy": CSP,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+    }
+
+    def page(
+        name: str, user: User, *, profile: Issuer | None = None, **context: object
+    ) -> HTMLResponse:
         editor = user.grant.role == "editor"
         html = templates.get_template(name).render(
-            issuer=user.issuer.profile,
+            issuer=profile or user.issuer.profile,
+            ui_root=user.root,
+            is_admin=user.grant.platform_id is not None,
             settings_page=name.removesuffix(".html")
             if name in {"issuer.html", "archive.html", "smtp.html"}
             else None,
@@ -221,16 +256,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             delivery_errors=DELIVERY_ERRORS,
             **context,
         )
-        return HTMLResponse(
-            html,
-            headers={
-                "Content-Security-Policy": CSP,
-                "Cache-Control": "no-store",
-                "Referrer-Policy": "no-referrer",
-                "X-Content-Type-Options": "nosniff",
-                "X-Frame-Options": "DENY",
-            },
-        )
+        return HTMLResponse(html, headers=headers)
 
     def asset(name: str, media_type: str) -> Response:
         return Response(
@@ -239,41 +265,49 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
         )
 
-    @router.get("/style.css")
+    @assets.get("/style.css")
     def style() -> Response:
         return asset("style.css", "text/css")
 
-    @router.get("/app.js")
+    @assets.get("/app.js")
     def script() -> Response:
         return asset("app.js", "text/javascript")
 
-    @router.get("/http.js")
+    @assets.get("/http.js")
     def http_script() -> Response:
         return asset("http.js", "text/javascript")
 
-    @router.get("/design.js")
+    @assets.get("/design.js")
     def design_script() -> Response:
         return asset("design.js", "text/javascript")
 
-    @router.get("/tax-rate.js")
+    @assets.get("/tax-rate.js")
     def tax_rate_script() -> Response:
         return asset("tax-rate.js", "text/javascript")
 
-    @router.get("/design.css")
+    @assets.get("/design.css")
     def design_style() -> Response:
         return asset("design.css", "text/css")
 
-    @router.get("/issuer.js")
+    @assets.get("/issuer.js")
     def issuer_script() -> Response:
         return asset("issuer.js", "text/javascript")
 
-    @router.get("/issuer.css")
+    @assets.get("/issuer.css")
     def issuer_style() -> Response:
         return asset("issuer.css", "text/css")
 
-    @router.get("/accounting.js")
+    @assets.get("/accounting.js")
     def accounting_script() -> Response:
         return asset("accounting.js", "text/javascript")
+
+    @assets.get("/admin.js")
+    def admin_script() -> Response:
+        return asset("admin.js", "text/javascript")
+
+    @assets.get("/admin.css")
+    def admin_style() -> Response:
+        return asset("admin.css", "text/css")
 
     def manager(user: Annotated[User, auth]) -> IssuerSnapshot:
         if not user.grant.manage_issuer:
@@ -289,8 +323,16 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
 
     @router.get("/issuer", dependencies=[Depends(manager)])
     def issuer_page(user: Annotated[User, auth]) -> HTMLResponse:
+        with Session(db) as session:
+            settings = view(session, user.issuer)
         return page(
-            "issuer.html", user, version=user.issuer.version, has_logo=user.issuer.logo is not None
+            "issuer.html",
+            user,
+            profile=settings.profile,
+            version=settings.version,
+            has_logo=settings.has_logo,
+            invoice_prefix_locked=settings.invoice_prefix_locked,
+            invoice_year=berlin_today().year,
         )
 
     @router.post("/issuer")
@@ -376,7 +418,11 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         )
         next_url = None
         if result.next_cursor:
-            next_url = "/ui/?" + urlencode({"q": q, "status": status, "cursor": result.next_cursor})
+            next_url = (
+                user.root
+                + "/?"
+                + urlencode({"q": q, "status": status, "cursor": result.next_cursor})
+            )
         return page("list.html", user, page=result, q=q, status=status, next_url=next_url)
 
     def accounting_view(
@@ -414,10 +460,10 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             issues=issues or [],
             error=error,
             history=history,
-            retry_url=accounting_url(period),
-            first_url=accounting_url(period) if cursor is not None else None,
+            retry_url=accounting_url(period, root=user.root),
+            first_url=accounting_url(period, root=user.root) if cursor is not None else None,
             next_url=(
-                accounting_url(period, history.next_cursor)
+                accounting_url(period, history.next_cursor, root=user.root)
                 if history.next_cursor is not None
                 else None
             ),
@@ -613,7 +659,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             key,
             IssueRequest.model_validate(bind(request, payload).invoice_fields()),
             expected=fingerprint,
-            prefix="/ui/invoices",
+            prefix=user.root + "/invoices",
         )
 
     @router.post("/invoices/{invoice_id}/cancel")
@@ -637,7 +683,12 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             confirmed(request, "cancel"),
             payload,
             original_id=invoice_id,
-            prefix="/ui/invoices",
+            prefix=user.root + "/invoices",
         )
 
-    return router
+    administration = admin_routes(db, access, templates, headers)
+    for prefix in ("", "/c/{company_id:uuid}"):
+        entry.include_router(administration, prefix=prefix)
+        entry.include_router(router, prefix=prefix)
+        entry.include_router(assets, prefix=prefix)
+    return entry

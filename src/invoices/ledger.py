@@ -252,6 +252,7 @@ def issue(
 ) -> UUID:
     issuer_id = prepared.issuer.issuer_id
     year = prepared.issue_date.year
+    prefix = prepared.issuer.profile.invoice_prefix
     # Rendering can take longer than a database lock timeout. Only commit a still-current candidate.
     for _ in range(8):
         with Session(engine) as session:
@@ -259,7 +260,7 @@ def issue(
             if previous:
                 return previous.id
             _check_links(session, issuer_id, original_id, replaces_id)
-            number = candidate_number(session, issuer_id, year)
+            number = candidate_number(session, issuer_id, year, prefix)
         data = IssuanceSnapshot(**dict(prepared), number=number, original=original)
         try:
             rules = rule_version(data)
@@ -292,7 +293,7 @@ def issue(
             ):
                 raise BillingConflict("Issuer version changed")
             _check_links(session, issuer_id, original_id, replaces_id)
-            if not claim_number(session, issuer_id, year, number):
+            if not claim_number(session, issuer_id, year, number, prefix):
                 continue
             enabled = freeze_archive(session, issuer_id, archive or local_archive())
             row = Invoice(

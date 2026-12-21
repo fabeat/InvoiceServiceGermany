@@ -124,7 +124,25 @@ class Template(Record):
     )
 
 
+INVOICE_PREFIX_PATTERN = r"[A-Z](?:[A-Z0-9]|-(?=[A-Z0-9])){0,11}"
+INVOICE_NUMBER_PATTERN = INVOICE_PREFIX_PATTERN + r"-([0-9]{4})-([0-9]{6,})"
+InvoicePrefix = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=False,
+        min_length=1,
+        max_length=12,
+        pattern=re.compile(rf"^{INVOICE_PREFIX_PATTERN}(?![\s\S])"),
+    ),
+]
+
+
 class Issuer(Address):
+    invoice_prefix: InvoicePrefix = Field(
+        default="RE",
+        description="Präfix der Rechnungsnummer, 1 bis 12 Zeichen. Beginnt mit A–Z, danach auch Ziffern und einzelne Bindestriche zwischen Zeichen. Ab der ersten Nummernvergabe dauerhaft gesperrt.",
+        examples=["RE", "FG-RE"],
+    )
     tax_number: str = Field(
         description="Steuernummer des Ausstellers für die Rechnung.",
         examples=["22/123/45678"],

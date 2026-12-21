@@ -8,21 +8,22 @@ from sqlalchemy.orm import Session
 from invoices.persistence.billing import Counter
 
 
-def _format_number(year: int, value: int) -> str:
-    return f"RE-{year}-{value:06d}"
+def format_number(prefix: str, year: int, value: int) -> str:
+    """Format the number using the issuer's configured prefix."""
+    return f"{prefix}-{year:04d}-{value:06d}"
 
 
-def candidate_number(session: Session, issuer_id: UUID, year: int) -> str:
+def candidate_number(session: Session, issuer_id: UUID, year: int, prefix: str) -> str:
     """Read the next number without reserving it or flushing pending changes."""
     with session.no_autoflush:
         value = session.scalar(
             select(Counter.value).where(Counter.issuer_id == issuer_id, Counter.year == year)
         )
-    return _format_number(year, (value or 0) + 1)
+    return format_number(prefix, year, (value or 0) + 1)
 
 
-def claim_number(session: Session, issuer_id: UUID, year: int, number: str) -> bool:
-    """Claim a candidate after the caller has locked the issuer in this transaction.
+def claim_number(session: Session, issuer_id: UUID, year: int, number: str, prefix: str) -> bool:
+    """Claim a candidate after the caller has locked the issuer and verified its prefix.
 
     A stale candidate leaves the database unchanged. Successful claims are flushed
     into the caller's transaction and remain subject to its commit or rollback.
@@ -34,7 +35,7 @@ def claim_number(session: Session, issuer_id: UUID, year: int, number: str) -> b
             .execution_options(populate_existing=True)
         )
     next_value = (counter.value if counter else 0) + 1
-    if number != _format_number(year, next_value):
+    if number != format_number(prefix, year, next_value):
         return False
     if counter is None:
         counter = Counter(issuer_id=issuer_id, year=year, value=next_value)

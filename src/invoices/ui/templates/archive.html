@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% from "icons.html" import icon %}
 {% block title %}Archiveinstellungen{% endblock %}
-{% block assets %}<script src="/ui/archive.js" type="module"></script>{% endblock %}
+{% block assets %}<script src="{{ root }}/archive.js" type="module"></script>{% endblock %}
 {% block content %}
-  <a class="back-link" href="/ui/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
+  <a class="back-link" href="{{ root }}/">{{ icon('arrow-left', 17) }} Alle Rechnungen</a>
   <div class="page-heading">
     <div>
       <p class="eyebrow"><span class="eyebrow-line"></span> Einstellungen</p>
@@ -18,7 +18,7 @@
       <div class="field span-all">
         <p id="archive-help">Ab der ersten verbindlich gespeicherten Rechnung sind Archivart und Speicherziel für dieses Konto unveränderlich. Vorschauen und fehlgeschlagene Prüfungen sperren die Wahl nicht. Für ein anderes Ziel benötigen Sie ein neues Konto.</p>
         <p id="archive-lock" class="notice notice-info" role="status" {% if not settings.locked %}hidden{% endif %}>Die Archivwahl ist gesperrt. Die angezeigte Einstellung bleibt bestehen.</p>
-        <form id="archive-form" data-encrypted="{{ 'true' if settings.s3_encrypted else 'false' }}" data-s3-plaintext-available="{{ 'true' if settings.s3_plaintext_available else 'false' }}" method="post" action="/ui/archive" data-version="{{ settings.version }}" data-locked="{{ 'true' if settings.locked else 'false' }}">
+        <form id="archive-form" data-encrypted="{{ 'true' if settings.s3_encrypted else 'false' }}" data-s3-plaintext-available="{{ 'true' if settings.s3_plaintext_available else 'false' }}" method="post" action="{{ root }}/archive" data-version="{{ settings.version }}" data-locked="{{ 'true' if settings.locked else 'false' }}">
           <div class="field">
             <label for="archive-mode">Archivart</label>
             <select id="archive-mode" name="mode" aria-describedby="archive-help archive-options" {% if settings.locked %}disabled{% endif %}>
@@ -46,7 +46,7 @@
           </div>
           <div class="notice notice-error" role="alert" hidden></div>
           <div class="notice notice-info" role="status" hidden></div>
-          <p><a id="archive-reload" class="text-link" href="/ui/archive" hidden>Aktuellen Stand neu laden</a></p>
+          <p><a id="archive-reload" class="text-link" href="{{ root }}/archive" hidden>Aktuellen Stand neu laden</a></p>
           {% if not settings.locked %}<button class="button button-primary" type="submit" disabled>Archivwahl speichern</button>{% endif %}
         </form>
         {% if not settings.locked %}<noscript><p class="notice notice-error">Zum Speichern muss JavaScript aktiviert sein.</p></noscript>{% endif %}

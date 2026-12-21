@@ -122,10 +122,15 @@
   v(calc.max(6mm, 46mm - measure(address, width: 80mm).height))
 }
 
-#let metadata(data, width: none) = {
+#let metadata(data, width: none, number-width: none) = {
   let wrap(value) = if width == none { text(value) } else { position-text(value, width) }
+  // Keep a number together when it fits the column, including at hyphens.
+  let number(value) = if number-width == none { text(value) } else { context {
+    if measure(text(value)).width <= number-width { box(text(value)) }
+    else { position-text(value, number-width) }
+  } }
   if data.number != none {
-    text[Rechnungsnummer · #text(data.number)]
+    text[Rechnungsnummer · #number(data.number)]
   } else {
     text[Rechnungsnummer · VORSCHAU]
   }
@@ -137,7 +142,7 @@
     linebreak()
     text[Belegart · Stornorechnung (381)]
     linebreak()
-    text[Originalrechnung · #text(data.original.number) vom #text(data.original.issue_date)]
+    text[Originalrechnung · #number(data.original.number) vom #text(data.original.issue_date)]
     linebreak()
     text[Stornogrund · #wrap(data.original.reason)]
   }
@@ -155,7 +160,7 @@
     column-gutter: 9mm,
     align: top,
     recipient(data),
-    metadata(data),
+    layout(size => metadata(data, number-width: size.width)),
   )
 }
 
