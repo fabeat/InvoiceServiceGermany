@@ -18,26 +18,30 @@
         ]
       ]
     }
+    // Reserve the actual heading height and give the rest of each page to the source.
+    let inset = 14mm
     for (index, attachment) in attachments.enumerate() {
+      let title = if attachment.description != none { attachment.description } else { attachment.filename }
       for (page-index, path) in attachment.pages.enumerate() {
-        pagebreak()
-        context {
-          let title = if attachment.description != none { attachment.description } else { attachment.filename }
-          let heading = [
-            #text(size: 14pt, weight: "bold", fill: color)[Anlage #(index + 1)]
-            #text[ · ]
-            #position-text(title, 164mm)
-            #if attachment.pages.len() > 1 [
-              #linebreak()
-              #text(size: 9pt)[Blatt #(page-index + 1) von #attachment.pages.len()]
-            ]
+        let heading = [
+          #text(size: 14pt, weight: "bold", fill: color)[Anlage #(index + 1)]
+          #text[ · ]
+          #position-text(title, 210mm - 2 * inset)
+          #if attachment.pages.len() > 1 [
+            #linebreak()
+            #text(size: 9pt)[Blatt #(page-index + 1) von #attachment.pages.len()]
           ]
-          let heading-height = measure(block(width: 100%, heading)).height
-          block(width: 100%, heading)
-          v(3mm)
-          // All invoice designs use the same A4 margins (27 mm top, 23 mm bottom).
-          image(path, width: 100%, height: 247mm - heading-height - 5mm, fit: "contain")
-        }
+        ]
+        page(
+          margin: (top: 20mm, bottom: 19mm, x: inset),
+          grid(
+            rows: (auto, 1fr),
+            columns: (100%,),
+            row-gutter: 2mm,
+            heading,
+            image(path, width: 100%, height: 100%, fit: "contain"),
+          ),
+        )
       }
     }
   }

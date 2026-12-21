@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 import typst
 from PIL import Image
-from pypdf import PdfReader
+from pypdf import PageObject, PdfReader
 from pypdf.generic import ContentStream
 
 from invoices import documents
@@ -24,6 +24,19 @@ from invoices.contracts import (
     ServicePeriod,
     Template,
 )
+
+
+def _image_box_mm(reader: PdfReader, page: PageObject) -> tuple[float, float, float, float]:
+    operations = ContentStream(page.get_contents(), reader).operations
+    matrices = [
+        operations[i - 1][0]
+        for i, (_, op) in enumerate(operations)
+        if op == b"Do" and operations[i - 1][1] == b"cm"
+    ]
+    assert len(matrices) == 1
+    width, skew_y, skew_x, height, left, bottom = (float(n) * 25.4 / 72 for n in matrices[0])
+    assert skew_x == skew_y == 0
+    return width, height, left, bottom
 
 
 def _png(size: tuple[int, int], color: str) -> bytes:
@@ -136,20 +149,49 @@ def test_anlagenverzeichnis_und_bildseiten_in_allen_vorlagen(
     ):
         assert label in text
         assert len(page.images) == 1
-        operations = ContentStream(page.get_contents(), reader).operations
-        matrices = [
-            operations[i - 1][0]
-            for i, (_, op) in enumerate(operations)
-            if op == b"Do" and operations[i - 1][1] == b"cm"
-        ]
-        assert len(matrices) == 1
-        width, _, _, height, _, _ = map(float, matrices[0])
+        width, height, _, _ = _image_box_mm(reader, page)
         assert width / height == pytest.approx(ratio, rel=0.001)
         assert " ".join(text.split()).endswith(f"Seite {index} von 4")
     assert "Blatt 1 von 2" in " ".join(texts[1].split())
     assert "Blatt 2 von 2" in " ".join(texts[2].split())
     assert "Nachweis für März" in texts[1]
     assert "Zusatz.pdf" in texts[3]
+
+
+@pytest.mark.parametrize("vorlage", ["classic", "modern", "minimal", "plain"])
+def test_a4_anlagen_nutzen_den_platz_zwischen_titel_und_fusszeile(
+    vorschau: Preview, vorlage: str
+) -> None:
+    source = typst.compile(
+        b"""#set page(paper: "a4", margin: 10mm)
+        *Reisekosten (Muster)*
+        #table(columns: (1fr, auto), [Bahnfahrt], [64,00 EUR], [Hotel], [120,00 EUR])
+        #page(flipped: true)[
+          *Fahrten (Muster)*
+          #table(columns: (1fr, 1fr, auto), [Berlin], [Hamburg], [64,00 EUR])
+        ]""",
+        ignore_system_fonts=True,
+        pdf_tags=False,
+    )
+    attachment = Attachment(id="a1", filename="Musterbelege.pdf").with_content(source)
+    request = vorschau.request.model_copy(
+        update={"template": Template.model_validate({"id": vorlage}), "attachments": [attachment]}
+    )
+    preview = vorschau.model_copy(update={"request": request})
+    reader = PdfReader(BytesIO(documents.render_preview(preview)))
+    assert len(reader.pages) == 3
+    for index, (page, ratio, min_width) in enumerate(
+        zip(reader.pages[1:], (210 / 297, 297 / 210), (174, 180), strict=True), start=1
+    ):
+        text = " ".join(page.extract_text().split())
+        assert f"Blatt {index} von 2" in text
+        assert text.endswith(f"Seite {index + 1} von 3")
+        width, height, left, bottom = _image_box_mm(reader, page)
+        assert width >= min_width
+        assert width / height == pytest.approx(ratio, rel=0.001)
+        assert left == pytest.approx((210 - width) / 2, abs=0.1)
+        assert left >= 13 and bottom >= 18
+        assert bottom + height <= 269
 
 
 def test_anlagenfehler_bleibt_erkennbar_und_kompiliert_nicht(
