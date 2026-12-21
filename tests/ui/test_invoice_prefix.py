@@ -65,7 +65,9 @@ def test_rechnungspräfix_zeigt_beispiel_und_sperre(examples: Path, locked: bool
         assert not pattern.fullmatch(value)
 
 
-@pytest.mark.parametrize("filename", ["invoice-prefix.test.mjs", "draft-files.test.mjs"])
+@pytest.mark.parametrize(
+    "filename", ["invoice-prefix.test.mjs", "draft-files.test.mjs", "invoice-copy.test.mjs"]
+)
 def test_profil_und_entwuerfe_im_browsermodul(filename: str) -> None:
     node = shutil.which("node")
     if node is None:

@@ -1,5 +1,6 @@
 import re
 import sys
+from base64 import b64encode
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cache
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from invoices import ledger
 from invoices.accounting import ExportBlocked, export_archive, summarize, verify_period
-from invoices.archive import LocalArchive
+from invoices.archive import ArchiveError, LocalArchive
 from invoices.archive_settings import ArchiveChange, ArchiveView, get_settings, update_settings
 from invoices.contracts import (
     MAX_ATTACHMENT_MIB,
@@ -29,6 +30,7 @@ from invoices.contracts import (
     IssueRequest,
     IssuerSnapshot,
 )
+from invoices.documents.cii import attachment_bytes
 from invoices.documents.units import quantity_unit_label
 from invoices.draft_routes import Reference, draft_routes
 from invoices.errors import Problem
@@ -41,7 +43,9 @@ from invoices.mailing import (
 )
 from invoices.mailing import get_settings as get_mail_settings
 from invoices.mailing import update_settings as update_mail_settings
+from invoices.originals import original_document
 from invoices.persistence import drafts, get_issuer
+from invoices.persistence.billing import summary
 from invoices.persistence.exports import history as export_history
 from invoices.routes import berlin_today, dispatch, download, preview_response
 from invoices.ui.access import Access, Admin, Grant, denied, single
@@ -184,6 +188,51 @@ def _defaults(user: User, today: str) -> dict[str, object]:
         "payment_terms_days": profile.payment_terms_days,
         "template": profile.invoice_template.model_dump(),
     }
+
+
+type CopyMode = Literal["customer", "full"]
+
+
+def _copy_source(
+    db: Engine, archive: LocalArchive, user: User, source_id: UUID, mode: CopyMode, today: str
+) -> dict[str, object]:
+    issuer_id = user.grant.issuer_id
+    with Session(db) as session:
+        row = ledger.find(session, issuer_id, source_id)
+        if row.status != "issued" or row.original_id is not None:
+            raise ledger.BillingConflict("Only issued invoices can be copied")
+        saved = ledger.snapshot(row)
+        if saved.issuer.issuer_id != issuer_id or saved.number != row.number or saved.original:
+            raise ArchiveError("Invoice identity mismatch")
+        info = summary(row, None, saved)
+
+    source = saved.request
+    files: dict[str, str] = {}
+    if mode == "customer":
+        invoice = _defaults(user, today)
+        invoice["customer"] = source.customer.model_dump(mode="json")
+        # Leave the profile defaults live until the user overrides them.
+        del invoice["template"], invoice["payment_terms_days"]
+    else:
+        invoice = source.model_dump(mode="json", exclude={"external_reference"})
+        invoice.setdefault("attachments", [])
+        invoice["payment_terms_days"] = (saved.due_date - saved.issue_date).days
+        category = user.issuer.profile.tax_category
+        for line in invoice["lines"]:
+            line["tax_category"] = category
+            if category == "small_business":
+                line.pop("tax_rate", None)
+        if source.attachments:
+            original = original_document(db, archive, issuer_id, info)
+            for item, metadata in zip(source.attachments, invoice["attachments"], strict=True):
+                try:
+                    content = attachment_bytes(original.xml, item)
+                except ValueError:
+                    raise ArchiveError("Invalid archived attachment") from None
+                files[item.id] = b64encode(content).decode("ascii")
+                # The archive already contains the sanitized version of the image.
+                metadata.pop("strip_metadata", None)
+    return {"number": info.number, "mode": mode, "invoice": invoice, "files": files}
 
 
 def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
@@ -573,20 +622,39 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             return accounting_view(user, period, error=exc.message, status_code=exc.status)
 
     @router.get("/new")
-    def new(user: Annotated[User, auth], draft_id: UUID | None = None) -> HTMLResponse:
+    def new(
+        request: Request,
+        user: Annotated[User, auth],
+        draft_id: UUID | None = None,
+        source_id: UUID | None = None,
+        copy_mode: CopyMode | None = None,
+    ) -> HTMLResponse:
         if user.grant.role != "editor":
             raise denied()
+        if (
+            (source_id is None) != (copy_mode is None)
+            or (draft_id is not None and source_id is not None)
+            or any(
+                len(request.query_params.getlist(key)) > 1
+                for key in ("draft_id", "source_id", "copy_mode")
+            )
+        ):
+            raise Problem(422, "invalid_input", "Bitte wählen Sie genau eine Quelle aus.")
         today = berlin_today().isoformat()
         draft = None
+        copy_source = None
         if draft_id is not None:
             with Session(db) as session:
                 draft = drafts.get(session, user.grant.issuer_id, draft_id).model_dump(
                     mode="json", exclude_unset=True
                 )
+        elif source_id is not None and copy_mode is not None:
+            copy_source = _copy_source(db, archive, user, source_id, copy_mode, today)
         return page(
             "new.html",
             user,
             draft=draft,
+            copy_source=copy_source,
             max_attachment_mib=MAX_ATTACHMENT_MIB,
             today=today,
             defaults=_defaults(user, today),

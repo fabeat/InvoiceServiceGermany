@@ -223,9 +223,13 @@ prüfen.
   Der [Beispielauftrag](../examples/invoice.json) zeigt die Bezeichnung.
   Die [Schnittstellenbeschreibung](vertraege.md#positionen)
   erläutert die optionale Beschreibung.
-- Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
-  Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
-  oder Archivierung ist, führt ein Link zum laufenden Vorgang.
+- Für ein Vollstorno öffnen Sie die ausgestellte Rechnung und wählen unten
+  **Stornieren**. Geben Sie den Grund ein und wählen Sie **Storno bestätigen**.
+  Sie erhalten einen eigenen Gegenbeleg. Das Original bleibt abrufbar.
+  Während der Prüfung oder Archivierung führt ein Link zum laufenden Vorgang.
+  Dieselbe Funktion gibt es mit dem Recht `invoice:cancel` für
+  [Unternehmensschlüssel](api.md#operation-14) und
+  [Plattformschlüssel](api.md#operation-45).
 
 **Wie im Profil** übernimmt für jede Position die aktuelle Vorgabe.
 Abweichende Sätze bleiben bei einem Wechsel der Vorgabe erhalten. Vor
@@ -275,6 +279,37 @@ In der Detailansicht stehen die kopierbare Beleg-ID, Referenz, Status und
 gegebenenfalls ein Verarbeitungshinweis. Für eine Fehlermeldung zu einer
 Anfrage den Fehlercode und die Vorgangs-ID angeben. Keine Belegdaten oder
 Zugangsdaten in Fehlermeldungen an Dritte übernehmen.
+
+## Eine Rechnung duplizieren
+
+Öffnen Sie als Bearbeiter eine ausgestellte Rechnung und wählen Sie unten
+**Duplizieren**. Das geht auch beim Original nach einem Storno. Der
+Stornobeleg selbst kann nicht als Vorlage dienen.
+
+- **Nur Empfängerdaten** übernimmt Name, Anschrift, Kundentyp und
+  Ansprechpartner. Sie beginnen mit einer leeren Position und dem heutigen
+  Datum als Leistungszeitraum. Für die übrigen Angaben gelten die aktuellen
+  Profilvorgaben.
+- **Komplette Rechnung** übernimmt zusätzlich Positionen mit Preisen und
+  Rabatten, Leistungszeitraum, Zahlungsziel in Tagen, Gestaltung, die Wahl
+  des Absenderkontakts und die archivierten Anlagen. Prüfen Sie vor der
+  Ausstellung besonders den Zeitraum und entfernen Sie überholte Anlagen.
+  Überschreiten die Anlagen die heutige Größenbegrenzung, entfernen Sie
+  vor der Vorschau oder dem Speichern einzelne Dateien aus der Kopie.
+  Sind die Dateien nicht vollständig abrufbar, können Sie stattdessen nur
+  die Empfängerdaten übernehmen.
+
+Die Kopie gehört immer zum selben Unternehmen. Es gilt dessen aktuelles
+Profil. **Wie im Profil** verwendet den heutigen Profilsteuersatz, auch
+wenn auf dem Original ein anderer Satz galt. Ausdrücklich gewählte
+Positionssätze bleiben erhalten, soweit das Profil einen Steuerausweis
+zulässt. Bei der Kleinunternehmerregelung entfallen sie.
+Prüfen Sie die neu berechneten Beträge in der Vorschau.
+
+Die Kopie hat keine Rechnungsnummer, externe Referenz oder Versandadresse.
+**Entwurf speichern** legt einen neuen Eintrag an. Beim Öffnen oder Verlassen
+der Kopie wird nichts gespeichert, versendet oder storniert. Das Original
+und bestehende Entwürfe bleiben unverändert.
 
 ## PDF- und Bildanlagen
 

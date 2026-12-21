@@ -15,6 +15,37 @@ export function validDiscount(value) {
     /^(?:[1-9][0-9]?(?:\.[0-9]{1,2})?|0\.(?:[1-9][0-9]?|0[1-9]))(?![\s\S])/.test(value);
 }
 
+export function validCopySource(source) {
+  const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!record(source) || Object.keys(source).some(key => !["number", "mode", "invoice", "files"].includes(key)) ||
+      typeof source.number !== "string" || !source.number.trim() || !["customer", "full"].includes(source.mode) ||
+      !record(source.invoice) || !record(source.files)) return false;
+  const invoice = source.invoice;
+  if (invoice.schema_version !== "1" || invoice.currency !== "EUR" || !record(invoice.customer) ||
+      !["name", "street", "postal_code", "city"].every(key =>
+        typeof invoice.customer[key] === "string" && invoice.customer[key].trim()) ||
+      !record(invoice.service_period) || typeof invoice.service_period.start !== "string" ||
+      typeof invoice.service_period.end !== "string" || invoice.service_period.start > invoice.service_period.end ||
+      !Array.isArray(invoice.lines) || !invoice.lines.length || invoice.lines.length > 100) return false;
+  if (source.mode === "customer") {
+    const line = invoice.lines[0];
+    return Object.keys(source.files).length === 0 && !invoice.attachments &&
+      !invoice.external_reference && !invoice.seller_contact && invoice.template === undefined &&
+      invoice.payment_terms_days === undefined && invoice.lines.length === 1 &&
+      record(line) && Object.keys(line).every(key => ["description", "quantity", "unit", "unit_net_cents", "tax_category"].includes(key)) &&
+      line.description === "" && line.quantity === "1" && line.unit === "HUR" && line.unit_net_cents === 0 &&
+      ["standard", "small_business"].includes(line.tax_category);
+  }
+  return record(invoice.template) && typeof invoice.template.id === "string" && Array.isArray(invoice.attachments) &&
+    invoice.external_reference == null &&
+    Number.isInteger(invoice.payment_terms_days) &&
+    invoice.payment_terms_days >= 0 && invoice.payment_terms_days <= 365 &&
+    invoice.lines.every(line => record(line) && typeof line.description === "string" && line.description.trim() &&
+      lineUnits.includes(line.unit) && validQuantity(line.quantity, line.unit) &&
+      Number.isSafeInteger(line.unit_net_cents) && line.unit_net_cents > 0 && line.unit_net_cents <= 999999999 &&
+      (line.discount_percent == null || validDiscount(line.discount_percent)));
+}
+
 function decimalInput(value) {
   return value.trim().replace(",", ".");
 }
@@ -74,6 +105,9 @@ document.querySelectorAll("dialog").forEach(dialog => {
     if (dialogBusy) event.preventDefault();
   });
 });
+
+const copyOpener = document.querySelector('[data-open-dialog="copy-dialog"]');
+if (copyOpener) copyOpener.disabled = false;
 
 const cancelForm = document.getElementById("cancel-form");
 if (cancelForm) {
@@ -177,11 +211,24 @@ if (invoiceForm) {
   const draftStatus = document.getElementById("draft-status");
   const draftCheck = document.getElementById("draft-check");
   let draft = null;
+  let copySource = null;
   let draftLoadFailed = false;
+  let copyLoadFailed = false;
   try {
     draft = JSON.parse(invoiceForm.dataset.draft || "null");
   } catch {
     draftLoadFailed = true;
+  }
+  try {
+    copySource = JSON.parse(invoiceForm.dataset.copySource || "null");
+    const query = new URLSearchParams(window.location.search);
+    if (query.has("source_id") || query.has("copy_mode") || copySource !== null) {
+      if (!query.has("source_id") || !copySource || query.get("copy_mode") !== copySource.mode) {
+        copyLoadFailed = true;
+      }
+    }
+  } catch {
+    copyLoadFailed = true;
   }
   let draftBusy = false;
   let draftConflict = false;
@@ -196,6 +243,12 @@ if (invoiceForm) {
   const previewAttachmentList = document.getElementById("preview-attachment-list");
   const attachments = [];
   const sizeLimit = Number(invoiceForm.dataset.maxAttachmentMib) * 1024 * 1024;
+  // An issued invoice can predate a reduction of the configured upload limit.
+  const archivedSizeLimit = 20 * 1024 * 1024;
+  const attachmentBytes = () => attachments.reduce((sum, item) => sum + item.file.size, 0);
+  const sizeWarning = () => attachmentBytes() > sizeLimit
+    ? `Die übernommenen Anlagen überschreiten die aktuelle Grenze von ${invoiceForm.dataset.maxAttachmentMib} MiB. Bitte entfernen Sie Anlagen.`
+    : "";
   let attachmentSequence = 0;
   const storageKey = `isg.issue.${invoiceForm.dataset.scope}`;
   const designRoot = document.querySelector("#invoice-design .design-editor");
@@ -372,7 +425,7 @@ if (invoiceForm) {
       attachments.splice(attachments.indexOf(item), 1);
       row.remove();
       updateAttachmentOrder();
-      showMessage(attachmentError, "");
+      showMessage(attachmentError, sizeWarning());
       markEdited();
       attachmentInput.focus();
     });
@@ -393,7 +446,7 @@ if (invoiceForm) {
         problems.push("Bitte wählen Sie nicht leere PDF- oder Bilddateien mit gültigem Dateinamen bis 120 Zeichen.");
       } else if (duplicate) {
         problems.push(`Der Ausgabedateiname „${output}“ ist bereits durch „${duplicate.file.name}“ belegt. Bitte wählen Sie unterschiedliche Dateinamen.`);
-      } else if (attachments.length >= 5 || attachments.reduce((sum, item) => sum + item.file.size, 0) + file.size > sizeLimit) {
+      } else if (attachments.length >= 5 || attachmentBytes() + file.size > sizeLimit) {
         problems.push(`Es sind höchstens 5 Dateien mit insgesamt ${invoiceForm.dataset.maxAttachmentMib} MiB möglich.`);
       } else {
         let id;
@@ -966,6 +1019,11 @@ if (invoiceForm) {
   }
 
   function checkAttachments() {
+    const warning = sizeWarning();
+    if (warning) {
+      showEditorError(warning, "attachments");
+      return false;
+    }
     const invalid = Array.from(attachmentList.querySelectorAll(".attachment-description"))
       .find(input => !input.checkValidity());
     if (!invalid) return true;
@@ -1024,6 +1082,11 @@ if (invoiceForm) {
       draftCopy.hidden = true;
       draftCheck.hidden = true;
       draftSave.textContent = "Änderungen speichern";
+      if (copySource) {
+        copySource = null;
+        document.getElementById("copy-source-notice").hidden = true;
+        delete invoiceForm.dataset.copySource;
+      }
       window.history.replaceState(null, "", `${uiRoot}/new?draft_id=${draft.id}`);
       showMessage(draftStatus, "Entwurf gespeichert. Sie können ihn später in der Übersicht öffnen.");
     } catch (problem) {
@@ -1042,36 +1105,55 @@ if (invoiceForm) {
   }
 
   appendLine({ unit: "HUR" });
-  if (draft || draftLoadFailed) {
-    draftSave.textContent = "Änderungen speichern";
+  if (draft || copySource || draftLoadFailed || copyLoadFailed) {
     try {
-      if (draftLoadFailed || !validDraft(draft)) throw new Error();
-      const restored = restoreDraftAttachments(draft, sizeLimit);
-      const { attachments: _attachments, ...invoice } = draft.invoice;
+      if (draftLoadFailed || copyLoadFailed || (draft && copySource) ||
+          (copySource ? !validCopySource(copySource) : !validDraft(draft))) throw new Error();
+      const source = copySource || draft;
+      const restored = restoreDraftAttachments(source, copySource ? archivedSizeLimit : sizeLimit);
+      const { attachments: _attachments, ...invoice } = source.invoice;
+      if (copySource) delete invoice.external_reference;
       restored.forEach(appendAttachment);
-      draft = { id: draft.id, version: draft.version };
-      try {
+      if (copySource) {
         fillForm(invoice);
-      } catch {
-        jsonInput.value = JSON.stringify(invoice, null, 2);
-        mode = "json";
-        fields.hidden = true;
-        jsonFields.hidden = false;
-        invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
-          const active = button.dataset.mode === mode;
-          button.classList.toggle("active", active);
-          button.setAttribute("aria-pressed", String(active));
-        });
-        showMessage(draftStatus, "Der Entwurf passt nicht vollständig zu den aktuellen Vorgaben. Bitte prüfen Sie die JSON-Daten.");
+        showMessage(attachmentError, sizeWarning());
+        const note = copySource.mode === "full"
+          ? "Prüfen Sie den Leistungszeitraum und die Anlagen. Für „Wie im Profil“ gilt der aktuelle Steuersatz."
+          : "Nur Name, Anschrift, Kundentyp und Kontakt wurden übernommen.";
+        document.getElementById("copy-source-label").textContent = `Kopie von ${copySource.number}.`;
+        document.getElementById("copy-source-check").textContent = note;
+        document.getElementById("copy-source-notice").hidden = false;
+      } else {
+        draftSave.textContent = "Änderungen speichern";
+        draft = { id: draft.id, version: draft.version };
+        try {
+          fillForm(invoice);
+        } catch {
+          jsonInput.value = JSON.stringify(invoice, null, 2);
+          mode = "json";
+          fields.hidden = true;
+          jsonFields.hidden = false;
+          invoiceForm.querySelectorAll("[data-mode]").forEach(button => {
+            const active = button.dataset.mode === mode;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+          });
+          showMessage(draftStatus, "Der Entwurf passt nicht vollständig zu den aktuellen Vorgaben. Bitte prüfen Sie die JSON-Daten.");
+        }
       }
     } catch {
-      draftLoadFailed = true;
-      document.getElementById("draft-load-error").hidden = false;
+      if (copySource || copyLoadFailed) {
+        copyLoadFailed = true;
+        document.getElementById("copy-load-error").hidden = false;
+      } else {
+        draftLoadFailed = true;
+        document.getElementById("draft-load-error").hidden = false;
+      }
     }
   }
   draftSave.addEventListener("click", () => { if (!draftConflict) void saveDraft(); });
   draftCopy.addEventListener("click", () => { void saveDraft(true); });
-  if (!draftLoadFailed) void recoverIssue();
+  if (!draftLoadFailed && !copyLoadFailed) void recoverIssue();
   addLine.addEventListener("click", () => {
     if (lines.children.length >= 100 || uncertainIssue) return;
     appendLine({ unit: "HUR" });

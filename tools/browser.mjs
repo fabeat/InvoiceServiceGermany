@@ -757,6 +757,7 @@ async function checkFlow(page, origin, observations) {
   await page.waitForURL(url => url.pathname.startsWith("/ui/invoices/") &&
     !url.pathname.endsWith(observations.savedId), { timeout: 120000 });
   assert.ok((await page.locator("main").innerText()).includes("3.808,00"));
+  assert.equal(await page.locator('[data-open-dialog="copy-dialog"]').count(), 0);
   await page.locator("a.brand").click();
   assert.equal(await page.locator("tbody tr").count(), 2);
   await checkWidth(page, 390, 844);
@@ -973,6 +974,7 @@ async function checkPlatform(context, server) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   let dropReplyFor = null;
+  let simulateLargerOriginal = false;
   // Preserve Chromium's full multipart body when forwarding through the test proxy.
   let multipartBody;
   await page.exposeFunction("captureDraftBody", bytes => { multipartBody = Buffer.from(bytes); });
@@ -996,6 +998,13 @@ async function checkPlatform(context, server) {
     if (url.href === dropReplyFor && response.status() === 200) {
       dropReplyFor = null;
       return route.abort();
+    }
+    if (simulateLargerOriginal && url.searchParams.get("copy_mode") === "full") {
+      simulateLargerOriginal = false;
+      const body = (await response.text())
+        .replace(/data-max-attachment-mib="[0-9]+"/, 'data-max-attachment-mib="5"')
+        .replace(syntheticPdf("Reise").toString("base64"), syntheticPdf("Reise", 320000).toString("base64"));
+      return route.fulfill({ response, body });
     }
     await route.fulfill({ response });
   };
@@ -1281,12 +1290,65 @@ async function checkPlatform(context, server) {
       return Array.from(new Uint8Array(await result.arrayBuffer()));
     });
     assert.deepEqual(Buffer.from(downloaded), draftFile.buffer);
+    const sourceUrl = page.url();
+    for (const mode of ["customer", "full"]) {
+      await page.goto(sourceUrl);
+      await page.locator('[data-open-dialog="copy-dialog"]').click();
+      await page.locator("#copy-dialog").waitFor();
+      await checkWidth(page, 360, 800);
+      await page.locator(`#copy-${mode}`).click();
+      await page.locator("#invoice-form:not([inert])").waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("copy_mode"), mode);
+      assert.ok(page.url().startsWith(`${root}/new?`));
+      assert.equal(await customer.inputValue(), "Entwurfsfirma");
+      assert.equal(await page.locator("#customer-contact-email").inputValue(), buyerContact.email);
+      assert.equal(await page.locator("#reference").inputValue(), "");
+      assert.equal(await page.locator("#draft-save").innerText(), "Entwurf speichern");
+      assert.equal(await page.locator("#copy-source-notice").isVisible(), true);
+      if (mode === "customer") {
+        assert.equal(await page.locator('[data-line="description"]').inputValue(), "");
+        assert.equal(await page.locator(".attachment-name").count(), 0);
+        assert.equal(await discount.inputValue(), "");
+      } else {
+        assert.equal(await unit.inputValue(), "DAY");
+        assert.equal(await amount.inputValue(), "0,5");
+        assert.equal(await discount.inputValue(), "12,5");
+        assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf"]);
+      }
+    }
+    simulateLargerOriginal = true;
+    await page.reload();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    await page.locator("#attachment-error").filter({ hasText: "5 MiB" }).waitFor();
+    for (const button of ["#draft-save", "#preview-button"]) {
+      await page.locator(button).click();
+      await page.locator("#editor-error").filter({ hasText: "5 MiB" }).waitFor();
+    }
+    await page.locator(".remove-attachment").click();
+    assert.ok(await page.locator("#attachment-error").isHidden());
+    await page.locator("#preview-button").click();
+    await page.locator("#issue-button").waitFor();
     await page.goto(`${root}/`);
     await page.getByText(/KM-.*-000001/).first().waitFor();
     assert.equal(await page.locator(".draft-list a").count(), 1);
     await page.locator("[data-draft-delete]").click();
     await page.locator("#draft-delete-confirm").click();
     await page.locator(".draft-list").waitFor({ state: "detached" });
+    await page.goto(sourceUrl);
+    await page.locator('[data-open-dialog="copy-dialog"]').click();
+    await page.locator("#copy-full").click();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    await saveAndExpectSuccess();
+    assert.ok(new URL(page.url()).searchParams.has("draft_id"));
+    assert.ok(!new URL(page.url()).searchParams.has("source_id"));
+    assert.ok(await page.locator("#copy-source-notice").isHidden());
+    await page.reload();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    assert.equal(await discount.inputValue(), "12,5");
+    assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf"]);
+    await page.goto(`${root}/`);
+    assert.equal(await page.locator(".draft-list a").count(), 1);
+    assert.equal(await page.locator("tbody tr").count(), 1);
     await page.goto(`${root}/issuer`);
     await page.locator("#issuer-vat").fill("");
     await page.locator('#issuer-form button[type="submit"]').click();
