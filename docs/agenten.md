@@ -39,9 +39,13 @@ Nach Umsetzung und Integration prüft eine unabhängige Rolle den zugewiesenen
 Änderungsbereich. Sie meldet konkrete Befunde auf Deutsch mit Schweregrad,
 Datei und Zeile, Fehlerfall, Auswirkung und Korrekturvorschlag. Sie nennt den
 geprüften Umfang und offene Prüfungen. Die Koordination prüft kritische
-Stellen stichprobenartig und bewertet die Befunde. Korrekturen aus der
-Durchsicht erfolgen erst nach Freigabe durch den Menschen und werden erneut
-geprüft.
+Stellen stichprobenartig und validiert die Befunde. Bei Umsetzungsaufträgen
+behebt sie eindeutige Fehler im vereinbarten Umfang ohne Rückfrage oder
+beauftragt damit die zuständige Umsetzungsrolle. Ändert sich das vereinbarte
+Verhalten oder ist die Lösung unklar, klärt sie diesen Punkt vorab mit dem
+Menschen. Erteilte Freigaben gelten weiter. Jede Korrektur wird getestet und
+unabhängig nachgeprüft. Rein lesende Aufträge bleiben auf die Prüfung und
+den Bericht beschränkt.
 
 Vor der Freigabe den vollständigen CI-Umfang aus
 [Entwicklung und Prüfung](entwicklung.md) ausführen. Dazu gehören
