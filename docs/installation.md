@@ -126,7 +126,7 @@ bleibt unverändert. Nach dem Update sind drei Punkte wichtig.
 
 ## Nativ mit uv
 
-Python 3.14, uv, ein POSIX-Dateisystem, Java 21 und die Werkzeuge aus
+Python 3.15, uv, ein POSIX-Dateisystem, Java 21 und die Werkzeuge aus
 [Entwicklung](entwicklung.md) für den veraPDF-Installer bereitstellen.
 Die Laufzeit lässt sich ohne Entwicklungsabhängigkeiten installieren.
 

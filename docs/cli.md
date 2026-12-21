@@ -53,6 +53,28 @@ für Dokumente müssen neu sein, ihr Verzeichnis muss existieren. Der Client
 speichert Dateien mit privaten Zugriffsrechten und benötigt dafür ein
 Dateisystem mit Unterstützung für harte Links.
 
+## Arbeitsverzeichnis für Dateien
+
+Die CLI liest und schreibt nur innerhalb des aktuellen Arbeitsverzeichnisses.
+Ein Betreiber kann vor dem Start mit `INVOICE_FILE_ROOT` ein anderes bestehendes
+Verzeichnis als absoluten Pfad vorgeben. Relative Pfade beziehen sich dann auf
+dieses Verzeichnis. Absolute Pfade sind nur darin zulässig. Das gilt auch für
+Anlagen, Ausstellerprofile und den Vergleichsbericht bei `check-archive`.
+
+Für automatisierte Aufträge ein eigenes privates Verzeichnis mit den freigegebenen
+Dateien verwenden. Die aufrufende Anwendung legt das Verzeichnis fest. Eingaben
+aus einem Auftrag dürfen es nicht ändern. Die CLI lehnt `..`, symbolische Links
+im Dateipfad und Eingabedateien mit mehreren harten Links ab. Ausgaben erscheinen
+erst vollständig am Ziel und überschreiben keine vorhandene Datei.
+
+Beim Umstieg bisher getrennte Eingabe- und Ausgabepfade unter einem gemeinsamen
+privaten Verzeichnis zusammenführen. Das folgende Beispiel liest den Auftrag
+und speichert den Entwurf im selben Verzeichnis.
+
+```bash
+INVOICE_FILE_ROOT=/srv/rechnungen/auftrag-42 invoices preview auftrag.json --output entwurf.pdf
+```
+
 ## Steuersätze je Position
 
 `invoices issuer` zeigt die Profilvorgabe unter `profile.default_tax_rate`,

@@ -80,6 +80,7 @@ def test_interner_parserkanal_nimmt_mehrere_dokumente_an(monkeypatch):
 
 
 def test_pruefbericht_und_exitcodes(tmp_path: Path, examples: Path, monkeypatch, capsys):
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(tmp_path))
     url = f"sqlite:///{tmp_path}/audit.db"
     monkeypatch.setenv("DATABASE_URL", url)
     archive = LocalArchive(tmp_path / "archive")

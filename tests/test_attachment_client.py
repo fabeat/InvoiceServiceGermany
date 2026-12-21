@@ -21,6 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DIGEST = "a" * 64
 
 
+@pytest.fixture(autouse=True)
+def cli_file_root(monkeypatch, tmp_path):
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(tmp_path))
+
+
 def synthetic_pdf():
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
@@ -62,7 +67,8 @@ def test_cli_multipart_wird_vom_echten_parser_gebunden(
     second = tmp_path / "Beleg=2.PDF"
     first.write_bytes(synthetic_pdf())
     second.write_bytes(synthetic_pdf() + b"\n")
-    source = ROOT / "examples/invoice.json"
+    source = tmp_path / "invoice.json"
+    source.write_bytes(invoice_body())
     if declared:
         payload = json.loads(invoice_body())
         payload["attachments"] = [

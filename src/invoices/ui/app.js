@@ -654,7 +654,7 @@ if (invoiceForm) {
     addLine.disabled = items.length >= 100;
   }
 
-  function appendLine(line = { unit: "HUR" }) {
+  function appendLine(line) {
     const fragment = lineTemplate.content.cloneNode(true);
     const item = fragment.querySelector(".line-item");
     const values = {
@@ -1003,7 +1003,7 @@ if (invoiceForm) {
     }
   }
 
-  appendLine();
+  appendLine({ unit: "HUR" });
   if (draft || draftLoadFailed) {
     draftSave.textContent = "Änderungen speichern";
     try {
@@ -1031,12 +1031,12 @@ if (invoiceForm) {
       document.getElementById("draft-load-error").hidden = false;
     }
   }
-  draftSave.addEventListener("click", () => { if (!draftConflict) saveDraft(); });
-  draftCopy.addEventListener("click", () => saveDraft(true));
-  if (!draftLoadFailed) recoverIssue();
+  draftSave.addEventListener("click", () => { if (!draftConflict) void saveDraft(); });
+  draftCopy.addEventListener("click", () => { void saveDraft(true); });
+  if (!draftLoadFailed) void recoverIssue();
   addLine.addEventListener("click", () => {
     if (lines.children.length >= 100 || uncertainIssue) return;
-    appendLine();
+    appendLine({ unit: "HUR" });
     markEdited();
     lines.lastElementChild.querySelector('[data-line="description"]').focus();
   });

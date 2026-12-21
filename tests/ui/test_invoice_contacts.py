@@ -22,11 +22,25 @@ class ContactMarkup(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.elements: dict[str, dict[str, str | None]] = {}
+        self.labels: dict[str, str] = {}
+        self.label_for: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         if values.get("id"):
             self.elements[values["id"] or ""] = values
+        if tag == "label":
+            self.label_for = values.get("for")
+            if self.label_for:
+                self.labels[self.label_for] = ""
+
+    def handle_data(self, data: str) -> None:
+        if self.label_for:
+            self.labels[self.label_for] += data
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "label":
+            self.label_for = None
 
 
 def environment() -> Environment:
@@ -82,6 +96,8 @@ def test_editor_zeigt_profilkontakt_und_optionale_felder(examples: Path) -> None
         assert "data-mailbox" in markup.elements[f"{side}-contact-email"]
     assert "disabled" in markup.elements["seller-contact-email"]
     assert "hidden" in markup.elements["seller-contact-fields"]
+    assert markup.labels["line-details"] == "Beschreibung optional"
+    assert markup.elements["line-details"]["data-line"] == "details"
 
 
 @pytest.mark.parametrize(

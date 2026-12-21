@@ -733,7 +733,9 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
 
     administration = admin_routes(db, access, templates, headers)
     for prefix in ("", "/c/{company_id:uuid}"):
-        entry.include_router(administration, prefix=prefix)
-        entry.include_router(router, prefix=prefix)
-        entry.include_router(assets, prefix=prefix)
+        scoped = APIRouter(prefix=prefix, include_in_schema=False)
+        scoped.include_router(administration)
+        scoped.include_router(router)
+        scoped.include_router(assets)
+        entry.include_router(scoped)
     return entry

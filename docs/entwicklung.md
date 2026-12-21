@@ -2,6 +2,12 @@
 
 ## Lokale Befehle
 
+Dienst, Container und Anwendungstests verwenden Python 3.15 mit dem jeweils
+aktuellen Patchstand. `.sonarcloud.properties` setzt dieselbe Sprachversion
+für die automatische Analyse. Semgrep läuft separat mit Python 3.12.
+Beim Containerbau werden für Drittanbieterpakete nur vorgefertigte Wheels
+installiert. Das Wheel des Dienstes entsteht direkt aus dem Quellcode.
+
 Für die Entwicklung werden Git, Bash, tar, uv (getestet mit 0.13.7),
 just, Node.js mit npm, Gitleaks 8.30.1, Actionlint 1.7.12 und ShellCheck
 (getestet mit 0.11.0) benötigt. Für die Python-Tests muss `node` im Suchpfad
@@ -196,7 +202,7 @@ Aussteller und Schlüssel nach dem Neustart mit SQLite. Die reguläre Testsuite
 prüft das Upgrade von Revision 0004 und einen erneuten Start mit allen drei
 Datenbanken. Dafür muss der Testprozess lokale Sockets öffnen können.
 
-`just compose-check` benötigt Python 3.14, Docker mit Compose ab 2.30 und
+`just compose-check` benötigt Python 3.15, Docker mit Compose ab 2.30 und
 Zugang zu den Build-Quellen und Containerregistries. Der Test erstellt ein
 eigenes Compose-Projekt mit zufälligen Loopback-Ports, stellt einen Beleg mit
 veraPDF aus und verwendet dessen Volume beim Wechsel auf den UI-Betrieb.

@@ -15,9 +15,10 @@ def test_migration_erhaelt_aussteller_und_schluessel_beim_neustart(
 ) -> None:
     url = engine.url.render_as_string(hide_password=False)
     environment = service_environment(url, tmp_path)
-    profile_path = examples / "issuer.json"
+    profile_path = tmp_path / "issuer.json"
+    profile_path.write_bytes((examples / "issuer.json").read_bytes())
     profile = json.loads(profile_path.read_text())
-    issuer = json.loads(run_cli(tmp_path, environment, "create-issuer", str(profile_path)))
+    issuer = json.loads(run_cli(tmp_path, environment, "create-issuer", profile_path.name))
     credentials = json.loads(
         run_cli(tmp_path, environment, "create-key", issuer["issuer_id"], "--scope", "issuer:read")
     )

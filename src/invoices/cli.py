@@ -28,6 +28,7 @@ from invoices.database import (
     platform_event,
 )
 from invoices.errors import Problem
+from invoices.local_files import read_input
 from invoices.mail_contracts import SMTPChange
 from invoices.persistence import create_issuer, get_issuer
 from invoices.persistence.platforms import (
@@ -51,9 +52,7 @@ def _archive_report(issuer_id: UUID, baseline_path: Path | None) -> AuditReport:
         raise ValueError("Invalid database port")
     if parsed.get_backend_name() == "sqlite" and not Path(parsed.database or "").is_file():
         raise ArchiveError("Missing SQLite database")
-    baseline = (
-        AuditReport.model_validate_json(baseline_path.read_bytes()) if baseline_path else None
-    )
+    baseline = AuditReport.model_validate_json(read_input(baseline_path)) if baseline_path else None
     engine = engine_for(url)
     try:
         return audit_local(engine, local_archive(), issuer_id, baseline)
@@ -215,7 +214,7 @@ def main() -> None:
             return
         with Session(engine) as session, session.begin():
             if args.action == "create-issuer":
-                profile = NewIssuer.model_validate_json(args.profile.read_bytes())
+                profile = NewIssuer.model_validate_json(read_input(args.profile))
                 issuer = create_issuer(session, profile)
                 result = {"issuer_id": str(issuer.issuer_id)}
             elif args.action == "create-platform":

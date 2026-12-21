@@ -57,6 +57,9 @@ def browser_app():
 def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     assets = Path(".agents/skills/invoice-service-germany/assets").resolve()
     env = dict(os.environ, INVOICE_URL=origin, INVOICE_KEY=token, SSL_CERT_FILE=str(cert))
+    env["INVOICE_FILE_ROOT"] = str(folder)
+    for name in ("send.json", "cancellation.json"):
+        (folder / name).write_bytes((assets / name).read_bytes())
 
     def run(*args: str | Path) -> Any:
         process = subprocess.run(
@@ -127,7 +130,7 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     with Image.open(BytesIO(base64.b64decode(binaries[-1].text or "", validate=True))) as image:
         assert image.format == "JPEG" and image.size == (192, 96)
         assert not image.getexif()
-    send = ("send", identifier, assets / "send.json", "--idempotency-key", "send-1", "--confirm")
+    send = ("send", identifier, folder / "send.json", "--idempotency-key", "send-1", "--confirm")
     job = run(*send)
     assert run(*send)["id"] == job["id"]
     [delivery] = run("deliveries", identifier)
@@ -135,7 +138,7 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     cancel = (
         "cancel",
         identifier,
-        assets / "cancellation.json",
+        folder / "cancellation.json",
         "--idempotency-key",
         "cancel-1",
         "--confirm",
@@ -151,7 +154,8 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     result = run("export", "accounting", "--period", period, "--include-xml", "--output", target)
     assert result["sha256"] == sha256(target.read_bytes()).hexdigest()
     assert run("export", "history")["items"][0]["sha256"] == result["sha256"]
-    mixed = Path("examples/invoice-mixed.json").resolve()
+    mixed = folder / "invoice-mixed.json"
+    mixed.write_bytes(Path("examples/invoice-mixed.json").read_bytes())
     approval = run("preview", mixed, "--output", "mixed-preview.pdf")
     issued = run(
         "issue",

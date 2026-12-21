@@ -47,6 +47,11 @@ from invoices.issuers import IssuerView
 from invoices.service import prepare_preview
 
 
+@pytest.fixture(autouse=True)
+def cli_file_root(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(tmp_path))
+
+
 def test_operator_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -64,7 +69,9 @@ def test_operator_lifecycle(
     run("migrate")
     run("migrate")
     run("check-db")
-    issuer = json.loads(run("create-issuer", str(examples / "issuer.json")))
+    profile = tmp_path / "issuer.json"
+    profile.write_bytes((examples / "issuer.json").read_bytes())
+    issuer = json.loads(run("create-issuer", str(profile)))
     settings = json.loads(run("get-archive", issuer["issuer_id"]))
     assert settings == {"mode": "local", "version": 1, "locked": False, "s3_available": False}
     assert (
@@ -429,6 +436,54 @@ def test_vorhandene_dateien_bleiben_unveraendert(workflow_cli: CliRunner, tmp_pa
     assert target.read_bytes() == b"existing"
     assert cli.run("download", INVOICE_ID, "--format", "pdf", "--output", str(target))[0] == 2
     assert target.read_bytes() == b"existing"
+
+
+def test_eingaben_ausserhalb_des_verzeichnisses_werden_nicht_versendet(
+    workflow_cli: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowed = tmp_path / "erlaubt"
+    allowed.mkdir()
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(allowed))
+    outside = tmp_path / "privat.json"
+    outside.write_bytes(b'{"private":"SYNTHETIC_PRIVATE"}')
+    (allowed / "link.json").symlink_to(outside)
+    for source in (str(outside), "../privat.json", "link.json"):
+        code, out, err = workflow_cli.run("preview", source, "--output", "entwurf.pdf")
+        assert (code, out) == (2, "")
+        assert "SYNTHETIC_PRIVATE" not in err
+    code, out, err = workflow_cli.run(
+        "preview", "-", "--attachment", f"a1={outside}", "--output", "entwurf.pdf", stdin="{}"
+    )
+    assert (code, out) == (2, "")
+    assert "SYNTHETIC_PRIVATE" not in err
+    assert not workflow_cli.transport.connections
+
+
+@pytest.mark.parametrize("action", ["preview", "download", "export"])
+def test_ausgaben_ausserhalb_des_verzeichnisses_werden_verworfen(
+    workflow_cli: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    allowed = tmp_path / "erlaubt"
+    allowed.mkdir()
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(allowed))
+    outside = tmp_path / "privat.pdf"
+    if action == "preview":
+        args = ("preview", "-")
+        content, media = PREVIEW_PDF, "application/pdf"
+    elif action == "download":
+        args = ("download", INVOICE_ID, "--format", "pdf")
+        content, media = PDF, "application/pdf"
+    else:
+        args = ("export", "accounting", "--period", "2024")
+        content, media = b"synthetic", "application/zip"
+    workflow_cli.transport.reply(
+        content,
+        media,
+        headers={"content-digest": document_digest(content), "x-preview-fingerprint": DIGEST},
+    )
+    code, out, err = workflow_cli.run(*args, "--output", str(outside), stdin="{}")
+    assert (code, out) == (2, "")
+    assert err and not outside.exists() and not list(allowed.iterdir())
 
 
 @pytest.mark.parametrize(
