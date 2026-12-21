@@ -9,7 +9,7 @@ from invoices.local_files import new_output, open_input, read_input
 
 @pytest.fixture
 def file_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    root = tmp_path / "erlaubt"
+    root = tmp_path.resolve() / "erlaubt"
     root.mkdir()
     monkeypatch.setenv("INVOICE_FILE_ROOT", str(root))
     return root
@@ -29,6 +29,56 @@ def test_arbeitsverzeichnis_ist_standard(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.chdir(tmp_path)
     (tmp_path / "eingabe.json").write_bytes(b"{}")
     assert read_input(Path("eingabe.json")) == b"{}"
+    assert read_input(tmp_path.resolve() / "eingabe.json") == b"{}"
+
+
+@pytest.mark.parametrize("verlinkung", ["root", "vorfahr"])
+def test_verlinkte_konfiguration_ist_gesperrt(
+    file_root: Path, monkeypatch: pytest.MonkeyPatch, verlinkung: str
+) -> None:
+    actual = file_root / "real" / "wurzel"
+    actual.mkdir(parents=True)
+    (actual / "eingabe.json").write_bytes(b"synthetisch")
+    link = file_root / "verweis"
+    if verlinkung == "root":
+        link.symlink_to(actual, target_is_directory=True)
+        configured = link
+    else:
+        link.symlink_to(actual.parent, target_is_directory=True)
+        configured = link / "wurzel"
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(configured))
+    for path in (Path("eingabe.json"), configured / "eingabe.json"):
+        with pytest.raises(OSError):
+            read_input(path)
+    for path in (Path("ausgabe.pdf"), configured / "ausgabe.pdf"):
+        with pytest.raises(OSError):
+            with new_output(path) as stream:
+                stream.write(b"synthetisch")
+    assert sorted(p.name for p in actual.iterdir()) == ["eingabe.json"]
+
+
+def test_konfigurationswechsel_und_elternpfad(
+    file_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = file_root.parent / "anderes"
+    other.mkdir()
+    (file_root / "eingabe.json").write_bytes(b"erstes")
+    (other / "eingabe.json").write_bytes(b"zweites")
+    assert read_input(Path("eingabe.json")) == b"erstes"
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(other))
+    assert read_input(Path("eingabe.json")) == b"zweites"
+    with pytest.raises(OSError):
+        read_input(file_root / "eingabe.json")
+    with new_output(other / "ausgabe.pdf") as stream:
+        stream.write(b"synthetisch")
+    assert (other / "ausgabe.pdf").read_bytes() == b"synthetisch"
+    monkeypatch.setenv("INVOICE_FILE_ROOT", str(other / ".." / "erlaubt"))
+    with pytest.raises(OSError):
+        read_input(Path("eingabe.json"))
+    with pytest.raises(OSError):
+        with new_output(Path("gesperrt.pdf")):
+            pytest.fail("Elternpfad geöffnet")
+    assert not (file_root / "gesperrt.pdf").exists()
 
 
 def test_relative_konfiguration_und_fehlendes_verzeichnis_sind_verboten(

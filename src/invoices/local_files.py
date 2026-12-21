@@ -9,36 +9,36 @@ from pathlib import Path
 from typing import BinaryIO
 
 
-def _root() -> Path:
+def _root() -> Path | None:
     configured = os.environ.get("INVOICE_FILE_ROOT")
-    root = Path(configured) if configured is not None else Path.cwd()
-    if not root.is_absolute():
-        raise PermissionError("The file root must be absolute")
+    if configured is None:
+        return None
+    root = Path(configured)
+    if not root.is_absolute() or ".." in root.parts:
+        raise PermissionError("The file root must be absolute without parent traversal")
     return root
 
 
 @contextmanager
 def _parent(path: Path) -> Generator[tuple[int, str]]:
     root = _root()
-    resolved_root = root.resolve(strict=True)
+    base = root if root is not None else Path.cwd()
     if ".." in path.parts:
         raise PermissionError("Parent traversal is forbidden")
     if path.is_absolute():
         try:
-            path = path.relative_to(root)
+            path = path.relative_to(base)
         except ValueError:
-            try:
-                path = path.relative_to(resolved_root)
-            except ValueError:
-                raise PermissionError("The path is outside the file root") from None
+            raise PermissionError("The path is outside the file root") from None
     if not path.parts or path.name in ("", ".", ".."):
         raise PermissionError("A file name is required")
 
-    # Pin each directory so a concurrent symlink replacement cannot redirect access.
+    # Pin every component, including the configured root's ancestors, without following links.
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    directory = os.open(resolved_root, flags)
+    directory = os.open("/" if root is not None else ".", flags)
     try:
-        for component in path.parts[:-1]:
+        root_parts = root.parts[1:] if root is not None else ()
+        for component in (*root_parts, *path.parts[:-1]):
             child = os.open(component, flags, dir_fd=directory)
             os.close(directory)
             directory = child

@@ -67,12 +67,27 @@ def _connection() -> http.client.HTTPConnection:
     raise ClientError("INVOICE_URL erfordert HTTPS oder eine lokale Loopback-Adresse.")
 
 
+def standalone_digest(data: bytes) -> str:
+    if len(data) > MAX_BODY_BYTES:
+        raise ValueError("Invoice input exceeds the JSON size limit")
+    payload = json.loads(data.decode("utf-8"))
+    if not isinstance(payload, dict) or {"email_to", "replaces_invoice_id"} & payload.keys():
+        raise ValueError("Expected a standalone invoice without delivery or replacement fields")
+    return sha256(data).hexdigest()
+
+
 def _body(args: argparse.Namespace) -> bytes:
     if args.input == "-":
         data = sys.stdin.read(MAX_BODY_BYTES + 1).encode()
     else:
         with open_input(Path(args.input)) as stream:
             data = stream.read(MAX_BODY_BYTES + 1)
+    expected = getattr(args, "input_sha256", None)
+    if expected is not None:
+        # Validate the bytes used for this request, without reopening the approved path.
+        if standalone_digest(data) != expected:
+            raise ClientError("Die Auftragsdatei stimmt nicht mit der geprüften Eingabe überein.")
+        return data
     if len(data) > MAX_BODY_BYTES:
         raise ClientError("Die JSON-Datei ist zu groß.")
     payload = json.loads(data.decode("utf-8"))

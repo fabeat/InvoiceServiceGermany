@@ -97,6 +97,12 @@ def check_workflow(origin: str, folder: Path, cert: Path, token: str) -> None:
     payload["attachments"].append({"id": "ticket", "filename": photo.name})
     options.extend(["--attachment", f"ticket={photo}"])
     data.write_text(json.dumps(payload))
+    checked = run("check-input", "--", data)
+    assert checked == {"sha256": sha256(data.read_bytes()).hexdigest()}
+    options.extend(["--input-sha256", checked["sha256"]])
+    assert run("check-input", "--checksum-only", "--", photo) == {
+        "sha256": sha256(photo.read_bytes()).hexdigest()
+    }
     preview = run("preview", data, *options, "--output", "preview.pdf")
     assert not run("list-invoices")["items"]
     issue = (

@@ -337,7 +337,38 @@ def test_liste_und_versandverlauf(workflow_cli: CliRunner) -> None:
     )
 
 
-def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path: Path) -> None:
+@pytest.mark.parametrize("action", ["preview", "issue"])
+def test_gepruefte_eingabe_bleibt_bis_zum_senden_gebunden(
+    workflow_cli: CliRunner, tmp_path: Path, action: str
+) -> None:
+    source = tmp_path / "auftrag.json"
+    source.write_bytes(b"{}")
+    code, out, _ = workflow_cli.run("check-input", "--", str(source))
+    assert code == 0
+    approved = json.loads(out)["sha256"]
+    options = (
+        ("--output", str(tmp_path / "entwurf.pdf"))
+        if action == "preview"
+        else ("--fingerprint", DIGEST, "--idempotency-key", "synthetic", "--confirm")
+    )
+    for data in (b"{ }", b'{"replaces_invoice_id":null}', b'{"email_to":null}'):
+        source.write_bytes(data)
+        digests = [approved]
+        if data != b"{ }":
+            digests.append(hashlib.sha256(data).hexdigest())
+        for digest in digests:
+            code, out, err = workflow_cli.run(
+                action, str(source), *options, "--input-sha256", digest
+            )
+            assert code == 2 and err and not out
+    assert not workflow_cli.transport.connections
+    assert not (tmp_path / "entwurf.pdf").exists()
+
+
+@pytest.mark.parametrize("geprueft", [False, True])
+def test_vorschau_und_bestaetigte_ausstellung(
+    workflow_cli: CliRunner, tmp_path: Path, geprueft: bool
+) -> None:
     cli = workflow_cli
     source = tmp_path / "auftrag.json"
     payload = {"external_reference": "synthetisch-1", "lines": [{"description": "Prüfung"}]}
@@ -348,7 +379,8 @@ def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path:
         "application/pdf",
         headers={"content-digest": document_digest(PREVIEW_PDF), "x-preview-fingerprint": DIGEST},
     )
-    code, out, err = cli.run("preview", str(source), "--output", str(output))
+    check = ("--input-sha256", hashlib.sha256(source.read_bytes()).hexdigest()) if geprueft else ()
+    code, out, err = cli.run("preview", str(source), "--output", str(output), *check)
     assert (code, err) == (0, "")
     result = json.loads(out)
     assert result["fingerprint"] == DIGEST
@@ -369,6 +401,7 @@ def test_vorschau_und_bestaetigte_ausstellung(workflow_cli: CliRunner, tmp_path:
         "--idempotency-key",
         "synthetic-1",
         "--confirm",
+        *check,
         stdin=json.dumps(payload, ensure_ascii=False),
     )
     assert (code, json.loads(out), err) == (0, pending, "")
