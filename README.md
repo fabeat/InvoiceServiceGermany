@@ -129,7 +129,8 @@ von Schritt 2 entsteht ein weiteres Testunternehmen.
 ### Steuersätze und fachliche Grenzen
 
 Der Dienst verarbeitet inländische Leistungen in Euro mit Nettopreisen in Cent,
-Mengen in Stunden oder Stück und bis zu vier Nachkommastellen.
+Mengen in Stunden, Stück oder Tagen mit bis zu vier Nachkommastellen
+sowie Pauschalen für Festpreise oder Reisekosten.
 
 Im Ausstellerprofil lässt sich ein **Standardsteuersatz** festlegen.
 Je Position übernimmt **Wie im Profil** diese Vorgabe. Zur Auswahl stehen
@@ -142,8 +143,8 @@ mit einer Profilvorgabe von 7,8 % ergeben 1.700,00 € netto insgesamt
 **1.940,00 €**. Die [Beispielrechnung mit Steuergruppen](docs/vertraege.md#beispiel-mit-zwei-steuergruppen)
 zeigt den Rechenweg und die Rundung.
 
-Die [Regeln für Steuersätze](docs/vertraege.md#steuersätze) erläutern historische
-Sätze, feste Prozentsätze und die Grenzen der Dokumentprüfung. Die Zuordnung zum
+Die [Regeln für Steuersätze](docs/vertraege.md#steuersätze) erläutern die
+Profilvorgaben, eigene Prozentsätze und die Grenzen der Dokumentprüfung. Die Zuordnung zum
 Umsatz und die Gültigkeit im Leistungszeitraum prüft der Aussteller. Bei der
 Kleinunternehmerregelung ist die Satzauswahl gesperrt. Weitere Steuerbefreiungen,
 Nullsteuersatz und Reverse Charge werden derzeit nicht unterstützt.

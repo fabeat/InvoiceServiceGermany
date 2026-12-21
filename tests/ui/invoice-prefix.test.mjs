@@ -19,6 +19,7 @@ let instance = 0;
 async function setup(locked = false, initialTaxNumber = "22/123/45678") {
   const prefix = new Element({ name: "invoice_prefix", value: "RE", readOnly: locked });
   const name = new Element({ name: "name", value: "Beispielstudio GmbH" });
+  const contacts = ["name", "email", "phone"].map(key => new Element({ name: `contact_${key}` }));
   const category = new Element({ name: "tax_category", value: "standard" });
   const taxNumber = new Element({ name: "tax_number", value: initialTaxNumber });
   const vatId = new Element({ name: "vat_id", value: "" });
@@ -48,11 +49,12 @@ async function setup(locked = false, initialTaxNumber = "22/123/45678") {
     action: "/ui/issuer", dataset: { defaultTaxRate: "null" },
     elements: { invoice_prefix: prefix, name, tax_category: category, tax_number: taxNumber, vat_id: vatId }
   });
+  for (const contact of contacts) profile.elements[contact.name] = contact;
   profile.elements.namedItem = key => profile.elements[key];
   profile.querySelector = selector => selector === ".design-editor" ? design
     : selector === "[data-tax-rate]" ? tax : selector.includes('role="alert"') ? alert : status;
   profile.querySelectorAll = selector => selector.startsWith("[name]")
-    ? [prefix, name, category, taxNumber, vatId] : [];
+    ? [prefix, name, category, taxNumber, vatId, ...contacts] : [];
   const logo = new Element({ action: "/ui/issuer/logo", elements: { logo: { files: [{}] } } });
   logo.querySelector = () => new Element();
   logo.reset = () => {};
@@ -70,6 +72,7 @@ async function setup(locked = false, initialTaxNumber = "22/123/45678") {
     *[Symbol.iterator]() {
       yield ["invoice_prefix", prefix.value];
       yield ["name", name.value];
+      for (const contact of contacts) yield [contact.name, contact.value];
       yield ["tax_category", category.value];
       yield ["payment_terms_days", "14"];
       yield ["iban", ""];
@@ -86,7 +89,7 @@ async function setup(locked = false, initialTaxNumber = "22/123/45678") {
   await import(`../../src/invoices/ui/issuer.js?instance=${++instance}`);
   const submit = form => form.listeners.submit({ preventDefault() {}, currentTarget: form });
   return {
-    prefix, name, number, lock, alert, profile, logo, requests, submit, taxNumber, vatId,
+    prefix, name, number, lock, alert, profile, logo, requests, submit, taxNumber, vatId, contacts,
     respond(value) { response = value; }
   };
 }
@@ -212,4 +215,36 @@ test("Ein bereits gesperrtes Präfix bleibt bei anderen Profiländerungen unver�
   assert.equal(Object.hasOwn(payload, "invoice_prefix"), false);
   assert.equal(payload.name, "Neuer Beispielname");
   assert.equal(ui.prefix.readOnly, true);
+});
+
+
+test("Profilkontakt wird als Gruppe gespeichert und durch Leeren entfernt", async () => {
+  const ui = await setup();
+  const [name, email, phone] = ui.contacts;
+  name.value = "  Klara  ";
+  email.value = "team@example.org";
+  const contact = { name: "Klara", email: email.value };
+  ui.respond({ ok: true, body: { version: 2, profile: { contact, invoice_prefix: "RE" } } });
+  await ui.submit(ui.profile);
+  assert.deepEqual(JSON.parse(ui.requests[0].options.body).contact, contact);
+  assert.equal(name.value, "Klara");
+  assert.equal(phone.value, "");
+  name.value = "";
+  email.value = "";
+  ui.respond({ ok: true, body: { version: 3, profile: { invoice_prefix: "RE" } } });
+  await ui.submit(ui.profile);
+  assert.equal(JSON.parse(ui.requests[1].options.body).contact, null);
+});
+
+
+test("Fehler im Kontakt fokussiert das betroffene Profilfeld", async () => {
+  const ui = await setup();
+  const email = ui.contacts[1];
+  email.value = "team@intranet";
+  ui.respond({ ok: false, status: 422, body: {
+    code: "invalid_input", field: "body.contact.email", message: "Bitte prüfen Sie die Eingabe."
+  } });
+  await ui.submit(ui.profile);
+  assert.equal(email.focused, true);
+  assert.equal(email.value, "team@intranet");
 });

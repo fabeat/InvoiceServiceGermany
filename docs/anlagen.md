@@ -18,7 +18,7 @@ zum Einzelabruf bereit.
 Bei HEIC und HEIF versucht der Dienst die JPEG-Kodierung mit den
 Qualitätsstufen 95, 90 und 85. Falls nötig, verkleinert er die Auflösung und
 versucht diese Stufen erneut. Überschreitet die gesamte Gruppe nach der
-Konvertierung 5 MiB, wird sie abgewiesen.
+Konvertierung das eingestellte Limit, wird sie abgewiesen.
 
 Die Anlagendateien stehen je einmal als Base64 in BT-125 des XML. Es gibt
 keine zusätzlichen PDF-Dateianhänge. Die [FeRD-FAQ zu rechnungsbegründenden
@@ -184,18 +184,28 @@ Die JSON-Reihenfolge gilt auch bei abweichender Argumentreihenfolge.
 
 ## Prüfungen und Grenzen
 
-- Bis zu fünf Dateien, zusammen höchstens 5 MiB vor und nach der Konvertierung,
-  jeweils vor Base64-Kodierung. Insgesamt sind höchstens 20 Anlagenseiten
-  möglich. Das JSON bleibt auf 256 KiB begrenzt. Für den Multipart-Rahmen stehen
-  zusätzlich 32 KiB zur Verfügung. Am Reverse Proxy mindestens 6 MiB für die
-  Upload-Wege für Entwürfe, Vorschau und Ausstellung zulassen. Das fertige Rechnungs-PDF mit Anlagen darf
-  höchstens 12 MiB haben. Datenbankpakete, temporären Speicher und
-  E-Mail-Nachrichten einschließlich Transportkodierung berücksichtigen.
+- Bis zu fünf Dateien und insgesamt 20 Seiten. Standardmäßig sind zusammen
+  **10 MiB** vor und nach der Konvertierung möglich, jeweils vor Base64-Kodierung.
+  Die Umgebungsvariable `MAX_ATTACHMENT_MIB` erlaubt ganze Werte von 5 bis 20.
+  Die Oberfläche zeigt das aktuelle Limit an. Dienst und CLI nach Änderungen
+  mit demselben Wert neu starten. Vor einer Absenkung größere Entwürfe sichern
+  oder bearbeiten. Der Abruf bereits ausgestellter Originale bleibt unabhängig
+  vom aktuellen Uploadlimit.
+- Das JSON bleibt auf 256 KiB begrenzt. Für den Multipart-Rahmen stehen
+  zusätzlich 32 KiB zur Verfügung. Am Reverse Proxy für Entwürfe, Vorschau und
+  Ausstellung mindestens 1 MiB zusätzlich zur Anlagengrenze zulassen.
+  Das fertige Rechnungs-PDF darf bei 10 MiB Anlagen höchstens 22 MiB groß
+  sein. Die Grenze entspricht dem doppelten Anlagenlimit plus 2 MiB.
+  Datenbankpakete, temporären Speicher und E-Mail-Nachrichten einschließlich
+  Transportkodierung berücksichtigen.
 - Pro Bild gelten höchstens 50 Millionen Pixel und 16.384 Pixel je Kante.
   Animationen und Bildserien werden abgewiesen. AVIF wird nicht unterstützt.
 - Nur statische, unverschlüsselte PDFs verwenden. Die Strukturprüfung weist
   unter anderem Formulare, Annotationen einschließlich Links, aktive Aktionen
-  und eingebettete Dateien zurück. Ein lokaler Unterprozess prüft mit pypdf und
+  und eingebettete Dateien zurück. Strukturangaben zu Überschriften,
+  Zeilen- und Spaltenspannen einer getaggten Tabelle sind zulässig.
+  Bei einer Ablehnung zeigt die Oberfläche die betroffene Anlagennummer
+  und, soweit erkannt, den Grund. Ein lokaler Unterprozess prüft mit pypdf und
   rendert mit PDFium. Laufzeit und Rastergröße sind begrenzt.
   Betriebssystemlimits sind plattformabhängig. Das ist keine Garantie für
   Schadsoftwarefreiheit. Den Dienst mit minimalen Rechten und begrenzten

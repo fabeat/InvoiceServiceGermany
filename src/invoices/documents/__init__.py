@@ -10,9 +10,10 @@ from unicodedata import bidirectional, category, normalize
 
 import typst
 
-from invoices.contracts import IssuanceSnapshot, Preview
+from invoices.contracts import Contact, IssuanceSnapshot, Preview
 from invoices.documents.annex import render_pages
 from invoices.documents.fonts import plain_fonts
+from invoices.documents.units import display_quantity, quantity_unit_label
 
 __all__ = [
     "DocumentRenderError",
@@ -30,6 +31,7 @@ _TEMPLATES = {
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
         _DIRECTORY / "tax.typ",
+        _DIRECTORY / "contacts.typ",
         _DIRECTORY / "annex.typ",
     ),
     "modern": (
@@ -38,6 +40,7 @@ _TEMPLATES = {
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
         _DIRECTORY / "tax.typ",
+        _DIRECTORY / "contacts.typ",
         _DIRECTORY / "annex.typ",
     ),
     "plain": (
@@ -46,6 +49,7 @@ _TEMPLATES = {
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
         _DIRECTORY / "tax.typ",
+        _DIRECTORY / "contacts.typ",
         _DIRECTORY / "annex.typ",
     ),
     "minimal": (
@@ -54,6 +58,7 @@ _TEMPLATES = {
         _DIRECTORY / "palette.typ",
         _DIRECTORY / "position.typ",
         _DIRECTORY / "tax.typ",
+        _DIRECTORY / "contacts.typ",
         _DIRECTORY / "annex.typ",
     ),
 }
@@ -111,6 +116,19 @@ def _position_text(value: str) -> str:
     return value
 
 
+def _contact_data(contact: Contact | None) -> dict[str, str | None] | None:
+    if contact is None:
+        return None
+    return {
+        key: _position_text(value) if value is not None else None
+        for key, value in (
+            ("name", contact.name),
+            ("email", contact.email),
+            ("phone", contact.phone),
+        )
+    }
+
+
 def _payload(preview: Preview) -> dict[str, Any]:
     issuer = preview.issuer.profile
     customer = preview.request.customer
@@ -120,6 +138,8 @@ def _payload(preview: Preview) -> dict[str, Any]:
     original = issued.original if issued else None
     return {
         "accent": preview.request.template.accent,
+        "seller_contact": _contact_data(preview.seller_contact),
+        "buyer_contact": _contact_data(customer.contact),
         "number": _breakable(issued.number) if issued else None,
         "original": {
             "number": _breakable(original.number),
@@ -153,8 +173,9 @@ def _payload(preview: Preview) -> dict[str, Any]:
             {
                 "description": _position_text(line.description),
                 "details": _position_text(line.details) if line.details is not None else None,
-                "quantity": line.quantity.replace(".", ",")
-                + (" Std." if line.unit == "HUR" else " Stk."),
+                "quantity": display_quantity(line.unit, line.quantity)
+                + " "
+                + quantity_unit_label(line.unit, line.quantity),
                 "unit_price": _money(line.unit_net_cents),
                 "net": _money(net),
                 "rate": rate.replace(".", ","),

@@ -34,6 +34,16 @@
         <div class="field"><label for="issuer-postal">Postleitzahl</label><input id="issuer-postal" name="postal_code" value="{{ issuer.postal_code }}" required pattern="[0-9]{5}" maxlength="5" inputmode="numeric"></div>
         <div class="field"><label for="issuer-city">Ort</label><input id="issuer-city" name="city" value="{{ issuer.city }}" required maxlength="160"></div>
       </div>
+      <div class="panel-heading"><div><h2>Kontakt für Rückfragen <span class="optional">optional</span></h2>
+        <p>Diese Angaben erscheinen auf neuen Rechnungen. Sie können sie pro Beleg ändern oder ausblenden.</p></div></div>
+      <div class="form-grid">
+        {% for key, label, type, limit in [('name', 'Ansprechpartner', 'text', 160), ('email', 'E-Mail', 'email', 254), ('phone', 'Telefon', 'tel', 160)] %}
+        <div class="field{% if key == 'name' %} span-all{% endif %}">
+          <label for="issuer-contact-{{ key }}">{{ label }}</label>
+          <input id="issuer-contact-{{ key }}" name="contact_{{ key }}" type="{{ type }}" maxlength="{{ limit }}" value="{{ (issuer.contact[key] or '') if issuer.contact|default(none) else '' }}">
+        </div>
+        {% endfor %}
+      </div>
       <div class="panel-heading"><h2>Steuern und Zahlung</h2></div>
       <div class="form-grid">
         <div class="field"><label for="issuer-tax">Steuernummer <span class="optional">optional</span></label><input id="issuer-tax" name="tax_number" value="{{ issuer.tax_number or '' }}" maxlength="18" aria-describedby="issuer-tax-help"><small id="issuer-tax-help" class="field-help">Steuernummer des Unternehmens im Format des Finanzamts, z. B. 22/123/45678. Ohne Schrägstriche sind 10 oder 13 Ziffern möglich. Keine persönliche Steuer-ID.</small></div>

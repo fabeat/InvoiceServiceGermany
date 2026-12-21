@@ -7,7 +7,7 @@ import pytest
 
 from invoices.contracts import CalculatedInvoice, InvoiceRequest, Issuer, ServicePeriod, TaxGroup
 from invoices.domain import calculate
-from invoices.domain.calculation import TAX_RULE_REVISION, InvalidLines, UnsupportedPeriod
+from invoices.domain.calculation import TAX_RULE_REVISION, InvalidLines
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -115,42 +115,19 @@ def test_grosse_mengen_sind_exakt_auch_bei_fremdem_dezimalkontext(
 
 
 @pytest.mark.parametrize(
-    ("start", "end", "tax"),
-    [
-        ("2020-06-30", "2020-06-30", 60800),
-        ("2020-07-01", "2020-12-31", 51200),
-        ("2021-01-01", "2021-01-31", 60800),
-    ],
-)
-def test_period_rate(auftrag, aussteller, start, end, tax):
-    period = ServicePeriod.model_validate({"start": start, "end": end})
-    assert (
-        calculate(auftrag.model_copy(update={"service_period": period}), aussteller).tax_cents
-        == tax
-    )
-
-
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [("2020-06-30", "2020-07-02"), ("2020-12-31", "2021-01-01"), ("2000-01-01", "2000-01-31")],
-)
-def test_unresolved_tax_period(auftrag, aussteller, start, end):
-    period = ServicePeriod.model_validate({"start": start, "end": end})
-    with pytest.raises(ValueError):
-        calculate(auftrag.model_copy(update={"service_period": period}), aussteller)
-
-
-@pytest.mark.parametrize(
     ("start", "end", "standard", "reduced"),
     [
+        ("2000-01-01", "2000-01-31", 19, 7),
+        ("2006-12-31", "2007-01-01", 19, 7),
         ("2007-01-01", "2007-01-01", 19, 7),
         ("2020-06-30", "2020-06-30", 19, 7),
-        ("2020-07-01", "2020-12-31", 16, 5),
-        ("2020-12-31", "2020-12-31", 16, 5),
+        ("2020-06-30", "2020-07-01", 19, 7),
+        ("2020-07-01", "2020-12-31", 19, 7),
+        ("2020-12-31", "2021-01-01", 19, 7),
         ("2021-01-01", "2021-01-01", 19, 7),
     ],
 )
-def test_automatische_saetze_folgen_dem_leistungszeitraum(
+def test_automatische_saetze_sind_unabhaengig_vom_leistungszeitraum(
     auftrag, aussteller, start, end, standard, reduced
 ):
     periode = ServicePeriod.model_validate({"start": start, "end": end})
@@ -167,31 +144,17 @@ def test_automatische_saetze_folgen_dem_leistungszeitraum(
         )
 
 
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [
-        ("2006-12-31", "2007-01-01"),
-        ("2020-06-30", "2020-07-01"),
-        ("2020-12-31", "2021-01-01"),
-    ],
-)
-def test_automatische_saetze_lassen_zeitraumgrenzen_nicht_zu(auftrag, aussteller, start, end):
-    periode = ServicePeriod.model_validate({"start": start, "end": end})
-    position = auftrag.lines[0].model_copy(update={"tax_rate": "reduced"})
-    with pytest.raises(UnsupportedPeriod):
-        calculate(
-            auftrag.model_copy(update={"service_period": periode, "lines": [position]}), aussteller
-        )
-
-
-def test_fester_satz_benoetigt_keine_automatische_zeitraumwahl(auftrag, aussteller):
+@pytest.mark.parametrize(("satz", "steuer"), [("16", 51200), ("5", 16000), ("8.25", 26400)])
+def test_feste_saetze_bleiben_auch_ueber_zeitraumgrenzen_unveraendert(
+    auftrag, aussteller, satz, steuer
+):
     periode = ServicePeriod.model_validate({"start": "2020-06-30", "end": "2020-07-01"})
-    position = auftrag.lines[0].model_copy(update={"tax_rate": "8.25"})
+    position = auftrag.lines[0].model_copy(update={"tax_rate": satz})
     ergebnis = calculate(
         auftrag.model_copy(update={"service_period": periode, "lines": [position]}), aussteller
     )
-    assert ergebnis.tax_rate_percent == "8.25"
-    assert ergebnis.tax_cents == 26400
+    assert str(ergebnis.tax_rate_percent) == satz
+    assert ergebnis.tax_cents == steuer
 
 
 def test_positionssatz_hat_vorrang_vor_profil_und_standard(auftrag, aussteller):
@@ -285,7 +248,7 @@ def test_gruppenrundung_ist_unabhaengig_vom_dezimalkontext(auftrag, aussteller):
         TaxGroup(rate_percent="7.8", net_cents=11, tax_cents=1),
     )
     assert ergebnis.tax_cents == 2
-    assert TAX_RULE_REVISION == "de-2"
+    assert TAX_RULE_REVISION == "de-3"
 
 
 @pytest.mark.parametrize(

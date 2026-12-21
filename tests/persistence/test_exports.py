@@ -177,6 +177,52 @@ def test_storno_und_neuausstellung_behalten_betraege_und_uebergreifende_bezuege(
     assert rechnung.related_number is None
 
 
+@pytest.mark.parametrize(
+    ("rules", "period", "default", "expected"),
+    [
+        ("Factur-X 1.09.2 EN16931", "2020-07-01", None, "16"),
+        ("classic / tax de-1", "2020-07-01", None, "16"),
+        ("classic / tax de-2", "2020-07-01", "reduced", "5"),
+        ("classic / tax de-2", "2021-01-01", "reduced", "7"),
+        ("classic / tax de-3", "2020-07-01", "reduced", "7"),
+    ],
+)
+def test_archivpruefung_verwendet_die_regeln_des_originals(
+    engine, aussteller, rules, period, default, expected
+):
+    issuer, _ = aussteller
+    issuer = issuer.model_copy(
+        update={"profile": issuer.profile.model_copy(update={"default_tax_rate": default})}
+    )
+    data = InvoiceRequest.model_validate_json((EXAMPLES / "invoice.json").read_text())
+    line = data.lines[0]
+    request = data.model_copy(
+        update={
+            "service_period": ServicePeriod.model_validate({"start": period, "end": period}),
+            "lines": [line, line.model_copy(update={"tax_rate": "8.25"})],
+        }
+    )
+    fixed = request.model_copy(
+        update={"lines": [line.model_copy(update={"tax_rate": expected}), request.lines[1]]}
+    )
+    with Session(engine) as session, session.begin():
+        row = _beleg(session, issuer, date(2026, 3, 1), "RE-2026-000001", auftrag=request)
+        row.rules = rules
+        saved = IssuanceSnapshot.model_validate_json(row.snapshot)
+        row.snapshot = (
+            saved.model_copy(update={"totals": calculate(fixed, issuer.profile)})
+            .model_dump_json()
+            .encode()
+        )
+        credit = _beleg(session, issuer, date(2026, 3, 2), "RE-2026-000002", original=row)
+        credit.rules = "classic / tax de-3"
+    result = select_entries(engine, issuer.issuer_id, date(2026, 3, 1), date(2026, 3, 31))
+    assert not result.issues
+    original, reversal = result.entries
+    assert original.totals.rates == (expected, "8.25")
+    assert reversal.info.tax_cents == -original.info.tax_cents
+
+
 def test_steuer_und_positionen_werden_aus_dem_belegstand_berechnet(
     engine: Engine, aussteller: tuple[IssuerSnapshot, IssuerSnapshot]
 ) -> None:
@@ -192,7 +238,7 @@ def test_steuer_und_positionen_werden_aus_dem_belegstand_berechnet(
         }
     )
     alt = auftrag.model_copy(
-        update={"service_period": ServicePeriod(start=date(2020, 7, 1), end=date(2020, 7, 31))}
+        update={"lines": [line.model_copy(update={"tax_rate": "16"}) for line in auftrag.lines]}
     )
     with Session(engine) as session, session.begin():
         _beleg(session, erster, date(2026, 3, 1), "RE-2026-000001", auftrag=alt)
@@ -215,6 +261,7 @@ def test_steuer_und_positionen_werden_aus_dem_belegstand_berechnet(
         )
         grenze = _beleg(session, erster, date(2026, 3, 5), "RE-2026-000005", auftrag=auftrag)
         stand = IssuanceSnapshot.model_validate_json(grenze.snapshot)
+        grenze.rules = "classic-1 / tax de-2"
         unklar = ServicePeriod(start=date(2020, 6, 30), end=date(2020, 7, 1))
         grenze.snapshot = (
             stand.model_copy(

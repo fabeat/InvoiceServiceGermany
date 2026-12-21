@@ -6,12 +6,13 @@ import json
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import cache, wraps
 from io import BytesIO
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
+from uuid import UUID
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
@@ -26,10 +27,13 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from invoices.api import create_app
-from invoices.contracts import Issuer
+from invoices.archive import LocalArchive
+from invoices.archive_settings import freeze_archive
+from invoices.contracts import IssuanceSnapshot, Issuer
 from invoices.database import SCOPES, issue_key
 from invoices.documents.validation import check_xml
-from invoices.persistence import create_issuer
+from invoices.persistence import Invoice, create_issuer
+from invoices.persistence.billing import Counter
 from invoices.persistence.receipts import ArchiveReceipt
 
 
@@ -1021,3 +1025,82 @@ def test_buchhaltung_verschluesseltes_s3_original_und_schluesselverlust(
     ]
     assert all(item["count"] == 1 and item["include_xml"] for item in history)
     assert len(state.puts) == 1 and not root.exists()
+
+
+def test_altbeleg_nach_update_archivieren_und_unveraendert_abrufen(
+    s3_api, engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Frozen synthetic output from 00bc1860, before contacts and DAY, stopped
+    # after validation. Never rebuild this fixture with the current renderer.
+    client, _, _, state, root = s3_api
+    fixtures = Path(__file__).with_name("fixtures")
+    row = json.loads((fixtures / "legacy.json").read_bytes())
+    pdf = (fixtures / "legacy.pdf").read_bytes()
+    snapshot = row.pop("snapshot").encode()
+    saved = IssuanceSnapshot.model_validate_json(snapshot)
+    assert saved.model_dump_json().encode() == snapshot
+    assert hashlib.sha256(pdf).hexdigest() == row["digest"]
+    issuer_id = saved.issuer.issuer_id
+    with monkeypatch.context() as patch, Session(engine) as session, session.begin():
+        patch.setattr("invoices.persistence.issuers.uuid4", lambda: issuer_id)
+        create_issuer(session, saved.issuer.profile)
+        token = issue_key(session, issuer_id, SCOPES)
+    assert _select(client, token).status_code == 200
+    invoice_id = row.pop("id")
+    with Session(engine) as session, session.begin():
+        assert freeze_archive(session, issuer_id, LocalArchive(root))
+        session.add(Counter(issuer_id=issuer_id, year=saved.issue_date.year, value=1))
+        session.add(
+            Invoice(
+                issuer_id=issuer_id,
+                id=UUID(invoice_id),
+                operation_key=row.pop("operation_digest"),
+                issue_date=saved.issue_date,
+                number=saved.number,
+                reference=saved.request.external_reference,
+                status="archive_pending",
+                link_active=1,
+                snapshot=snapshot,
+                pdf=pdf,
+                **row,
+            )
+        )
+    request = json.loads(snapshot)["request"]
+    for _ in range(2):
+        retry = _issue(client, token, request)
+        assert retry.status_code == 200, retry.text
+        assert retry.json()["status"] == "issued" and retry.json()["id"] == invoice_id
+        assert retry.json()["tax_cents"] == 51200
+    assert len(state.puts) == 1
+    assert state.puts[0]["ObjectLockRetainUntilDate"] == datetime(2035, 1, 1, tzinfo=UTC)
+    original, xml = _download(client, token, invoice_id)
+    assert original == pdf and b"DefinedTradeContact" not in xml
+    assert _settings(client, token)["locked"]
+    headers = _headers(token) | {"X-Issuer-Version": "1"}
+    profile = client.patch("/v1/issuer", headers=headers, json={"contact": {"name": "Klara"}})
+    assert profile.status_code == 200, profile.text
+    monkeypatch.setattr("invoices.routes.berlin_today", lambda: date(2026, 12, 22))
+    request["lines"][0]["unit"] = "DAY"
+    new = _issue(client, token, request, "new")
+    assert new.status_code == 200 and new.json()["number"] == "RE-2026-000002"
+    assert new.json()["tax_cents"] == 60800
+    assert b"Klara" in _download(client, token, new.json()["id"])[1]
+    assert _download(client, token, invoice_id) == (pdf, xml)
+    assert len(state.puts) == 2 and len(state.objects) == 2
+    credit = client.post(
+        f"/v1/invoices/{invoice_id}/cancellations",
+        headers=_headers(token, "cancel-old"),
+        json={"reason": "Korrektur"},
+    )
+    assert credit.status_code == 200, credit.text
+    assert credit.json()["tax_cents"] == -51200
+    assert _download(client, token, invoice_id) == (pdf, xml)
+    export = client.get(
+        "/v1/exports/accounting",
+        headers=_headers(token),
+        params={"period": "2026-12", "include_xml": "true"},
+    )
+    assert export.status_code == 200, export.text
+    with ZipFile(BytesIO(export.content)) as archive:
+        assert archive.read(f"Rechnungen/{saved.number}.pdf") == pdf
+        assert archive.read(f"XML/{saved.number}.xml") == xml

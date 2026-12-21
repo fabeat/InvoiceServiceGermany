@@ -28,7 +28,7 @@ def _prepare_attachments(request: InvoiceRequest) -> InvoiceRequest:
             item = item.prepared_image(content, page)
         remaining -= len(item.content)
         if remaining < 0:
-            raise AttachmentError
+            raise AttachmentError(reason="converted")
         prepared.append(item)
     return request.model_copy(update={"attachments": prepared})
 

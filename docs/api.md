@@ -28,7 +28,7 @@ Rechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.
 JSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.
 Das Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID
 gehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.
-Bis zu fünf Dateien, zusammen 5 MiB und 20 Seiten, sind möglich.
+Bis zu fünf Dateien und 20 Seiten sind möglich. Insgesamt gelten standardmäßig 10 MiB vor und nach der Konvertierung. Die Installation kann mit MAX_ATTACHMENT_MIB eine Grenze von 5 bis 20 MiB setzen.
 PDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.
 
 Fehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`
@@ -102,7 +102,7 @@ Zum Ausprobieren ein separates Testunternehmen verwenden.
   - [GET /v1/issuers/{external_id}/smtp](#operation-51) · SMTP-Einstellungen lesen
   - [PUT /v1/issuers/{external_id}/smtp](#operation-52) · SMTP-Einstellungen ändern
 - **Modelle**
-  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`DraftInput`](#modell-DraftInput) · [`DraftPage`](#modell-DraftPage) · [`DraftSummary`](#modell-DraftSummary) · [`DraftUpdate`](#modell-DraftUpdate) · [`DraftVersion`](#modell-DraftVersion) · [`DraftView`](#modell-DraftView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template) · [`Version`](#modell-Version)
+  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Contact`](#modell-Contact) · [`ContactLabel`](#modell-ContactLabel) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`DraftInput`](#modell-DraftInput) · [`DraftPage`](#modell-DraftPage) · [`DraftSummary`](#modell-DraftSummary) · [`DraftUpdate`](#modell-DraftUpdate) · [`DraftVersion`](#modell-DraftVersion) · [`DraftView`](#modell-DraftView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template) · [`Version`](#modell-Version)
 
 ## Archivierung
 
@@ -2760,6 +2760,30 @@ Weitere Felder sind nicht erlaubt.
 
 Weitere Felder sind nicht erlaubt.
 
+<a id="modell-Contact"></a>
+
+### `Contact`
+
+Mindestens eine Angabe ist erforderlich. Ohne Kontakt das gesamte Feld weglassen oder null übergeben.
+
+| Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
+| --- | --- | --- | --- | --- | --- |
+| `email` | [`Mailbox`](#modell-Mailbox) | Nein | Ja | Kontaktadresse auf dem Beleg. Löst keinen Versand aus. | Beispiel `"anna@example.org"` |
+| `name` | [`ContactLabel`](#modell-ContactLabel) | Nein | Ja | Name der Ansprechperson. | Beispiel `"Anna Beispiel"` |
+| `phone` | [`ContactLabel`](#modell-ContactLabel) | Nein | Ja | Telefonnummer für Rückfragen. | Beispiel `"+49 30 123456"` |
+
+Weitere Felder sind nicht erlaubt.
+
+<a id="modell-ContactLabel"></a>
+
+### `ContactLabel`
+
+1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern.
+
+Typ `string`
+
+Vorgaben Mindestlänge `1` · Muster im OpenAPI-Vertrag
+
 <a id="modell-Customer"></a>
 
 ### `Customer`
@@ -2768,6 +2792,7 @@ Weitere Felder sind nicht erlaubt.
 | --- | --- | --- | --- | --- | --- |
 | `capacity` | `string` | Ja | Nein | Eigenschaft des Rechnungsempfängers als Unternehmen oder Privatperson. | Erlaubt `"business"`, `"private"` · Beispiel `"business"` |
 | `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
+| `contact` | [`Contact`](#modell-Contact) | Nein | Ja | Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse. | – |
 | `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |
 | `name` | [`Label`](#modell-Label) | Ja | Nein | Name oder Firma des Beteiligten. | Beispiel `"Musterfirma GmbH"` |
 | `postal_code` | `string` | Ja | Nein | Fünfstellige deutsche Postleitzahl. | Muster `^[0-9]{5}$` · Beispiel `"10115"` |
@@ -2962,8 +2987,8 @@ Weitere Felder sind nicht erlaubt.
 | `details` | [`LineDetails`](#modell-LineDetails) | Nein | Ja | Optionale Ergänzung zur Bezeichnung, bis zu 500 Zeichen und höchstens acht Eingabezeilen. | Beispiel `"Import von Bestandsdaten\nAbgleich mit dem Kundenportal"` |
 | `quantity` | `string` | Ja | Nein | Positive Dezimalmenge als Zeichenfolge mit höchstens vier Nachkommastellen und Punkt als Dezimaltrennzeichen. | Höchstlänge `11` · Muster im OpenAPI-Vertrag · Beispiel `"32"` |
 | `tax_category` | [`TaxCategory`](#modell-TaxCategory) | Ja | Nein | Steuerkategorie der Position. Sie muss zum Ausstellerprofil passen. | Beispiel `"standard"` |
-| `tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard und reduced folgen dem Leistungszeitraum. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben. | Beispiel `"reduced"`, `"5.5"`, `"7.8"` |
-| `unit` | `string` | Ja | Nein | Einheit der Menge als Code für Stunden (HUR) oder Stück (C62). | Erlaubt `"HUR"`, `"C62"` · Beispiel `"HUR"` |
+| `tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard steht für 19 %, reduced für 7 %. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben. | Beispiel `"reduced"`, `"5.5"`, `"7.8"` |
+| `unit` | `string` | Ja | Nein | Einheit der Menge als Code für Stunden (HUR), Stück (C62), Tage (DAY) oder Pauschale (LS, immer Menge 1). | Erlaubt `"HUR"`, `"C62"`, `"DAY"`, `"LS"` · Beispiel `"HUR"`, `"DAY"`, `"LS"` |
 | `unit_net_cents` | `integer` | Ja | Nein | Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen. | Minimum `1.0` · Maximum `999999999.0` · Beispiel `10000` |
 
 Weitere Felder sind nicht erlaubt.
@@ -2992,7 +3017,8 @@ Weitere Felder sind nicht erlaubt.
 | `lines` | Liste von [`InvoiceLine`](#modell-InvoiceLine) | Ja | Nein | Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge. | Min. Einträge `1` · Max. Einträge `100` |
 | `payment_terms_days` | `integer` | Nein | Ja | Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers. | Minimum `0.0` · Maximum `365.0` · Beispiel `14` |
 | `schema_version` | `string` | Ja | Nein | Version des Auftragsformats. | Festwert `"1"` · Beispiel `"1"` |
-| `service_period` | [`ServicePeriod`](#modell-ServicePeriod) | Ja | Nein | Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes. | – |
+| `seller_contact` | [`Contact`](#modell-Contact) oder `string` | Nein | Ja | Ohne Angabe oder bei null gilt der Profilkontakt. Ein Objekt ersetzt ihn vollständig für diesen Beleg. Der Wert none blendet ihn aus. | Festwert `"none"` |
+| `service_period` | [`ServicePeriod`](#modell-ServicePeriod) | Ja | Nein | Zeitraum der abgerechneten Leistung. Der Steuersatz ist unabhängig vom Zeitraum. | – |
 | `template` | [`Template`](#modell-Template) | Nein | Nein | Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers. | – |
 
 Weitere Felder sind nicht erlaubt.
@@ -3014,7 +3040,7 @@ Weitere Felder sind nicht erlaubt.
 | `original_id` | `string` (`uuid`) | Ja | Ja | ID des Originalbelegs, wenn dieser Beleg ein Vollstorno ist. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
 | `reference` | `string` | Ja | Ja | Optionale externe Referenz aus dem Auftrag. | Beispiel `"example-2026-11"` |
 | `replaces_invoice_id` | `string` (`uuid`) | Ja | Ja | ID des durch diese Neuausstellung ersetzten Originalbelegs, sofern angegeben. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
-| `rules` | `string` | Ja | Nein | Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln. | Beispiel `"classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-2"` |
+| `rules` | `string` | Ja | Nein | Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln. | Beispiel `"classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-3"` |
 | `sha256` | `string` | Ja | Ja | Gespeicherte SHA-256-Prüfsumme des Original-PDF als Hexadezimalwert, sofern vorhanden. | Beispiel `"0000000000000000000000000000000000000000000000000000000000000000"` |
 | `status` | `string` | Ja | Nein | Bearbeitungsstatus des Belegs. Bei aktiver Archivierung folgt auf archive_pending die Freigabe als issued. | Beispiel `"issued"` |
 | `tax_cents` | `integer` | Ja | Nein | Steuersumme in ganzen Eurocent. Beim Vollstorno ist der Betrag negativ oder null. | Beispiel `60800` |
@@ -3036,7 +3062,8 @@ Weitere Felder sind nicht erlaubt.
 | `payment_terms_days` | `integer` | Nein | Ja | Optionale Zahlungsfrist in Kalendertagen ab Rechnungsdatum. Ohne Angabe gilt die Vorgabe des Ausstellers. | Minimum `0.0` · Maximum `365.0` · Beispiel `14` |
 | `replaces_invoice_id` | `string` (`uuid`) | Nein | Ja | Optionale ID des zuvor vollständig stornierten Originalbelegs, den die neue Rechnung ersetzt. | Beispiel `"00000000-0000-4000-8000-000000000001"` |
 | `schema_version` | `string` | Ja | Nein | Version des Auftragsformats. | Festwert `"1"` · Beispiel `"1"` |
-| `service_period` | [`ServicePeriod`](#modell-ServicePeriod) | Ja | Nein | Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes. | – |
+| `seller_contact` | [`Contact`](#modell-Contact) oder `string` | Nein | Ja | Ohne Angabe oder bei null gilt der Profilkontakt. Ein Objekt ersetzt ihn vollständig für diesen Beleg. Der Wert none blendet ihn aus. | Festwert `"none"` |
+| `service_period` | [`ServicePeriod`](#modell-ServicePeriod) | Ja | Nein | Zeitraum der abgerechneten Leistung. Der Steuersatz ist unabhängig vom Zeitraum. | – |
 | `template` | [`Template`](#modell-Template) | Nein | Nein | Optionale Auswahl von Vorlage und Akzent für diesen Beleg. Ohne Angabe gilt die Vorgabe des Ausstellers. | – |
 
 Weitere Felder sind nicht erlaubt.
@@ -3048,8 +3075,9 @@ Weitere Felder sind nicht erlaubt.
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
+| `contact` | [`Contact`](#modell-Contact) | Nein | Ja | Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse. | – |
 | `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |
-| `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard. | Beispiel `"standard"`, `"reduced"`, `"7.8"` |
+| `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe bei ausgewiesener Umsatzsteuer. standard steht für 19 %, reduced für 7 %. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard. | Beispiel `"standard"`, `"reduced"`, `"7.8"` |
 | `default_template` | [`Template`](#modell-Template) | Nein | Ja | Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage. | – |
 | `iban` | `string` | Nein | Ja | Optionale deutsche IBAN des Ausstellers ohne Leerzeichen. | Muster `^DE[0-9]{20}$` |
 | `invoice_prefix` | `string` | Nein | Nein | Präfix der Rechnungsnummer, 1 bis 12 Zeichen. Beginnt mit A–Z, danach auch Ziffern und einzelne Bindestriche zwischen Zeichen. Ab der ersten Nummernvergabe dauerhaft gesperrt. | Mindestlänge `1` · Höchstlänge `12` · Standard `"RE"` · Muster `^[A-Z](?:[A-Z0-9]\|-(?=[A-Z0-9])){0,11}(?![\s\S])` · Beispiel `"RE"`, `"FG-RE"` |
@@ -3070,6 +3098,7 @@ Weitere Felder sind nicht erlaubt.
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `city` | `string` | Nein | Nein | Neuer Ort des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Hamburg"` |
+| `contact` | [`Contact`](#modell-Contact) | Nein | Ja | Profilkontakt vollständig ersetzen oder mit null entfernen. | – |
 | `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe für neue Positionen bei Regelbesteuerung. standard, reduced oder fester Prozentsatz als Dezimaltext. null entfernt die Vorgabe. | Beispiel `"7.8"` |
 | `default_template` | [`Template`](#modell-Template) | Nein | Ja | Neue vollständige Gestaltungsvorgabe für Belege. null setzt die Vorgabe auf Klassisch mit Vorlagenfarben zurück. | – |
 | `iban` | `string` | Nein | Ja | Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. Die Prüfziffer wird geprüft. | Muster im OpenAPI-Vertrag |
@@ -3139,8 +3168,9 @@ Vorgaben Höchstlänge `254` · Muster im OpenAPI-Vertrag
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
 | `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
+| `contact` | [`Contact`](#modell-Contact) | Nein | Ja | Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse. | – |
 | `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |
-| `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard. | Beispiel `"standard"`, `"reduced"`, `"7.8"` |
+| `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe bei ausgewiesener Umsatzsteuer. standard steht für 19 %, reduced für 7 %. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard. | Beispiel `"standard"`, `"reduced"`, `"7.8"` |
 | `default_template` | [`Template`](#modell-Template) | Nein | Ja | Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage. | – |
 | `external_id` | `string` | Ja | Nein | Dauerhafte Kennung innerhalb dieser Plattform. Kleinbuchstaben, Ziffern, Bindestrich oder Unterstrich, zuerst Buchstabe oder Ziffer. | Muster `^[a-z0-9][a-z0-9_-]{0,63}$` · Beispiel `"firm_123"` |
 | `iban` | `string` | Nein | Ja | Optionale deutsche IBAN des Ausstellers ohne Leerzeichen. | Muster `^DE[0-9]{20}$` |

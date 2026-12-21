@@ -58,6 +58,97 @@
       "title": "Attachment",
       "type": "object"
     },
+    "Contact": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        {
+          "properties": {
+            "email": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email"
+          ]
+        },
+        {
+          "properties": {
+            "phone": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "phone"
+          ]
+        }
+      ],
+      "description": "Mindestens eine Angabe ist erforderlich. Ohne Kontakt das gesamte Feld weglassen oder null übergeben.",
+      "properties": {
+        "email": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mailbox"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Kontaktadresse auf dem Beleg. Löst keinen Versand aus.",
+          "examples": [
+            "anna@example.org"
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContactLabel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name der Ansprechperson.",
+          "examples": [
+            "Anna Beispiel"
+          ]
+        },
+        "phone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContactLabel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Telefonnummer für Rückfragen.",
+          "examples": [
+            "+49 30 123456"
+          ]
+        }
+      },
+      "title": "Contact",
+      "type": "object"
+    },
+    "ContactLabel": {
+      "description": "1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern.",
+      "minLength": 1,
+      "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]{0,158}(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069])?[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
+      "type": "string"
+    },
     "Customer": {
       "additionalProperties": false,
       "properties": {
@@ -79,6 +170,18 @@
           "examples": [
             "Berlin"
           ]
+        },
+        "contact": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Contact"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse."
         },
         "country": {
           "const": "DE",
@@ -126,6 +229,13 @@
     },
     "InvoiceLine": {
       "additionalProperties": false,
+      "if": {
+        "properties": {
+          "unit": {
+            "const": "LS"
+          }
+        }
+      },
       "properties": {
         "description": {
           "$ref": "#/$defs/Label",
@@ -176,7 +286,7 @@
             }
           ],
           "default": null,
-          "description": "Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard und reduced folgen dem Leistungszeitraum. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
+          "description": "Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard steht für 19 %, reduced für 7 %. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
           "examples": [
             "reduced",
             "5.5",
@@ -184,13 +294,17 @@
           ]
         },
         "unit": {
-          "description": "Einheit der Menge als Code für Stunden (HUR) oder Stück (C62).",
+          "description": "Einheit der Menge als Code für Stunden (HUR), Stück (C62), Tage (DAY) oder Pauschale (LS, immer Menge 1).",
           "enum": [
             "HUR",
-            "C62"
+            "C62",
+            "DAY",
+            "LS"
           ],
           "examples": [
-            "HUR"
+            "HUR",
+            "DAY",
+            "LS"
           ],
           "title": "Unit",
           "type": "string"
@@ -213,6 +327,13 @@
         "unit_net_cents",
         "tax_category"
       ],
+      "then": {
+        "properties": {
+          "quantity": {
+            "pattern": "^1(?:[.]0{1,4})?$"
+          }
+        }
+      },
       "title": "InvoiceLine",
       "type": "object"
     },
@@ -226,6 +347,11 @@
       "maxLength": 500,
       "minLength": 1,
       "pattern": "^(?=[\\s\\S]*\\S)[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]*(?:\\n[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]*){0,7}(?![\\s\\S])",
+      "type": "string"
+    },
+    "Mailbox": {
+      "maxLength": 254,
+      "pattern": "^[A-Za-z0-9_+%-]+(\\.[A-Za-z0-9_+%-]+)*@([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}(?![\\s\\S])",
       "type": "string"
     },
     "ServicePeriod": {
@@ -382,9 +508,26 @@
       "title": "Schema Version",
       "type": "string"
     },
+    "seller_contact": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Contact"
+        },
+        {
+          "const": "none",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Ohne Angabe oder bei null gilt der Profilkontakt. Ein Objekt ersetzt ihn vollständig für diesen Beleg. Der Wert none blendet ihn aus.",
+      "title": "Seller Contact"
+    },
     "service_period": {
       "$ref": "#/$defs/ServicePeriod",
-      "description": "Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
+      "description": "Zeitraum der abgerechneten Leistung. Der Steuersatz ist unabhängig vom Zeitraum."
     },
     "template": {
       "$ref": "#/$defs/Template",

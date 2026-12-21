@@ -273,6 +273,94 @@
         "title": "Company",
         "type": "object"
       },
+      "Contact": {
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          {
+            "properties": {
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "email"
+            ]
+          },
+          {
+            "properties": {
+              "phone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "phone"
+            ]
+          }
+        ],
+        "description": "Mindestens eine Angabe ist erforderlich. Ohne Kontakt das gesamte Feld weglassen oder null übergeben.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Mailbox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kontaktadresse auf dem Beleg. Löst keinen Versand aus.",
+            "examples": [
+              "anna@example.org"
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactLabel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name der Ansprechperson.",
+            "examples": [
+              "Anna Beispiel"
+            ]
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactLabel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Telefonnummer für Rückfragen.",
+            "examples": [
+              "+49 30 123456"
+            ]
+          }
+        },
+        "title": "Contact",
+        "type": "object"
+      },
+      "ContactLabel": {
+        "description": "1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern.",
+        "minLength": 1,
+        "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]{0,158}(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069])?[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
+        "type": "string"
+      },
       "Customer": {
         "additionalProperties": false,
         "properties": {
@@ -294,6 +382,17 @@
             "examples": [
               "Berlin"
             ]
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse."
           },
           "country": {
             "const": "DE",
@@ -916,6 +1015,13 @@
       },
       "InvoiceLine": {
         "additionalProperties": false,
+        "if": {
+          "properties": {
+            "unit": {
+              "const": "LS"
+            }
+          }
+        },
         "properties": {
           "description": {
             "$ref": "#/components/schemas/Label",
@@ -964,7 +1070,7 @@
                 "type": "null"
               }
             ],
-            "description": "Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard und reduced folgen dem Leistungszeitraum. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
+            "description": "Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard steht für 19 %, reduced für 7 %. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
             "examples": [
               "reduced",
               "5.5",
@@ -972,13 +1078,17 @@
             ]
           },
           "unit": {
-            "description": "Einheit der Menge als Code für Stunden (HUR) oder Stück (C62).",
+            "description": "Einheit der Menge als Code für Stunden (HUR), Stück (C62), Tage (DAY) oder Pauschale (LS, immer Menge 1).",
             "enum": [
               "HUR",
-              "C62"
+              "C62",
+              "DAY",
+              "LS"
             ],
             "examples": [
-              "HUR"
+              "HUR",
+              "DAY",
+              "LS"
             ],
             "title": "Unit",
             "type": "string"
@@ -1001,6 +1111,13 @@
           "unit_net_cents",
           "tax_category"
         ],
+        "then": {
+          "properties": {
+            "quantity": {
+              "pattern": "^1(?:[.]0{1,4})?$"
+            }
+          }
+        },
         "title": "InvoiceLine",
         "type": "object"
       },
@@ -1113,9 +1230,25 @@
             "title": "Schema Version",
             "type": "string"
           },
+          "seller_contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ohne Angabe oder bei null gilt der Profilkontakt. Ein Objekt ersetzt ihn vollständig für diesen Beleg. Der Wert none blendet ihn aus.",
+            "title": "Seller Contact"
+          },
           "service_period": {
             "$ref": "#/components/schemas/ServicePeriod",
-            "description": "Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
+            "description": "Zeitraum der abgerechneten Leistung. Der Steuersatz ist unabhängig vom Zeitraum."
           },
           "template": {
             "$ref": "#/components/schemas/Template",
@@ -1266,7 +1399,7 @@
           "rules": {
             "description": "Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln.",
             "examples": [
-              "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-2"
+              "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-3"
             ],
             "title": "Rules",
             "type": "string"
@@ -1427,9 +1560,25 @@
             "title": "Schema Version",
             "type": "string"
           },
+          "seller_contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ohne Angabe oder bei null gilt der Profilkontakt. Ein Objekt ersetzt ihn vollständig für diesen Beleg. Der Wert none blendet ihn aus.",
+            "title": "Seller Contact"
+          },
           "service_period": {
             "$ref": "#/components/schemas/ServicePeriod",
-            "description": "Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
+            "description": "Zeitraum der abgerechneten Leistung. Der Steuersatz ist unabhängig vom Zeitraum."
           },
           "template": {
             "$ref": "#/components/schemas/Template",
@@ -1456,6 +1605,17 @@
               "Berlin"
             ]
           },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse."
+          },
           "country": {
             "const": "DE",
             "description": "Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland.",
@@ -1474,7 +1634,7 @@
                 "type": "null"
               }
             ],
-            "description": "Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
+            "description": "Vorgabe bei ausgewiesener Umsatzsteuer. standard steht für 19 %, reduced für 7 %. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
             "examples": [
               "standard",
               "reduced",
@@ -1615,6 +1775,17 @@
             "minLength": 1,
             "pattern": "^[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069](?:[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]{0,158}(?![\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000])[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069])?[\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])",
             "type": "string"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Profilkontakt vollständig ersetzen oder mit null entfernen."
           },
           "default_tax_rate": {
             "anyOf": [
@@ -1817,7 +1988,7 @@
       },
       "Mailbox": {
         "maxLength": 254,
-        "pattern": "^[A-Za-z0-9_+%-]+(\\.[A-Za-z0-9_+%-]+)*@([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$",
+        "pattern": "^[A-Za-z0-9_+%-]+(\\.[A-Za-z0-9_+%-]+)*@([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}(?![\\s\\S])",
         "type": "string"
       },
       "Registration": {
@@ -1829,6 +2000,17 @@
             "examples": [
               "Berlin"
             ]
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Contact"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse."
           },
           "country": {
             "const": "DE",
@@ -1848,7 +2030,7 @@
                 "type": "null"
               }
             ],
-            "description": "Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
+            "description": "Vorgabe bei ausgewiesener Umsatzsteuer. standard steht für 19 %, reduced für 7 %. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
             "examples": [
               "standard",
               "reduced",
@@ -2282,7 +2464,7 @@
     }
   },
   "info": {
-    "description": "Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.\n\nJeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Ein Unternehmensschlüssel gilt für\nein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeichnet\n`{external_id}` ein Unternehmen der eigenen Plattform. Das je Aufruf angegebene\nRecht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte\nVerbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.\n\n1. Mit `POST /v1/invoices/preview` eine Vorschau ohne Speicherung erzeugen und `X-Preview-Fingerprint` aufheben.\n   Nur `?persist=true` legt zusätzlich einen neuen Entwurf mit Anlagen an. Das erfordert `draft:manage`.\n   Zum Auflisten `GET /v1/drafts` nutzen.\n2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung\n   und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.\n3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.\n   Sobald `status` den Wert `issued` hat, PDF und XML abrufen.\n\nBei einem Verbindungsabbruch denselben Auftrag mit unveränderten Daten, Dateien\nund Schlüsseln wiederholen. Einen neuen Schlüssel nur für einen neuen Auftrag wählen.\nBeträge sind ganze Eurocent, Mengen Dezimalzeichenfolgen mit Punkt. Das\nRechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.\n\nJSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.\nDas Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID\ngehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.\nBis zu fünf Dateien, zusammen 5 MiB und 20 Seiten, sind möglich.\nPDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.\n\nFehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`\nfür Rückfragen. Bei HTTP 409 den aktuellen Stand prüfen und bei geänderten\nVorschaudaten erneut eine Vorschau anfordern. Bei HTTP 503 einen vorhandenen\n`Retry-After`-Hinweis beachten.\n\n**Achtung:** Interaktive Aufrufe führen echte Aktionen im verbundenen Dienst aus.\nZum Ausprobieren ein separates Testunternehmen verwenden.",
+    "description": "Deutsche Ausgangsrechnungen als ZUGFeRD-PDF erstellen, prüfen und abrufen.\n\nJeder Aufruf unter `/v1` benötigt einen `X-API-Key`. Ein Unternehmensschlüssel gilt für\nein Unternehmen. Plattformschlüssel gelten nur unter `/v1/issuers`. Dort bezeichnet\n`{external_id}` ein Unternehmen der eigenen Plattform. Das je Aufruf angegebene\nRecht ist zusätzlich erforderlich. API-Schlüssel nur über eine geschützte\nVerbindung übertragen. Die Browseranmeldung ersetzt den Schlüssel nicht.\n\n1. Mit `POST /v1/invoices/preview` eine Vorschau ohne Speicherung erzeugen und `X-Preview-Fingerprint` aufheben.\n   Nur `?persist=true` legt zusätzlich einen neuen Entwurf mit Anlagen an. Das erfordert `draft:manage`.\n   Zum Auflisten `GET /v1/drafts` nutzen.\n2. Dieselben Daten an `POST /v1/invoices` senden. Den Fingerabdruck zur Bestätigung\n   und einen neuen `Idempotency-Key` für den verbindlichen Auftrag mitsenden.\n3. Bei HTTP 202 nach `Retry-After` Sekunden die Adresse aus `Location` abfragen.\n   Sobald `status` den Wert `issued` hat, PDF und XML abrufen.\n\nBei einem Verbindungsabbruch denselben Auftrag mit unveränderten Daten, Dateien\nund Schlüsseln wiederholen. Einen neuen Schlüssel nur für einen neuen Auftrag wählen.\nBeträge sind ganze Eurocent, Mengen Dezimalzeichenfolgen mit Punkt. Das\nRechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.\n\nJSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.\nDas Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID\ngehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.\nBis zu fünf Dateien und 20 Seiten sind möglich. Insgesamt gelten standardmäßig 10 MiB vor und nach der Konvertierung. Die Installation kann mit MAX_ATTACHMENT_MIB eine Grenze von 5 bis 20 MiB setzen.\nPDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.\n\nFehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`\nfür Rückfragen. Bei HTTP 409 den aktuellen Stand prüfen und bei geänderten\nVorschaudaten erneut eine Vorschau anfordern. Bei HTTP 503 einen vorhandenen\n`Retry-After`-Hinweis beachten.\n\n**Achtung:** Interaktive Aufrufe führen echte Aktionen im verbundenen Dienst aus.\nZum Ausprobieren ein separates Testunternehmen verwenden.",
     "title": "Invoice Service Germany",
     "version": "0.1.0-dev"
   },

@@ -78,6 +78,12 @@ export function isDraftConflict(problem) {
 export function fieldLabel(path) {
   if (typeof path !== "string") return "";
   const name = path.replace(/^body\./, "");
+  const contact = /^(customer\.contact|seller_contact|contact)(?:\.Contact)?(?:\.(name|phone|email))?$/.exec(name);
+  if (contact) {
+    const party = contact[1] === "customer.contact" ? "Empfänger" : "Absender";
+    const field = { name: "Ansprechpartner", phone: "Telefon", email: "E-Mail" }[contact[2]];
+    return `${party} · ${field || "Kontakt"}`;
+  }
   const line = /^lines\.(\d{1,2})(?:\.(\w+))?$/.exec(name);
   if (line) {
     const labels = {
@@ -180,7 +186,7 @@ export function postDraft(url, invoice, attachments, version) {
   return postMultipart(url, payload, attachments, {});
 }
 
-export function restoreDraftAttachments(draft) {
+export function restoreDraftAttachments(draft, sizeLimit = 10 * 1024 * 1024) {
   const invalid = () => { throw new RequestError("Die Anlagen des Entwurfs konnten nicht vollständig geladen werden.", 0); };
   const invoice = draft?.invoice;
   if (!invoice || typeof invoice !== "object" || Array.isArray(invoice)) invalid();
@@ -201,7 +207,7 @@ export function restoreDraftAttachments(draft) {
         (item.strip_metadata !== undefined && typeof item.strip_metadata !== "boolean")) invalid();
     const extension = item.filename.split(".").pop().toLowerCase();
     const encoded = Object.hasOwn(files, item.id) ? files[item.id] : null;
-    if (typeof encoded !== "string" || !encoded.length || encoded.length > 6990508 || encoded.length % 4 !== 0 ||
+    if (typeof encoded !== "string" || !encoded.length || encoded.length > 4 * Math.ceil((sizeLimit - total) / 3) || encoded.length % 4 !== 0 ||
         !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) invalid();
     let binary;
     try { binary = atob(encoded); } catch { invalid(); }
@@ -209,10 +215,11 @@ export function restoreDraftAttachments(draft) {
     total += binary.length;
     const output = /^(heic|heif)$/.test(extension) ? item.filename.replace(/\.[^.]+$/, ".jpg") : item.filename;
     const key = output.toLowerCase();
-    if (total > 5 * 1024 * 1024 || names.has(key) || (extension === "pdf" && item.strip_metadata)) invalid();
+    if (total > sizeLimit || names.has(key) || (extension === "pdf" && item.strip_metadata)) invalid();
     ids.add(item.id);
     names.add(key);
-    const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return {
       id: item.id,
       file: new File([bytes], item.filename, { type: attachmentMediaTypes[extension] }),

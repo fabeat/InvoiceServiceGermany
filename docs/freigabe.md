@@ -23,6 +23,25 @@ Dokumentvalidierung allein belegt keine GoBD-Konformität.
   unabhängig sichern. Tatsächliche Anbieterbedingungen und erforderliche
   betriebliche Kontrollen gesondert prüfen.
 
+## Archivverträglichkeit bei Updates
+
+- [ ] Vor jedem Update mit `just check` auch den eingefrorenen
+  [Altbeleg](../tests/acceptance/fixtures/legacy.json) prüfen. Die zugehörige
+  PDF und der gespeicherte Auftrag stammen aus dem Stand `00bc1860` vor
+  Einführung der Kontaktfelder und der Einheit Tag. Der Altbeleg dokumentiert
+  den früheren automatischen Satz von 16 %. Sein Storno muss auch nach dem
+  Update genau die ursprünglich gebuchte Steuer umkehren. Diese Testdaten dürfen
+  nicht mit einer neuen Vorlage neu erzeugt werden.
+- [ ] Der [S3-Test](../tests/acceptance/test_s3_archive.py) muss die ausstehende
+  Archivierung nach dem Versionswechsel einmal abschließen. Wiederholungen
+  dürfen kein weiteres Original erzeugen. Nach Profiländerung und neuer
+  Rechnung müssen PDF und XML des Altbelegs beim Abruf und im Buchhaltungsexport
+  bytegleich bleiben. Der Test simuliert den Speicher lokal.
+- [ ] Bei Änderungen am Speicherformat oder an der Dokumentprüfung weitere
+  Altbelege ergänzen und bisherige Fälle beibehalten. Bei einem Fehler das
+  Update zurückhalten und die Kompatibilität im Dienst wiederherstellen.
+  Bereits gespeicherte Originale bleiben unverändert.
+
 ## Export und Wiederherstellung
 
 - [ ] Den [Prüfungsexport je Unternehmen](pruefungsexport.md) bereitstellen

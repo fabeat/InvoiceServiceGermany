@@ -148,7 +148,8 @@ jobs:
       db:
         image: ${{ matrix.image }}
         env:
-          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+          MYSQL_ROOT_PASSWORD: local-test-only
+          MYSQL_ROOT_HOST: localhost
           MYSQL_DATABASE: invoices_test
           MYSQL_USER: invoice
           MYSQL_PASSWORD: local-test-only
@@ -169,6 +170,11 @@ jobs:
         with:
           just-version: "1.58.0"
       - run: just install
+      - name: Allow large attachment packets in disposable MariaDB
+        if: matrix.dialect == 'mariadb'
+        run: |
+          docker exec "${{ job.services.db.id }}" mariadb -uroot -plocal-test-only \
+            -e 'SET GLOBAL max_allowed_packet=67108864'
       - name: Run integration tests
         env:
           TEST_DATABASE_URL: ${{ matrix.dialect }}+pymysql://invoice:local-test-only@127.0.0.1:${{ job.services.db.ports['3306'] }}/invoices_test

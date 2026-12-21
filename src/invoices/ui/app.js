@@ -1,5 +1,5 @@
 import { createDesign } from "./design.js";
-import { fieldLabel, isDraftConflict, postDraft, postInvoice, postJson, RequestError, restoreDraftAttachments, showMessage } from "./http.js";
+import { bindCodepointLimits, fieldLabel, isDraftConflict, postDraft, postInvoice, postJson, RequestError, restoreDraftAttachments, showMessage } from "./http.js";
 import { createTaxRate, validRate } from "./tax-rate.js";
 
 const uiRoot = document.body.dataset.uiRoot;
@@ -178,7 +178,7 @@ if (invoiceForm) {
   const previewAttachments = document.getElementById("preview-attachments");
   const previewAttachmentList = document.getElementById("preview-attachment-list");
   const attachments = [];
-  const sizeLimit = 5 * 1024 * 1024;
+  const sizeLimit = Number(invoiceForm.dataset.maxAttachmentMib) * 1024 * 1024;
   let attachmentSequence = 0;
   const storageKey = `isg.issue.${invoiceForm.dataset.scope}`;
   const designRoot = document.querySelector("#invoice-design .design-editor");
@@ -193,6 +193,57 @@ if (invoiceForm) {
   let operationKey = null;
   let taxCategory = invoiceForm.dataset.taxCategory;
   let defaultTaxRate = JSON.parse(invoiceForm.dataset.defaultTaxRate);
+  const contactKeys = ["name", "email", "phone"];
+  const sellerMode = document.getElementById("seller-contact-mode");
+  const sellerFields = document.getElementById("seller-contact-fields");
+  const profileContactText = document.getElementById("seller-contact-profile");
+  let profileContact = JSON.parse(invoiceForm.dataset.profileContact);
+  let sellerCustomInitialized = false;
+  const checkContactLimits = bindCodepointLimits(invoiceForm);
+
+  function contactInput(side, key) {
+    return invoiceForm.querySelector(`[data-contact="${side}.${key}"]`);
+  }
+
+  function contactPath(input) {
+    const [side, key] = (input.dataset.contact || "").split(".");
+    return side === "customer" ? `customer.contact.${key}` : side === "seller" ? `seller_contact.${key}` : null;
+  }
+
+  function readContact(side) {
+    const values = Object.fromEntries(contactKeys.map(key => [key, contactInput(side, key).value.trim()])
+      .filter(([, value]) => value));
+    return Object.keys(values).length ? values : undefined;
+  }
+
+  function writeContact(side, contact) {
+    contactKeys.forEach(key => { contactInput(side, key).value = contact?.[key] ?? ""; });
+    checkContactLimits();
+  }
+
+  function contactText(contact) {
+    return contactKeys.map(key => contact?.[key] ?? "").filter(Boolean).join(" · ");
+  }
+
+  function updateSellerMode() {
+    const custom = sellerMode.value === "custom";
+    if (custom && !sellerCustomInitialized) {
+      writeContact("seller", profileContact);
+      sellerCustomInitialized = true;
+    }
+    sellerFields.hidden = !custom;
+    contactKeys.forEach(key => { contactInput("seller", key).disabled = !custom; });
+  }
+
+  function setSellerContact(contact) {
+    sellerMode.value = contact === "none" ? "none" : contact ? "custom" : "profile";
+    sellerCustomInitialized = sellerMode.value === "custom";
+    writeContact("seller", sellerCustomInitialized ? contact : null);
+    updateSellerMode();
+  }
+
+  sellerMode.addEventListener("change", updateSellerMode);
+  updateSellerMode();
   const lineRates = new WeakMap();
   const taxUpdate = document.getElementById("tax-update");
   let mode = "form";
@@ -326,7 +377,7 @@ if (invoiceForm) {
       } else if (duplicate) {
         problems.push(`Der Ausgabedateiname „${output}“ ist bereits durch „${duplicate.file.name}“ belegt. Bitte wählen Sie unterschiedliche Dateinamen.`);
       } else if (attachments.length >= 5 || attachments.reduce((sum, item) => sum + item.file.size, 0) + file.size > sizeLimit) {
-        problems.push("Es sind höchstens 5 Dateien mit insgesamt 5 MiB möglich.");
+        problems.push(`Es sind höchstens 5 Dateien mit insgesamt ${invoiceForm.dataset.maxAttachmentMib} MiB möglich.`);
       } else {
         let id;
         do { id = `a${++attachmentSequence}`; } while (attachments.some(item => item.id === id));
@@ -388,6 +439,12 @@ if (invoiceForm) {
     if (path === "attachments" || path === "body.attachments") return attachmentInput;
     if (mode === "json") return jsonInput;
     const name = path.replace(/^body\./, "");
+    const contact = /^(customer\.contact|seller_contact)(?:\.Contact)?(?:\.(name|email|phone))?$/.exec(name);
+    if (contact) {
+      if (contact[1] === "seller_contact" && sellerMode.value !== "custom") return sellerMode;
+      if (contact[1] === "seller_contact" && !contact[2]) return contactInput("seller", "name");
+      return contactInput(contact[1] === "seller_contact" ? "seller" : "customer", contact[2] || "name");
+    }
     const line = /^lines\.(\d{1,2})(?:\.(\w+))?$/.exec(name);
     if (line) {
       const item = lines.querySelectorAll(".line-item")[Number(line[1])];
@@ -499,6 +556,15 @@ if (invoiceForm) {
         issueButton.disabled = foundingMode;
         invalidate();
       }
+      const nextContact = settings.contact ?? null;
+      if (contactKeys.some(key => (profileContact?.[key] ?? null) !== (nextContact?.[key] ?? null))) {
+        profileContact = nextContact;
+        profileContactText.textContent = contactText(profileContact) || "Im Ausstellerprofil ist kein Kontakt hinterlegt.";
+        if (mode === "json" || sellerMode.value === "profile") {
+          if (updateTax) clearPreview();
+          else invalidate();
+        }
+      }
       if (beforeIssue) return false;
       const changed = taxCategory !== settings.tax_category;
       const applyCategory = updateTax || beforePreview;
@@ -549,7 +615,7 @@ if (invoiceForm) {
   async function showValidationError(problem, fallback, currentRevision, afterIssue = false) {
     let message = problem.message || fallback;
     let changed = false;
-    if (problem.code === "invalid_lines" || problem.code === "unsupported_period") {
+    if (problem.code === "invalid_lines") {
       try {
         changed = await refreshSettings(true);
         if (changed) {
@@ -588,17 +654,38 @@ if (invoiceForm) {
     addLine.disabled = items.length >= 100;
   }
 
-  function appendLine(line = {}) {
+  function appendLine(line = { unit: "HUR" }) {
     const fragment = lineTemplate.content.cloneNode(true);
     const item = fragment.querySelector(".line-item");
     const values = {
       description: line.description ?? "",
       details: line.details ?? "",
       quantity: line.quantity ?? "1",
-      unit: line.unit ?? "HUR",
+      unit: line.unit ?? "",
       price: line.unit_net_cents ? (`${Math.floor(line.unit_net_cents / 100)},${String(line.unit_net_cents % 100).padStart(2, "0")}`) : ""
     };
     Object.entries(values).forEach(([name, value]) => { item.querySelector(`[data-line="${name}"]`).value = value; });
+    const unit = item.querySelector('[data-line="unit"]');
+    const quantity = item.querySelector('[data-line="quantity"]');
+    let previousUnit = unit.value;
+    let previousQuantity = null;
+    function updateUnit() {
+      const lumpSum = unit.value === "LS";
+      if (lumpSum && previousUnit !== "LS") {
+        previousQuantity = quantity.value;
+        quantity.value = "1";
+        quantity.setCustomValidity("");
+      } else if (!lumpSum && previousUnit === "LS" && previousQuantity !== null) {
+        quantity.value = previousQuantity;
+        quantity.setCustomValidity("");
+      }
+      quantity.readOnly = lumpSum;
+      item.querySelector("[data-line-quantity-help]").hidden = !lumpSum;
+      item.querySelector("[data-line-price-label]").textContent = lumpSum ? "Pauschalpreis netto (€)" : "Einzelpreis netto (€)";
+      previousUnit = unit.value;
+    }
+    updateUnit();
+    unit.addEventListener("change", updateUnit);
     const rateRoot = item.querySelector("[data-tax-rate]");
     const rate = createTaxRate(rateRoot, true);
     rate.setDefault(defaultTaxRate);
@@ -670,6 +757,9 @@ if (invoiceForm) {
       const field = name => item.querySelector(`[data-line="${name}"]`);
       const quantity = field("quantity");
       const normalized = quantity.value.trim().replace(",", ".");
+      if (field("unit").value === "LS" && !/^1(?:\.0{1,4})?$/.test(normalized)) {
+        throw new RequestError("Für eine Pauschale muss die Menge 1 sein.", 422, "invalid_input", `body.lines.${index}.quantity`);
+      }
       if (!allowBlank && (!/^(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,4})?$/.test(normalized) || !/[1-9]/.test(normalized))) {
         quantity.setCustomValidity("Bitte geben Sie eine positive Menge mit höchstens vier Nachkommastellen ein.");
         quantity.reportValidity();
@@ -696,13 +786,21 @@ if (invoiceForm) {
       };
     });
     const template = designOverridden ? design.read() : undefined;
+    const customerContact = readContact("customer");
+    const sellerContact = sellerMode.value === "none" ? "none" :
+      sellerMode.value === "custom" ? readContact("seller") : undefined;
+    if (sellerMode.value === "custom" && !sellerContact) {
+      throw new RequestError("Bitte geben Sie mindestens einen Ausstellerkontakt an oder wählen Sie eine andere Vorgabe.", 422, "invalid_input", "seller_contact");
+    }
     return {
       schema_version: "1",
       external_reference: get("external_reference") || null,
+      ...(sellerContact === undefined ? {} : { seller_contact: sellerContact }),
       customer: {
         name: get("customer.name"), street: get("customer.street"),
         postal_code: get("customer.postal_code"), city: get("customer.city"),
-        country: get("customer.country"), capacity: get("customer.capacity")
+        country: get("customer.country"), capacity: get("customer.capacity"),
+        ...(customerContact ? { contact: customerContact } : {})
       },
       currency: "EUR",
       service_period: { start: get("service_period.start"), end: get("service_period.end") },
@@ -717,12 +815,19 @@ if (invoiceForm) {
     if (data && typeof data === "object" && Object.hasOwn(data, "attachments")) {
       throw new RequestError("Bitte verwalten Sie Anlagen über die Dateiauswahl. Entfernen Sie das Feld attachments aus der JSON-Eingabe.", 422, "invalid_input", "json");
     }
+    if (Array.isArray(data?.lines) && data.lines.some(line => line?.unit === "LS" &&
+        (typeof line.quantity !== "string" || !/^1(?:\.0{1,4})?$/.test(line.quantity)))) {
+      throw new RequestError("Für eine Pauschale muss die Menge 1 sein.", 422, "invalid_input", "json");
+    }
     return data;
   }
 
   function fillForm(data) {
     const keys = (value, allowed) => value && typeof value === "object" && !Array.isArray(value) &&
       Object.keys(value).every(key => allowed.includes(key));
+    const validContact = value => value == null || (keys(value, contactKeys) &&
+      Object.values(value).every(item => item == null || (typeof item === "string" && item.trim())) &&
+      Object.values(value).some(item => typeof item === "string" && item.trim()));
     if (Array.isArray(data?.lines) && data.lines.some(line => line?.tax_category !== taxCategory)) {
       throw new Error("Die Steuerkategorie der Positionen muss dem Ausstellerprofil entsprechen. Bitte prüfen Sie die JSON-Daten.");
     }
@@ -735,13 +840,15 @@ if (invoiceForm) {
     const template = hasTemplate ? data.template : defaultTemplate;
     const templateId = template?.id === undefined ? "classic" : template.id;
     const days = data?.payment_terms_days;
-    if (!keys(data, ["schema_version", "external_reference", "customer", "currency", "service_period", "lines", "payment_terms_days", "template"]) ||
+    if (!keys(data, ["schema_version", "external_reference", "seller_contact", "customer", "currency", "service_period", "lines", "payment_terms_days", "template"]) ||
         data.schema_version !== "1" || data.currency !== "EUR" ||
-        !keys(data.customer, ["name", "street", "postal_code", "city", "country", "capacity"]) ||
+        !keys(data.customer, ["name", "street", "postal_code", "city", "country", "capacity", "contact"]) ||
         !keys(data.service_period, ["start", "end"]) || !keys(template, ["id", "accent"]) ||
         !["name", "street", "postal_code", "city"].every(key => typeof data.customer[key] === "string") ||
         !dateValue(data.service_period.start) || !dateValue(data.service_period.end) ||
         (data.external_reference != null && typeof data.external_reference !== "string") ||
+        !validContact(data.customer.contact) ||
+        (data.seller_contact !== "none" && !validContact(data.seller_contact)) ||
         !templateIds.has(templateId) ||
         (template.accent != null && !["teal", "navy", "berry"].includes(template.accent) &&
           !(typeof template.accent === "string" && /^#[0-9a-f]{6}$/i.test(template.accent))) ||
@@ -751,7 +858,8 @@ if (invoiceForm) {
           typeof line.description === "string" &&
           (line.details == null || (typeof line.details === "string" && line.details.trim() && !detailsError(line.details))) &&
           typeof line.quantity === "string" &&
-          ["HUR", "C62"].includes(line.unit) && line.tax_category === taxCategory &&
+          ["HUR", "C62", "DAY", "LS"].includes(line.unit) &&
+          (line.unit !== "LS" || /^1(?:\.0{1,4})?$/.test(line.quantity)) && line.tax_category === taxCategory &&
           (line.tax_rate == null || (taxCategory === "standard" && validRate(line.tax_rate))) &&
           Number.isSafeInteger(line.unit_net_cents) && line.unit_net_cents >= 0 && line.unit_net_cents <= 999999999) ||
         (days != null && (!Number.isInteger(days) || days < 0 || days > 365))) {
@@ -762,6 +870,8 @@ if (invoiceForm) {
       const value = parts.length === 2 ? data[parts[0]]?.[parts[1]] : data[parts[0]];
       input.value = value ?? "";
     });
+    writeContact("customer", data.customer.contact);
+    setSellerContact(data.seller_contact);
     design.set({ id: templateId, accent: template.accent ?? null });
     designOverridden = hasTemplate;
     lines.replaceChildren();
@@ -838,7 +948,7 @@ if (invoiceForm) {
         const invalid = Array.from(fields.querySelectorAll("input, select, textarea"))
           .find(input => !input.checkValidity());
         if (invalid) {
-          showEditorError(invalid.validationMessage || "Bitte prüfen Sie die Eingabedaten.", invalid.dataset.field);
+          showEditorError(invalid.validationMessage || "Bitte prüfen Sie die Eingabedaten.", invalid.dataset.field || contactPath(invalid));
           invalid.reportValidity();
           return;
         }
@@ -859,7 +969,7 @@ if (invoiceForm) {
       if (!validDraft(result) || (updating && (result.id !== draft.id || result.version <= draft.version))) {
         throw new RequestError("Die Speicherantwort konnte nicht geprüft werden.", 0);
       }
-      const saved = restoreDraftAttachments(result);
+      const saved = restoreDraftAttachments(result, sizeLimit);
       if (saved.length !== attachments.length || saved.some((item, index) =>
         item.id !== attachments[index].id || item.file.name !== outputName(attachments[index].file) ||
         item.description !== attachments[index].description.trim())) {
@@ -898,7 +1008,7 @@ if (invoiceForm) {
     draftSave.textContent = "Änderungen speichern";
     try {
       if (draftLoadFailed || !validDraft(draft)) throw new Error();
-      const restored = restoreDraftAttachments(draft);
+      const restored = restoreDraftAttachments(draft, sizeLimit);
       const { attachments: _attachments, ...invoice } = draft.invoice;
       restored.forEach(appendAttachment);
       draft = { id: draft.id, version: draft.version };
@@ -936,7 +1046,8 @@ if (invoiceForm) {
   function onEdit(event) {
     if (event.target === attachmentInput || event.target.classList.contains("attachment-description") ||
         event.target.classList.contains("strip-metadata")) return;
-    if (typeof event.target.setCustomValidity === "function" && event.target.dataset.line !== "tax_rate_custom") {
+    if (typeof event.target.setCustomValidity === "function" && !event.target.hasAttribute("data-max-codepoints") &&
+        event.target.dataset.line !== "tax_rate_custom") {
       event.target.setCustomValidity("");
     }
     if (event.target.dataset.line === "details") event.target.setCustomValidity(detailsError(event.target.value));
@@ -968,7 +1079,7 @@ if (invoiceForm) {
       const inputs = Array.from(fields.querySelectorAll("input, select, textarea"));
       const invalid = inputs.find(input => !input.checkValidity());
       if (invalid) {
-        const path = invalid.dataset.field || (invalid.hasAttribute("data-design-accent") ? "template.accent" : null) ||
+        const path = invalid.dataset.field || contactPath(invalid) || (invalid.hasAttribute("data-design-accent") ? "template.accent" : null) ||
           (invalid.dataset.line &&
             `body.lines.${Array.from(lines.querySelectorAll(".line-item")).indexOf(invalid.closest(".line-item"))}.${invalid.dataset.line === "price" ? "unit_net_cents" : invalid.dataset.line}`);
         const isDetails = invalid.dataset.line === "details";
@@ -1095,7 +1206,7 @@ if (invoiceForm) {
         window.history.replaceState(null, "", `${uiRoot}/new?draft_id=${draft.id}`);
       }
       if (!uncertainIssue && problem.status === 422 &&
-          ["invalid_lines", "unsupported_period", "invalid_attachment"].includes(problem.code)) {
+          ["invalid_lines", "invalid_attachment"].includes(problem.code)) {
         issueDialog.close();
         clearPreview();
         sessionStorage.removeItem(storageKey);

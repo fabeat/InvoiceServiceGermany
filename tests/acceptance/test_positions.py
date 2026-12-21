@@ -17,6 +17,38 @@ def test_positionsformular_bietet_bezeichnung_und_optionale_beschreibung(ui):
     assert "Bis zu 500 Zeichen und 8 Zeilen." in response.text
 
 
+@pytest.mark.parametrize(
+    ("quantity", "label", "net"), [("0.5", "Tage", "400,00"), ("1.0", "Tag", "800,00")]
+)
+def test_tagessatz_bleibt_im_entwurf_und_in_den_details(ui, invoice, quantity, label, net):
+    client, keys = ui
+    headers = {"X-API-Key": keys["first"]}
+    invoice["lines"][0].update(unit="DAY", quantity=quantity, unit_net_cents=80000)
+    preview = client.post("/v1/invoices/preview?persist=true", headers=headers, json=invoice)
+    assert preview.status_code == 200
+    path = "/v1/drafts/" + preview.headers["X-Draft-Id"]
+    saved = client.get(path, headers=headers).json()["invoice"]
+    assert saved["lines"] == invoice["lines"]
+    issued = client.post(
+        "/ui/issue",
+        headers={
+            **post_headers(client),
+            "X-Preview-Fingerprint": preview.headers["X-Preview-Fingerprint"],
+            "X-Draft-Id": preview.headers["X-Draft-Id"],
+            "X-Draft-Version": preview.headers["X-Draft-Version"],
+            "Idempotency-Key": str(uuid4()),
+            "X-Confirm": "issue",
+        },
+        json=saved,
+    )
+    assert issued.status_code == 200, issued.text
+    assert client.get(path, headers=headers).status_code == 404
+    detail = client.get(f"/ui/invoices/{issued.json()['id']}", headers=proxy())
+    assert detail.status_code == 200
+    assert f'<td data-label="Einheit">{label}</td>' in detail.text
+    assert f'data-label="Netto">{net}' in detail.text
+
+
 def test_mehrzeilige_beschreibung_erscheint_geschuetzt_in_details(ui, invoice):
     client, _ = ui
     headers = proxy()

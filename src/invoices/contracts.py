@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import date
 from hashlib import sha256
@@ -11,14 +12,28 @@ from pydantic import (
     Field,
     PrivateAttr,
     StringConstraints,
+    Tag,
+    TypeAdapter,
     ValidationInfo,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
 
+from invoices.schema_patterns import label_pattern
+
+
+def attachment_limit_mib(value: str) -> int:
+    if not re.fullmatch(r"[5-9]|1[0-9]|20", value):
+        raise ValueError("MAX_ATTACHMENT_MIB must be an integer from 5 to 20")
+    return int(value)
+
+
 MAX_BODY_BYTES = 262144
 MAX_ATTACHMENTS = 5
-MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_ATTACHMENT_MIB = attachment_limit_mib(os.getenv("MAX_ATTACHMENT_MIB", "10"))
+MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_MIB * 1024 * 1024
+MAX_INVOICE_BYTES = max(12, MAX_ATTACHMENT_MIB * 2 + 2) * 1024 * 1024
 MAX_ATTACHMENT_PAGES = 20
 
 type Label = Annotated[
@@ -57,7 +72,9 @@ type Mailbox = Annotated[
     StringConstraints(
         strip_whitespace=False,
         max_length=254,
-        pattern=r"^[A-Za-z0-9_+%-]+(\.[A-Za-z0-9_+%-]+)*@([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$",
+        pattern=re.compile(
+            r"^[A-Za-z0-9_+%-]+(\.[A-Za-z0-9_+%-]+)*@([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}(?![\s\S])"
+        ),
     ),
 ]
 type Scope = Literal[
@@ -78,7 +95,61 @@ class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True, strict=True)
 
 
+type ContactLabel = Annotated[
+    Label,
+    WithJsonSchema(
+        {
+            "type": "string",
+            "minLength": 1,
+            "pattern": label_pattern(TypeAdapter(Label).json_schema()),
+            "description": "1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern.",
+        }
+    ),
+]
+
+
+class Contact(Record):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "description": "Mindestens eine Angabe ist erforderlich. Ohne Kontakt das gesamte Feld weglassen oder null übergeben.",
+            "anyOf": [
+                {"required": [key], "properties": {key: {"type": "string"}}}
+                for key in ("name", "email", "phone")
+            ],
+        }
+    )
+    name: ContactLabel | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Name der Ansprechperson.",
+        examples=["Anna Beispiel"],
+    )
+    email: Mailbox | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Kontaktadresse auf dem Beleg. Löst keinen Versand aus.",
+        examples=["anna@example.org"],
+    )
+    phone: ContactLabel | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Telefonnummer für Rückfragen.",
+        examples=["+49 30 123456"],
+    )
+
+    @model_validator(mode="after")
+    def require_contact_detail(self) -> Self:
+        if not (self.name or self.email or self.phone):
+            raise ValueError("Provide at least one contact detail")
+        return self
+
+
 class Address(Record):
+    contact: Contact | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse.",
+    )
     name: Label = Field(
         description="Name oder Firma des Beteiligten.", examples=["Musterfirma GmbH"]
     )
@@ -165,7 +236,7 @@ class Issuer(Address):
     default_tax_rate: TaxRate | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="Vorgabe bei ausgewiesener Umsatzsteuer. standard und reduced folgen dem Leistungszeitraum. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
+        description="Vorgabe bei ausgewiesener Umsatzsteuer. standard steht für 19 %, reduced für 7 %. Feste Prozentsätze als Dezimaltext mit Punkt von 0.01 bis 100. Ohne Vorgabe gilt standard.",
         examples=["standard", "reduced", "7.8"],
     )
 
@@ -270,6 +341,12 @@ class ServicePeriod(Record):
 
 
 class InvoiceLine(Record):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {"properties": {"unit": {"const": "LS"}}},
+            "then": {"properties": {"quantity": {"pattern": r"^1(?:[.]0{1,4})?$"}}},
+        }
+    )
     description: Label = Field(
         description="Pflichtbezeichnung der abgerechneten Leistung, bis zu 160 Zeichen.",
         examples=["Softwareentwicklung"],
@@ -286,9 +363,9 @@ class InvoiceLine(Record):
         pattern=r"^(?:[1-9][0-9]{0,5}(?:\.[0-9]{1,4})?|0\.(?:[1-9][0-9]{0,3}|0[1-9][0-9]{0,2}|00[1-9][0-9]?|000[1-9]))$",
         max_length=11,
     )
-    unit: Literal["HUR", "C62"] = Field(
-        description="Einheit der Menge als Code für Stunden (HUR) oder Stück (C62).",
-        examples=["HUR"],
+    unit: Literal["HUR", "C62", "DAY", "LS"] = Field(
+        description="Einheit der Menge als Code für Stunden (HUR), Stück (C62), Tage (DAY) oder Pauschale (LS, immer Menge 1).",
+        examples=["HUR", "DAY", "LS"],
     )
     unit_net_cents: int = Field(
         description="Positiver Nettoeinzelpreis in ganzen Eurocent. Der Dienst berechnet die Positions- und Rechnungssummen.",
@@ -303,9 +380,15 @@ class InvoiceLine(Record):
     tax_rate: TaxRate | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard und reduced folgen dem Leistungszeitraum. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
+        description="Optionaler Steuersatz bei ausgewiesener Umsatzsteuer. Ohne Angabe gilt die Profilvorgabe. standard steht für 19 %, reduced für 7 %. Ein fester Satz ist als Dezimaltext von 0.01 bis 100 mit höchstens zwei Nachkommastellen anzugeben.",
         examples=["reduced", "5.5", "7.8"],
     )
+
+    @model_validator(mode="after")
+    def check_lump_sum(self) -> Self:
+        if self.unit == "LS" and not re.fullmatch(r"1(?:[.]0{1,4})?", self.quantity):
+            raise ValueError("A lump sum requires a quantity of one")
+        return self
 
 
 ATTACHMENT_TYPES = {
@@ -321,6 +404,11 @@ _CONVERT_TO_JPEG = {"image/heic", "image/heif"}
 
 class AttachmentError(ValueError):
     """The supplied file cannot be used as an invoice attachment."""
+
+    def __init__(self, *args: object, reason: str = "", index: int | None = None):
+        super().__init__(*args)
+        self.reason = reason
+        self.index = index
 
 
 class Attachment(Record):
@@ -407,6 +495,12 @@ class InvoiceRequest(Record):
         description="Optionale Referenz zur Zuordnung beim Client. Sie ersetzt keinen Idempotenzschlüssel.",
         examples=["example-2026-11"],
     )
+    # Keep the contact field path stable across changes to model validators.
+    seller_contact: Annotated[Contact, Tag("Contact")] | Literal["none"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Ohne Angabe oder bei null gilt der Profilkontakt. Ein Objekt ersetzt ihn vollständig für diesen Beleg. Der Wert none blendet ihn aus.",
+    )
     customer: Customer = Field(
         description="Name, Anschrift und Eigenschaft des Rechnungsempfängers."
     )
@@ -414,7 +508,7 @@ class InvoiceRequest(Record):
         description="Währung der Rechnung als Code. Unterstützt wird EUR.", examples=["EUR"]
     )
     service_period: ServicePeriod = Field(
-        description="Zeitraum der abgerechneten Leistung. Der Dienst berücksichtigt ihn bei der Ermittlung des Steuersatzes."
+        description="Zeitraum der abgerechneten Leistung. Der Steuersatz ist unabhängig vom Zeitraum."
     )
     lines: list[InvoiceLine] = Field(
         description="Eine bis 100 Rechnungspositionen in der gewünschten Reihenfolge.",
@@ -524,6 +618,13 @@ class Preview(Record):
     issue_date: date
     due_date: date
 
+    @property
+    def seller_contact(self) -> Contact | None:
+        contact = self.request.seller_contact
+        if contact == "none":
+            return None
+        return contact or self.issuer.profile.contact
+
 
 class OriginalReference(Record):
     number: str
@@ -614,7 +715,7 @@ class InvoiceView(Record):
     rules: str = Field(
         description="Kennung der verwendeten Vorlage, des Rechnungsformats und der Steuerregeln.",
         examples=[
-            "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-2"
+            "classic-1:0000000000000000000000000000000000000000000000000000000000000000 / Factur-X 1.09.2 EN16931 / tax de-3"
         ],
     )
     attachments: list[Attachment] = Field(

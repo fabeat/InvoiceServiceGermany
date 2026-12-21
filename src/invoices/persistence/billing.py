@@ -11,7 +11,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.mysql import MEDIUMBLOB
+from sqlalchemy.dialects.mysql import LONGBLOB, MEDIUMBLOB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from invoices.contracts import InvoiceView, IssuanceSnapshot
@@ -63,7 +63,9 @@ class Invoice(Base):
     status: Mapped[str] = mapped_column(String(20))
     snapshot: Mapped[bytes] = mapped_column(blob())
     logo: Mapped[bytes | None] = mapped_column(LargeBinary(61440), deferred=True)
-    pdf: Mapped[bytes | None] = mapped_column(blob(), deferred=True)
+    pdf: Mapped[bytes | None] = mapped_column(
+        LargeBinary().with_variant(LONGBLOB(), "mysql", "mariadb"), deferred=True
+    )
     digest: Mapped[str | None] = mapped_column(String(64))
     error: Mapped[str | None] = mapped_column(String(32))
     lease: Mapped[UUID | None]

@@ -35,7 +35,7 @@ def upgrade() -> None:
     )
 
 
-def downgrade() -> None:
+def check_downgrade() -> None:
     if op.get_bind().scalar(
         sa.text(
             "SELECT (SELECT COUNT(*) FROM invoice_drafts) + "
@@ -56,6 +56,10 @@ def downgrade() -> None:
                 profile = data["issuer"]["profile"] if is_snapshot else data
                 if not profile.get("tax_number") or "vat_id" in profile:
                     raise RuntimeError("The previous release cannot read the stored tax profile")
+
+
+def downgrade() -> None:
+    check_downgrade()
     op.drop_table("invoice_drafts")
     with op.batch_alter_table("api_keys") as batch:
         batch.alter_column(

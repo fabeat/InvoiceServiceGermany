@@ -3,6 +3,7 @@
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
 #import "tax.typ": issuer-tax, tax-summary
+#import "contacts.typ": contacts
 #import "annex.typ": annexes
 #let ink = rgb("#19364a")
 #let muted = rgb("#526675")
@@ -79,6 +80,7 @@
   #linebreak()
   #text[Referenz · #text(data.reference)]
 ]
+#contacts(data)
 #v(5mm)
 
 #let wide-values = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)

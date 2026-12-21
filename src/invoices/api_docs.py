@@ -43,7 +43,7 @@ Rechnungsdatum bestimmt der Dienst nach der Zeitzone Europe/Berlin.
 JSON ist auf 256 KiB begrenzt. Für Anlagen `multipart/form-data` verwenden.
 Das Feld `invoice` enthält den JSON-Auftrag mit `attachments`. Zu jeder Anlagen-ID
 gehört ein gleichnamiges Dateifeld mit passendem Dateinamen und Medientyp.
-Bis zu fünf Dateien, zusammen 5 MiB und 20 Seiten, sind möglich.
+Bis zu fünf Dateien und 20 Seiten sind möglich. Insgesamt gelten standardmäßig 10 MiB vor und nach der Konvertierung. Die Installation kann mit MAX_ATTACHMENT_MIB eine Grenze von 5 bis 20 MiB setzen.
 PDF, JPEG, PNG, HEIC und HEIF werden unterstützt. HEIC und HEIF werden zu JPEG.
 
 Fehler liefern `code`, `message`, gegebenenfalls `field` und eine `request_id`

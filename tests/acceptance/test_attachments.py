@@ -358,3 +358,47 @@ def test_16_bit_png_transparency_in_preview_and_original(
             (255, 255, 255),
         ]
     assert client.get(path + "/attachments/scan", headers=auth).content == source.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("kind", "hint"),
+    [
+        ("locked", "verschlüsselt"),
+        ("annots", "Links"),
+        ("form", "Formular"),
+        ("pages", "20 Seiten"),
+        ("action", "aktive"),
+        ("invalid", "gelesen"),
+    ],
+)
+def test_grund_der_pdf_ablehnung_bleibt_ohne_dateiinhalte(api, invoice, kind, hint):
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, DictionaryObject, NameObject
+
+    client, keys = api
+    writer = PdfWriter()
+    for _ in range(21 if kind == "pages" else 1):
+        writer.add_blank_page(width=100, height=100)
+    if kind == "locked":
+        writer.encrypt("synthetic")
+    if kind == "form":
+        writer.root_object[NameObject("/AcroForm")] = DictionaryObject()
+    if kind == "annots":
+        writer.pages[0][NameObject("/Annots")] = ArrayObject([DictionaryObject()])
+    if kind == "action":
+        writer.root_object[NameObject("/OpenAction")] = DictionaryObject()
+    buf = BytesIO()
+    writer.write(buf)
+    payload = invoice | {"attachments": [{"id": "a1", "filename": "Reisekosten.pdf"}]}
+    response = _post(
+        client,
+        "/v1/invoices/preview",
+        payload,
+        b"private" if kind == "invalid" else buf.getvalue(),
+        {"X-API-Key": keys["first"]},
+    )
+    _problem(response, 422, "invalid_attachment")
+    message = response.json()["message"]
+    assert hint in message and "Anlage 1" in message
+    assert "private" not in message and "Reisekosten" not in message
+    assert response.json()["field"] == "body.attachments.0"

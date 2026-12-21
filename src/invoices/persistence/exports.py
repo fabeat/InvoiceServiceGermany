@@ -10,7 +10,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, aliased
 
 from invoices.contracts import IssuanceSnapshot
-from invoices.domain.calculation import calculate
+from invoices.domain.archived import archived_totals
 from invoices.export_contracts import (
     NUMBER_PATTERN,
     ExportEntry,
@@ -64,8 +64,12 @@ def export_entry(
             return "Das Rechnungspräfix stimmt nicht mit dem Belegstand überein."
         if snapshot.request.external_reference != candidate.reference:
             return "Die Referenz stimmt nicht mit dem Belegstand überein."
+        # A cancellation must match its independently verified original below,
+        # even when the cancellation was issued under a later rule revision.
+        if candidate.original_id is not None:
+            return snapshot
         try:
-            calculated = calculate(snapshot.request, snapshot.issuer.profile)
+            calculated = archived_totals(snapshot, candidate.rules)
         except ValueError:
             return "Die gespeicherten Beträge können nicht geprüft werden."
         if snapshot.totals != calculated:

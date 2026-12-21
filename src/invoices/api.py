@@ -40,7 +40,7 @@ from invoices.contracts import (
 from invoices.database import ApiKey, database_url, engine_for, key_digest, platform_event
 from invoices.documents import DocumentRenderError, UnsupportedGlyph
 from invoices.documents.finalize import ValidationFailed, ValidatorUnavailable
-from invoices.domain.calculation import InvalidLines, UnsupportedPeriod
+from invoices.domain.calculation import InvalidLines
 from invoices.draft_routes import draft_routes
 from invoices.errors import Error, Problem
 from invoices.export_routes import blocked_response, export_routes
@@ -194,7 +194,7 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
 
     @app.exception_handler(AttachmentError)
     async def invalid_attachment(_: Request, exc: AttachmentError) -> JSONResponse:
-        return error_response(invalid_upload())
+        return error_response(invalid_upload(exc))
 
     @app.exception_handler(InvalidLines)
     async def invalid_lines(_: Request, exc: InvalidLines) -> JSONResponse:
@@ -212,17 +212,6 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
         elif exc.field == "tax_rate":
             message = "Bei der Kleinunternehmerregelung darf kein Steuersatz angegeben werden."
         return error_response(Problem(422, "invalid_lines", message, field))
-
-    @app.exception_handler(UnsupportedPeriod)
-    async def period_error(_: Request, exc: UnsupportedPeriod) -> JSONResponse:
-        return error_response(
-            Problem(
-                422,
-                "unsupported_period",
-                "Bitte klären Sie den Steuersatz für diesen Leistungszeitraum.",
-                "service_period",
-            )
-        )
 
     @app.exception_handler(UnsupportedGlyph)
     async def glyph_error(_: Request, exc: UnsupportedGlyph) -> JSONResponse:
