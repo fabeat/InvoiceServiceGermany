@@ -26,8 +26,10 @@ Unterlagen](https://www.ferd-net.de/standards/zugferd-faq) beschreibt die
 Einbettung im XML für EN 16931 und die optionale zusätzliche PDF-Einbettung.
 
 Das Anlagenverzeichnis nennt die Dateien in Ausgabereihenfolge. Jede PDF-Quellseite
-und jedes Bild erhält eine eigene Seite. Das Seitenbild wird proportional
-eingepasst und hat höchstens 1.800 Pixel an der längsten Kante. PDF-Seiten
+und jedes Bild erhält eine eigene Seite. Schmalere Ränder auf den Anlagenseiten
+lassen mehr Platz für den Inhalt. Die gesamte Quellseite wird unter der
+Überschrift ohne Beschnitt und mit unverändertem Seitenverhältnis eingepasst.
+Das Seitenbild hat höchstens 1.800 Pixel an der längsten Kante. PDF-Seiten
 werden mit höchstens 150 dpi gerendert. Die sichtbaren Seiten übernehmen keine
 interaktiven Elemente.
 
