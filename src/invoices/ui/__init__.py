@@ -21,6 +21,7 @@ from invoices.accounting import ExportBlocked, export_archive, summarize, verify
 from invoices.archive import LocalArchive
 from invoices.archive_settings import ArchiveChange, ArchiveView, get_settings, update_settings
 from invoices.contracts import (
+    MAX_ATTACHMENT_MIB,
     Cancellation,
     InvoiceRequest,
     InvoiceView,
@@ -28,6 +29,7 @@ from invoices.contracts import (
     IssueRequest,
     IssuerSnapshot,
 )
+from invoices.documents.units import quantity_unit_label
 from invoices.draft_routes import Reference, draft_routes
 from invoices.errors import Problem
 from invoices.export_contracts import PERIOD_PATTERN, ExportIssue, ExportSummary
@@ -188,6 +190,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
     templates = Environment(
         loader=FileSystemLoader(DIRECTORY / "templates"), autoescape=True, undefined=StrictUndefined
     )
+    templates.globals["quantity_unit_label"] = quantity_unit_label
     templates.filters.update(
         money=money,
         draft_time=lambda value: (
@@ -584,6 +587,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
             "new.html",
             user,
             draft=draft,
+            max_attachment_mib=MAX_ATTACHMENT_MIB,
             today=today,
             defaults=_defaults(user, today),
             scope=user.scope,
@@ -599,6 +603,7 @@ def ui_routes(db: Engine, archive: LocalArchive, access: Access) -> APIRouter:
         return JSONResponse(
             {
                 "scope": user.scope,
+                **({"contact": profile.contact.model_dump()} if profile.contact else {}),
                 "founding_mode": profile.founding_mode,
                 "template": profile.invoice_template.model_dump(),
                 "tax_category": profile.tax_category,

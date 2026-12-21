@@ -111,7 +111,41 @@ Der [synthetische Auftrag](../examples/invoice.json) ergibt bei 19 % mit
 Aussteller. `external_reference` dient der Zuordnung beim Client und ersetzt
 keinen Idempotenznachweis. Endgültige Nummer und Summen bestimmt der Dienst.
 
+### Kontakte
+
+Im Ausstellerprofil und unter `customer.contact` ist `contact` optional.
+Ein Kontakt enthält mindestens eines der Felder `name`, `email` und `phone`.
+Ein Profil-Patch ersetzt den ganzen Kontakt. `{"contact": null}` entfernt ihn.
+
+Der [Beispielauftrag](../examples/invoice-contacts.json) zeigt einen Tagessatz
+und beide Kontakte. Für den Aussteller gilt je Auftrag
+
+- Ohne `seller_contact` oder mit `null` gilt der Profilkontakt. Der Entwurf
+  übernimmt bei erneuter Vorschau den dann aktuellen Profilkontakt.
+- Ein Objekt ersetzt den Profilkontakt vollständig. Bei
+  `{"seller_contact": {"email": "projekt@example.org"}}` erscheint nur diese E-Mail.
+- `{"seller_contact": "none"}` blendet den Profilkontakt auf diesem Beleg aus.
+
+Beide Kontakte werden in PDF und CII (`DefinedTradeContact`) übernommen.
+Der Versand bleibt separat über `email_to` gesteuert. Ausgestellte Belege
+und ihre Stornos behalten die Kontakte der ursprünglichen Rechnung.
+
 ### Positionen
+
+`lines[].unit` gibt die Einheit an. Erlaubt sind `HUR` für Stunden, `C62` für
+Stück, `DAY` für Tage und `LS` für eine Pauschale. Für einen halben Tag zu einem Tagessatz von 800 €
+netto verwendet die Position `"quantity": "0.5"`, `"unit": "DAY"` und
+`"unit_net_cents": 80000`. Der Nettobetrag beträgt 400 €. Die Menge ist
+unabhängig vom Leistungszeitraum und wird nicht in Stunden umgerechnet.
+
+Für eine Pauschale wie „Reisekosten gemäß Anlage“ ist die Menge immer
+`"1"`. Der Einzelpreis entspricht dem gesamten Nettopreis der Position.
+Die API lehnt davon abweichende Mengen ab. Eine Anlage wird bei Bedarf
+getrennt über den [Multipart-Auftrag](anlagen.md) ergänzt.
+
+```json
+{"description":"Reisekosten gemäß Anlage","unit":"LS","quantity":"1","unit_net_cents":12500,"tax_category":"standard"}
+```
 
 `lines[].details` ergänzt die Pflichtbezeichnung `lines[].description` um
 bis zu acht Textzeilen. Einen Zeilenumbruch in JSON als `\n` schreiben.
@@ -167,7 +201,7 @@ Für `standard` bestimmt der Dienst den Satz in dieser Reihenfolge.
 
 1. `lines[].tax_rate` überschreibt die Vorgabe für genau diese Position.
 2. Fehlt der Wert oder ist er `null`, gilt `profile.default_tax_rate`.
-3. Ohne Profilvorgabe verwendet der Dienst den automatischen Regelsatz.
+3. Ohne Profilvorgabe verwendet der Dienst den Regelsatz von 19 %.
 
 Mit `PATCH /v1/issuer` und der aktuellen `X-Issuer-Version` ändert
 `{"default_tax_rate":"7.8"}` den Standard. Ein Patch ohne dieses Feld lässt
@@ -177,16 +211,15 @@ Für Kleinunternehmer sind Sätze im Profil und in den Positionen gesperrt.
 
 | Wert in JSON | Bedeutung |
 | --- | --- |
-| `"standard"` | Automatischer Regelsatz von 19 %, im zweiten Halbjahr 2020 von 16 % |
-| `"reduced"` | Automatischer ermäßigter Satz von 7 %, im zweiten Halbjahr 2020 von 5 % |
+| `"standard"` | Regelsatz von 19 % |
+| `"reduced"` | Ermäßigter Satz von 7 % |
 | `"7.8"`, `"5.5"` | Feste Sätze, etwa für dafür geeignete land- und forstwirtschaftliche Umsätze |
 | `"8.25"` | Beispiel für einen selbst angegebenen festen Prozentsatz |
 
-Automatische Sätze gelten ab 2007. Überschreitet der Zeitraum einen
-Satzwechsel, lehnt der Dienst die automatische Ermittlung ab. Feste Sätze
-sind Dezimaltexte von `"0.01"` bis `"100"` mit höchstens zwei Nachkommastellen
-und Punkt. Ein fester Satz bleibt unabhängig vom Zeitraum unverändert.
-Das gilt auch für `"19"` im zweiten Halbjahr 2020. Die Wahl der passenden
+Der Leistungszeitraum ändert den Steuersatz nicht. Eigene Sätze sind
+Dezimaltexte von `"0.01"` bis `"100"` mit höchstens zwei Nachkommastellen
+und Punkt. Für abweichende Sätze wie `"16"` oder `"5"` den gewünschten
+Wert direkt angeben. Die Wahl der passenden
 Besteuerung und die zeitliche Gültigkeit liegen beim Aussteller. Siehe
 [§ 12 UStG](https://www.gesetze-im-internet.de/ustg_1980/__12.html),
 [§ 24 UStG](https://www.gesetze-im-internet.de/ustg_1980/__24.html) und
@@ -225,7 +258,7 @@ fasst gleiche Prozentsätze zusammen und rundet die Steuer je Gruppe
 kaufmännisch auf Cent. Auch `"7.80"` und `"7.8"` bilden eine Gruppe.
 
 Die Vorschau bindet die Profilversion und die Steuerregeln. Vor dem Update
-erstellte Vorschauen müssen wegen der neuen Regelversion `de-2` erneuert werden.
+erstellte Vorschauen müssen wegen der neuen Regelversion `de-3` erneuert werden.
 Bereits ausgestellte Originale, Nummern und Wiederholungen mit identischem
 Auftrag und Schlüssel bleiben erhalten. Ein Vollstorno übernimmt die
 ursprüngliche Steueraufteilung.

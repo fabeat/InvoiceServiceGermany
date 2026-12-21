@@ -125,7 +125,7 @@ def test_mehrfachbilder_und_animation_werden_abgelehnt():
     ("data", "mime"),
     [
         (b"", "image/png"),
-        (b"x" * (5 * 1024 * 1024 + 1), "image/jpeg"),
+        (b"x" * (photos._MAX_FILE + 1), "image/jpeg"),
         (bild(), "image/gif"),
         (bild(), "image/jpeg"),
         (bild("JPEG"), "image/png"),

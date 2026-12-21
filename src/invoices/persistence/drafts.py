@@ -19,7 +19,7 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.dialects.mysql import MEDIUMBLOB
+from sqlalchemy.dialects.mysql import LONGBLOB
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Mapped, Session, mapped_column
@@ -41,7 +41,7 @@ class Draft(Base):
     customer: Mapped[str] = mapped_column(String(160), nullable=False)
     updated_at: Mapped[str] = mapped_column(String(40), nullable=False)
     payload: Mapped[bytes] = mapped_column(
-        LargeBinary().with_variant(MEDIUMBLOB(), "mysql", "mariadb"), nullable=False
+        LargeBinary().with_variant(LONGBLOB(), "mysql", "mariadb"), nullable=False
     )
 
 

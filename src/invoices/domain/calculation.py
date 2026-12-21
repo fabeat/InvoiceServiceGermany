@@ -1,12 +1,11 @@
 import re
-from datetime import date
 from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import Literal
 
 from invoices.contracts import CalculatedInvoice, InvoiceRequest, Issuer, TaxGroup
 
 # Bump when tax rates or rounding rules change materially.
-TAX_RULE_REVISION = "de-2"
+TAX_RULE_REVISION = "de-3"
 
 
 class InvalidLines(ValueError):
@@ -22,28 +21,11 @@ class InvalidLines(ValueError):
         self.field = field
 
 
-class UnsupportedPeriod(ValueError):
-    pass
-
-
-def _automatic_rate(request: InvoiceRequest, kind: Literal["standard", "reduced"]) -> Decimal:
-    period = request.service_period
-    if period.start < date(2007, 1, 1):
-        raise UnsupportedPeriod("No rate configured before 2007")
-    for boundary in (date(2020, 7, 1), date(2021, 1, 1)):
-        if period.start < boundary <= period.end:
-            raise UnsupportedPeriod("Check the performance date across VAT changes")
-    temporary = date(2020, 7, 1) <= period.start < date(2021, 1, 1)
-    if kind == "standard":
-        return Decimal(16 if temporary else 19)
-    return Decimal(5 if temporary else 7)
-
-
-def _resolve_rate(value: str, request: InvoiceRequest, index: int) -> Decimal:
+def _resolve_rate(value: str, index: int) -> Decimal:
     if value == "standard":
-        return _automatic_rate(request, "standard")
+        return Decimal(19)
     if value == "reduced":
-        return _automatic_rate(request, "reduced")
+        return Decimal(7)
     # Reject invalid values even when a model was constructed without validation.
     if not re.fullmatch(r"(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,2})?", value):
         raise InvalidLines("Unsupported tax rate", line_index=index, field="tax_rate")
@@ -81,7 +63,7 @@ def calculate(request: InvoiceRequest, issuer: Issuer) -> CalculatedInvoice:
                 rate = Decimal(0)
             else:
                 value = line.tax_rate if line.tax_rate is not None else issuer.default_tax_rate
-                rate = _resolve_rate(value if value is not None else "standard", request, index)
+                rate = _resolve_rate(value if value is not None else "standard", index)
 
             if line.tax_category != issuer.tax_category:
                 raise InvalidLines(

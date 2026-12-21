@@ -3,6 +3,7 @@
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
 #import "tax.typ": issuer-tax, tax-summary
+#import "contacts.typ": contacts
 #import "annex.typ": annexes
 #let ink = rgb("#172c40")
 #let blue = rgb("#156b83")
@@ -273,6 +274,7 @@
     letterhead(data)
     invoice-heading(data, heading(data, false))
   }
+  contacts(data)
   v(5mm)
   positions(data, modern)
   v(4mm)

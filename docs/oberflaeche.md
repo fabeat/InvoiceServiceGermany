@@ -200,6 +200,17 @@ prüfen.
 - `editor` kann zusätzlich eine Rechnung eingeben, die Vorlage wählen,
   die Vorschau prüfen und die Ausstellung bestätigen. Im Nummernfeld steht
   „Rechnungsnummer · VORSCHAU“. Die Vorschau reserviert keine Nummer.
+- Wählen Sie je Position **Stunden**, **Stück**, **Tage** oder **Pauschale**. Für einen halben
+  Tag tragen Sie als Menge `0,5` und als Einzelpreis den vollen Tagessatz ein.
+  Für Reisekosten oder einen Festpreis wählen Sie **Pauschale** und tragen
+  den Nettobetrag ein. Die Menge wird auf 1 gesetzt. Belege fügen Sie unter
+  **Anlagen** hinzu.
+- Unter **Ausstellerprofil → Kontakt für Rückfragen** können Sie Name,
+  E-Mail und Telefon einzeln hinterlegen. In einer Rechnung können Sie den
+  Profilkontakt übernehmen, ausblenden oder für diesen Beleg ersetzen.
+  Den Kontakt beim Empfänger tragen Sie direkt auf der Rechnung ein.
+  Beide Kontakte erscheinen im PDF und im eingebetteten XML. Die E-Mail
+  für den Versand wählen Sie gesondert aus.
 - Pro Position ist die Bezeichnung erforderlich. Die optionale Beschreibung
   erscheint darunter und darf bis zu 500 Zeichen auf acht Eingabezeilen
   enthalten. Im JSON-Modus heißen die Felder `description` und `details`.
@@ -212,10 +223,11 @@ prüfen.
 
 **Wie im Profil** übernimmt für jede Position die aktuelle Vorgabe.
 Abweichende Sätze bleiben bei einem Wechsel der Vorgabe erhalten. Vor
-der Ausstellung die neue Vorschau prüfen. Bei den festen Sätzen für
-Land- und Forstwirtschaft und bei eigenen Werten die Gültigkeit selbst
-prüfen. Die [Steuersatzregeln](vertraege.md#steuersätze) beschreiben
-die automatische Zuordnung und die Grenzen der Prüfung.
+der Ausstellung die neue Vorschau prüfen. Der Regelsatz beträgt 19 %,
+der ermäßigte Satz 7 %. Der Leistungszeitraum ändert diese Werte nicht.
+Unter **Eigener Satz** können Sie z. B. `16` oder `5` eingeben.
+Die [Steuersatzregeln](vertraege.md#steuersätze) beschreiben die Vorgaben
+und die Grenzen der Prüfung.
 
 Neue Rechnungen übernehmen die Gestaltung aus dem Ausstellerprofil.
 Unter **Gestaltung für diese Rechnung anpassen** können Sie für einen

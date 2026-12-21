@@ -292,3 +292,25 @@ def test_vorschau_api_und_ui_gleiche_inhalte_layout_und_keine_speicherung(
             assert pdf_layout(preview.content) == layout_signatures[templates.index(template)]
     assert database_state(engine) == before
     assert sorted(path for path in tmp_path.rglob("*") if path.is_file()) == files_before
+
+
+def test_profilkontakt_bleibt_beim_unternehmen_und_kann_entfernt_werden(ui) -> None:
+    client, _ = ui
+    owner = post_headers(client, "owner-a")
+    contact = {"name": "Nord & Süd", "phone": "+49 30 123456", "email": "team@example.org"}
+
+    def change(version, changes):
+        result = client.post(
+            "/ui/issuer", headers=owner | {"X-Issuer-Version": str(version)}, json=changes
+        )
+        assert result.status_code == 200, result.text
+        return result.json()["profile"]
+
+    assert change(1, {"contact": contact})["contact"] == contact
+    assert change(2, {"city": "Mainz"})["contact"] == contact
+    assert "Nord &amp; Süd" in client.get("/ui/issuer", headers=proxy("owner-a")).text
+    assert client.get("/ui/form-settings", headers=proxy()).json()["contact"] == contact
+    assert "contact" not in client.get("/ui/form-settings", headers=proxy("owner-b")).json()
+    assert change(3, {"contact": {"phone": "030 12345"}})["contact"] == {"phone": "030 12345"}
+    assert "contact" not in change(4, {"contact": None})
+    assert "contact" not in client.get("/ui/form-settings", headers=proxy()).json()

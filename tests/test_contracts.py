@@ -296,3 +296,74 @@ def test_incomplete_or_ambiguous_tax_breakdown_is_rejected() -> None:
     ):
         with pytest.raises(ValidationError):
             CalculatedInvoice.model_validate(data | patch)
+
+
+def test_contact_example_and_optional_values(examples: Path) -> None:
+    data = json.loads((examples / "invoice-contacts.json").read_bytes())
+    for model in (InvoiceRequest, IssueRequest):
+        schema = Draft202012Validator(model.model_json_schema())
+        schema.validate(data)
+        request = model.model_validate(data)
+        assert request.customer.contact and request.customer.contact.phone == "+49 30 123456"
+        assert request.model_dump()["seller_contact"] == {"email": "projekt@example.org"}
+        for value in (None, "none", {"phone": "+49 30 123456"}, {"email": None, "name": "Klara"}):
+            valid = data | {"seller_contact": value}
+            schema.validate(valid)
+            model.model_validate(valid)
+        for value in (
+            {},
+            {"name": None},
+            {"email": "user@"},
+            {"phone": "A\nB"},
+            {"other": "X"},
+            True,
+        ):
+            invalid = data | {"seller_contact": value}
+            assert not schema.is_valid(invalid)
+            with pytest.raises(ValidationError):
+                model.model_validate(invalid)
+
+
+@pytest.mark.parametrize(
+    "key,value,valid",
+    [
+        (key, value, valid)
+        for key in ("name", "phone")
+        for value, valid in [
+            (" ", False),
+            ("\t\u2002", False),
+            ("  " + "X" * 160 + " ", True),
+            (" " + "X" * 161, False),
+        ]
+    ]
+    + [("email", "kontakt@example.org\n", False)],
+)
+def test_contact_whitespace_contract(examples, key, value, valid):
+    from invoices.issuers import IssuerPatch
+
+    for model, payload in (
+        (IssuerPatch, {"contact": {key: value}}),
+        (
+            InvoiceRequest,
+            json.loads((examples / "invoice.json").read_bytes()) | {"seller_contact": {key: value}},
+        ),
+    ):
+        assert Draft202012Validator(model.model_json_schema()).is_valid(payload) == valid
+        if valid:
+            model.model_validate(payload)
+        else:
+            with pytest.raises(ValidationError):
+                model.model_validate(payload)
+
+
+@pytest.mark.parametrize("quantity", ["1", "1.0", "1.0000", "0.5", "2"])
+def test_lump_sum_requires_one(examples, quantity):
+    data = json.loads((examples / "invoice.json").read_bytes())
+    data["lines"][0].update(unit="LS", quantity=quantity)
+    valid = quantity.startswith("1")
+    assert Draft202012Validator(InvoiceRequest.model_json_schema()).is_valid(data) == valid
+    if valid:
+        InvoiceRequest.model_validate(data)
+    else:
+        with pytest.raises(ValidationError):
+            InvoiceRequest.model_validate(data)

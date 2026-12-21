@@ -22,6 +22,19 @@ test("Gespeicherte Anlagen behalten Reihenfolge, Kennungen, Namen, Beschreibunge
   assert.equal(await restored[1].file.text(), "Bildinhalt");
 });
 
+test("Große Entwurfsanlagen beachten die konfigurierte Gesamtgröße vor und nach Base64", () => {
+  for (const mib of [5, 10, 20]) {
+    const limit = mib * 1024 * 1024;
+    const draft = { invoice: { ...invoice, attachments: [metadata[0]] },
+      files: { a1: Buffer.alloc(limit, 97).toString("base64") } };
+    assert.equal(restoreDraftAttachments(draft, limit)[0].file.size, limit);
+    assert.throws(() => restoreDraftAttachments(draft, limit - 1), RequestError);
+    assert.throws(() => restoreDraftAttachments({
+      invoice: { ...invoice, attachments: metadata }, files: { ...files, ...draft.files }
+    }, limit), RequestError);
+  }
+});
+
 test("Ältere Entwürfe ohne Anlagen bleiben lesbar", () => {
   assert.deepEqual(restoreDraftAttachments({ invoice }), []);
   assert.deepEqual(restoreDraftAttachments({ invoice: { ...invoice, attachments: [] }, files: {} }), []);

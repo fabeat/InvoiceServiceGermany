@@ -77,6 +77,81 @@ _ACTIONS = frozenset(
 )
 
 
+# Only these closed, non-sensitive reasons cross the worker boundary.
+_PDF_FAILURES = {10: "encrypted", 11: "pages", 12: "forms", 13: "annotations", 14: "active"}
+
+
+class _RejectedPDF(ValueError):
+    def __init__(self, status: int):
+        super().__init__(_PDF_FAILURES[status])
+        self.status = status
+
+
+def _table_attributes(node: object) -> bool:
+    # In tagged tables /A holds structure attributes, not an action.
+    from pypdf.generic import (
+        ArrayObject,
+        ByteStringObject,
+        DictionaryObject,
+        NameObject,
+        NumberObject,
+        StreamObject,
+        TextStringObject,
+    )
+
+    if not isinstance(node, DictionaryObject) or isinstance(node, StreamObject):
+        return False
+    if (
+        "/Type" not in node
+        or not isinstance(node["/Type"], NameObject)
+        or node["/Type"] != "/StructElem"
+    ):
+        return False
+    if (
+        "/S" not in node
+        or not isinstance(node["/S"], NameObject)
+        or node["/S"] not in ("/TH", "/TD")
+    ):
+        return False
+    raw = node["/A"]
+    attributes = raw if isinstance(raw, ArrayObject) else [raw]
+    if not 1 <= len(attributes) <= 16:
+        return False
+    revision_allowed = False
+    for value in attributes:
+        attr = value.get_object()
+        # A structure attribute dictionary may be followed by its revision number.
+        if isinstance(attr, NumberObject):
+            if not revision_allowed or attr < 0:
+                return False
+            revision_allowed = False
+            continue
+        revision_allowed = True
+        if not isinstance(attr, DictionaryObject) or isinstance(attr, StreamObject):
+            return False
+        if "/O" not in attr or not isinstance(attr["/O"], NameObject) or attr["/O"] != "/Table":
+            return False
+        for key in attr:
+            item = attr[key]
+            if key == "/O":
+                continue
+            if key in ("/RowSpan", "/ColSpan"):
+                if not isinstance(item, NumberObject) or not 1 <= item <= 65535:
+                    return False
+            elif key == "/Scope":
+                if not isinstance(item, NameObject) or item not in ("/Row", "/Column", "/Both"):
+                    return False
+            elif key == "/Headers":
+                if not isinstance(item, ArrayObject) or not all(
+                    isinstance(identifier.get_object(), (TextStringObject, ByteStringObject))
+                    for identifier in item
+                ):
+                    return False
+            else:
+                return False
+    return True
+
+
 def _validate_pdf(data: bytes, page_limit: int) -> int:
     from pypdf import PdfReader
     from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, StreamObject
@@ -85,7 +160,7 @@ def _validate_pdf(data: bytes, page_limit: int) -> int:
         raise ValueError("Invalid PDF envelope")
     reader = PdfReader(BytesIO(data), strict=True, root_object_recovery_limit=0)
     if reader.is_encrypted:
-        raise ValueError("Encrypted PDF")
+        raise _RejectedPDF(10)
 
     # Walk the complete reachable object graph, including page-level associated files.
     pending: list[object] = [reader.trailer]
@@ -110,8 +185,13 @@ def _validate_pdf(data: bytes, page_limit: int) -> int:
                 continue
             containers.add(id(obj))
             if isinstance(obj, DictionaryObject):
-                if _FORBIDDEN_KEYS.intersection(obj):
-                    raise ValueError("Active or embedded PDF content")
+                forbidden = _FORBIDDEN_KEYS.intersection(obj)
+                if forbidden and not (forbidden == {"/A"} and _table_attributes(obj)):
+                    if {"/AcroForm", "/Fields", "/FT", "/XFA"}.intersection(obj):
+                        raise _RejectedPDF(12)
+                    if "/Annots" in obj:
+                        raise _RejectedPDF(13)
+                    raise _RejectedPDF(14)
                 # Dictionary indexing resolves indirect names as well as direct ones.
                 if "/Type" in obj and obj["/Type"] in {"/Action", "/Filespec", "/EmbeddedFile"}:
                     raise ValueError("Active or embedded PDF object")
@@ -131,7 +211,7 @@ def _validate_pdf(data: bytes, page_limit: int) -> int:
                 pending.extend(obj)
     count = len(reader.pages)
     if not 1 <= count <= page_limit:
-        raise ValueError("PDF page limit exceeded")
+        raise _RejectedPDF(11)
     return count
 
 
@@ -198,6 +278,8 @@ def _worker() -> int:
         count = _validate_pdf(data, page_limit)
         _write_pages(data, count, sys.stdout.buffer)
         return 0
+    except _RejectedPDF as exc:
+        return exc.status
     except Exception:
         # Parser and renderer diagnostics can contain document content.
         return 1
@@ -258,9 +340,11 @@ def _render_pages(attachments: list[Attachment]) -> list[list[bytes]]:
     remaining_output = _MAX_OUTPUT
     result = []
     try:
-        for attachment in attachments:
+        for index, attachment in enumerate(attachments):
             timeout = min(_WORKER_TIMEOUT, deadline - time.monotonic())
-            if timeout <= 0 or remaining_pages <= 0 or remaining_output <= 0:
+            if remaining_pages <= 0:
+                raise AttachmentError(reason="pages", index=index)
+            if timeout <= 0 or remaining_output <= 0:
                 raise ValueError("Attachment processing limit exceeded")
             if attachment.page is not None:
                 if len(attachment.page) > remaining_output:
@@ -283,11 +367,15 @@ def _render_pages(attachments: list[Attachment]) -> list[list[bytes]]:
                     check=False,
                 )
                 if process.returncode:
-                    raise ValueError("Attachment processing failed")
+                    raise AttachmentError(
+                        reason=_PDF_FAILURES.get(process.returncode, "pdf"), index=index
+                    )
                 pages = _read_pages(output, remaining_pages, remaining_output)
             remaining_pages -= len(pages)
             remaining_output -= sum(len(page) + _UINT.size for page in pages) + 2 * _UINT.size
             result.append(pages)
+    except AttachmentError:
+        raise
     except OSError, ValueError, struct.error, subprocess.SubprocessError:
         raise AttachmentError() from None
     return result

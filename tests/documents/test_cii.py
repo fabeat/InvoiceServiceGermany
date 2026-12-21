@@ -24,11 +24,13 @@ from invoices.contracts import (
 )
 from invoices.documents import DocumentRenderError, assert_supported, render_invoice, render_preview
 from invoices.documents.cii import build_xml
+from invoices.documents.units import quantity_unit_label
 from invoices.documents.validation import (
     _header_blocks,
     _visible_tax_identifiers,
     assemble,
     check_xml,
+    compact,
     embedded_xml,
 )
 from invoices.domain import calculate
@@ -97,6 +99,107 @@ def _snapshot(category: TaxCategory, *, cancellation: bool, iban: str | None) ->
         if cancellation
         else None,
     )
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+def test_tage_erscheinen_im_pdf_und_als_einheit_im_cii(template: str) -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    days = [
+        ("Ganzer Tag", "1", "Tag"),
+        ("Ganzer Tag mit Dezimalstelle", "1.0", "Tag"),
+        ("Ganzer Tag mit vier Dezimalstellen", "1.0000", "Tag"),
+        ("Halber Tag", "0.5", "Tage"),
+        ("Kleinste Tagesmenge", "0.0001", "Tage"),
+        ("Zwei Tage", "2", "Tage"),
+        ("Tagesbruchteil", "1.0001", "Tage"),
+        ("Grenzmenge", "999999.9999", "Tage"),
+    ]
+    lines = [
+        InvoiceLine(
+            description=name,
+            quantity=quantity,
+            unit="DAY",
+            unit_net_cents=5000,
+            tax_category="standard",
+        )
+        for name, quantity, _ in days
+    ] + snapshot.request.lines
+    request = snapshot.request.model_copy(
+        update={"lines": lines, "template": Template.model_validate({"id": template})}
+    )
+    snapshot = snapshot.model_copy(
+        update={"request": request, "totals": calculate(request, snapshot.issuer.profile)}
+    )
+    xml = build_xml(snapshot)
+    quantities = ET.fromstring(xml).findall(".//{*}BilledQuantity")
+    assert [(node.text, node.get("unitCode")) for node in quantities] == [
+        (quantity, "DAY") for _, quantity, _ in days
+    ] + [("1.5", "HUR"), ("0.5", "C62")]
+    pdf = assemble(render_invoice(snapshot), xml)
+    assert embedded_xml(pdf) == xml
+    visible = compact("".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages))
+    for name, quantity, label in days:
+        assert compact(f"{name}{quantity.replace('.', ',')} {label} 50,00 €") in visible
+    assert compact("Entwicklung & Beratung1,5 Std.") in visible
+    assert compact("Dokumentation0,5 Stk.") in visible
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+@pytest.mark.parametrize("quantity", ["1", "1.0"])
+@pytest.mark.parametrize("price", [10000, 999999999])
+def test_pauschale_bleibt_im_cii_erhalten_und_erscheint_im_pdf(
+    template: str, quantity: str, price: int
+) -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    line = InvoiceLine(
+        description="Pauschalberatung",
+        quantity=quantity,
+        unit="LS",
+        unit_net_cents=price,
+        tax_category="standard",
+    )
+    request = snapshot.request.model_copy(
+        update={"lines": [line], "template": Template.model_validate({"id": template})}
+    )
+    snapshot = snapshot.model_copy(
+        update={"request": request, "totals": calculate(request, snapshot.issuer.profile)}
+    )
+    xml = build_xml(snapshot)
+    billed = ET.fromstring(xml).find(".//{*}BilledQuantity")
+    assert billed is not None and (billed.text, billed.get("unitCode")) == (quantity, "LS")
+    pdf = assemble(render_invoice(snapshot), xml)
+    assert embedded_xml(pdf) == xml
+    visible = compact("".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages))
+    amount = "100,00" if price == 10000 else "9.999.999,99"
+    assert compact(f"Pauschalberatung 1 Pauschale {amount} € {amount} €") in visible
+
+
+def test_pauschale_mit_anderer_menge_wird_im_abgleich_abgewiesen() -> None:
+    with pytest.raises(ValueError, match="Invalid lump sum quantity"):
+        quantity_unit_label("LS", "2")
+
+
+@pytest.mark.parametrize("other_unit", ["HUR", "C62"])
+def test_hybridpruefung_erkennt_falsche_tagesseinheit(other_unit: str) -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    line = snapshot.request.lines[0]
+    day_request = snapshot.request.model_copy(
+        update={"lines": [line.model_copy(update={"unit": "DAY"})]}
+    )
+    other_request = day_request.model_copy(
+        update={"lines": [line.model_copy(update={"unit": other_unit})]}
+    )
+    day_snapshot = snapshot.model_copy(
+        update={"request": day_request, "totals": calculate(day_request, snapshot.issuer.profile)}
+    )
+    other_snapshot = day_snapshot.model_copy(update={"request": other_request})
+    with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+        assemble(render_invoice(other_snapshot), build_xml(day_snapshot))
+
+
+def test_unbekannte_einheit_hat_keine_pdf_bezeichnung() -> None:
+    with pytest.raises(ValueError, match="Unsupported invoice unit"):
+        quantity_unit_label("KGM", "1")
 
 
 @pytest.mark.parametrize("category", ["standard", "small_business"])

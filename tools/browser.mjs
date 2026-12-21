@@ -69,7 +69,7 @@ async function preview(page) {
   return result.request().postDataJSON();
 }
 
-function syntheticPdf(text) {
+function syntheticPdf(text, padding = 0) {
   const stream = `BT /F1 12 Tf 72 720 Td (${text}) Tj ET\n`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -79,6 +79,7 @@ function syntheticPdf(text) {
     `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}endstream`
   ];
   let pdf = "%PDF-1.4\n";
+  pdf += "% synthetic padding\n".repeat(padding);
   const offsets = [0];
   for (const [index, object] of objects.entries()) {
     offsets.push(Buffer.byteLength(pdf));
@@ -630,6 +631,8 @@ async function checkFlow(page, origin, observations) {
   await page.locator("#reference").fill("Projekt Atelier");
   const field = name => page.locator(`[data-line="${name}"]`).first();
   await field("description").fill("Softwareentwicklung");
+  assert.doesNotMatch(await field("tax_rate_mode").innerText(), /2020/);
+  assert.match(await field("tax_rate_mode").innerText(), /Regelsatz · 19 %/);
   await field("quantity").fill("32");
   await field("price").fill("100,00");
   await page.locator("#add-line").press("Enter");
@@ -680,12 +683,12 @@ async function checkFlow(page, origin, observations) {
   await page.locator("#json-input").fill(smallBusinessPeriodJson);
   await preview(page);
   await setTaxCategory(page, origin, "standard");
-  await checkStaleIssue(page, "unsupported_period", /Leistungszeitraum/);
+  await checkStaleIssue(page, "invalid_lines", /Position 1 · Steuerkategorie/);
   assert.equal(await page.locator("#json-input").inputValue(), smallBusinessPeriodJson);
   assert.equal(observations.validationIssueKeys.length, 2);
   assert.equal(observations.issueKeys.length, 0);
   await page.locator("#json-input").fill(JSON.stringify({
-    ...smallBusinessInput,
+    ...changedJson,
     lines: smallBusinessInput.lines.map(line => ({ ...line, tax_category: "standard" }))
   }, null, 2));
   await page.locator('[data-mode="form"]').click();
@@ -1069,6 +1072,29 @@ async function checkPlatform(context, server) {
       await draftStatus.filter({ hasText: "Entwurf gespeichert" }).waitFor();
     };
     assert.ok(await draftStatus.isHidden());
+    const unit = page.locator('[data-line="unit"]');
+    assert.equal(await unit.inputValue(), "HUR");
+    const buyerContact = { name: "Ria & Team", email: "ria@example.org", phone: "+49 30 123456" };
+    for (const [key, value] of Object.entries(buyerContact)) {
+      await page.locator(`#customer-contact-${key}`).fill(value);
+    }
+    const sellerMode = page.locator("#seller-contact-mode");
+    await sellerMode.selectOption("custom");
+    await page.locator("#seller-contact-name").fill("A\u202eB");
+    await page.locator("#preview-button").click();
+    await page.locator("#seller-contact-name:focus").waitFor();
+    assert.equal(await page.locator("#editor-error-link").getAttribute("aria-label"),
+      "Zum Feld wechseln · Absender · Ansprechpartner");
+    await page.locator("#seller-contact-name").fill("Projektbüro");
+    await unit.selectOption({ label: "Tage" });
+    await expectUnsaved();
+    const amount = page.locator('[data-line="quantity"]');
+    await amount.fill("0,5");
+    await unit.selectOption("LS");
+    assert.equal(await amount.inputValue(), "1");
+    assert.ok(await amount.evaluate(input => input.readOnly || input.disabled));
+    await unit.selectOption("DAY");
+    assert.equal(await amount.inputValue(), "0,5");
     await page.locator("#attachment-input").setInputFiles({ ...draftFile, name: "Zweiter.pdf" });
     await expectUnsaved();
     await page.getByRole("button", { name: "Zweiter.pdf entfernen", exact: true }).click();
@@ -1080,14 +1106,27 @@ async function checkPlatform(context, server) {
     await saveAndExpectSuccess();
     assert.equal(page.url(), draftUrl);
     await page.locator('[data-mode="json"]').click();
+    const dayDraft = JSON.parse(await page.locator("#json-input").inputValue());
+    assert.deepEqual(dayDraft.customer.contact, buyerContact);
+    assert.deepEqual(dayDraft.seller_contact, { name: "Projektbüro" });
+    assert.ok(!("email_to" in dayDraft));
+    const dayLine = dayDraft.lines[0];
+    assert.equal(dayLine.unit, "DAY");
+    assert.equal(dayLine.quantity, "0.5");
     await page.locator('[data-mode="form"]').click();
+    assert.equal(await unit.inputValue(), "DAY");
     await page.locator("#preview-button").click();
     await page.locator("#preview-panel").waitFor();
     await page.locator("#preview-back").click();
     await draftStatus.filter({ hasText: "Entwurf gespeichert" }).waitFor();
-    await page.locator("#attachment-input").setInputFiles({ ...draftFile, name: "Zweiter.pdf" });
+    await page.locator("#attachment-input").setInputFiles({
+      ...draftFile, name: "Zweiter.pdf", buffer: syntheticPdf("Zweiter", 320000)
+    });
     await expectUnsaved();
     await saveAndExpectSuccess();
+    await page.reload();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf", "Zweiter.pdf"]);
     await page.getByRole("button", { name: "Zweiter.pdf nach oben verschieben" }).click();
     await expectUnsaved();
     await saveAndExpectSuccess();
@@ -1128,11 +1167,35 @@ async function checkPlatform(context, server) {
     await page.locator('#issuer-form button[type="submit"]').click();
     await page.locator('#issuer-form [role="alert"]').waitFor();
     await page.locator("#issuer-tax").fill("");
+    await page.locator("#issuer-contact-name").fill("Klara & Team");
+    await page.locator("#issuer-contact-phone").fill("+49 30 123456");
     await page.locator("#issuer-vat").fill("DE123456788");
+    await page.locator("#issuer-contact-email").fill("team@intranet");
+    await page.locator('#issuer-form button[type="submit"]').click();
+    await page.locator('#issuer-form [role="alert"]').filter({ hasText: "Absender" }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), "issuer-contact-email");
+    await page.locator("#issuer-contact-email").fill("team@example.org");
     await page.locator('#issuer-form button[type="submit"]').click();
     await page.getByText("Profil gespeichert.").waitFor();
     assert.ok(await page.locator("#issuer-founding-notice").isHidden());
+    assert.equal(await page.locator("#issuer-contact-name").inputValue(), "Klara & Team");
+    await page.reload();
+    assert.equal(await page.locator("#issuer-contact-email").inputValue(), "team@example.org");
+    assert.equal(await page.locator("#issuer-contact-phone").inputValue(), "+49 30 123456");
     await page.goto(draftUrl);
+    assert.equal(await unit.inputValue(), "DAY");
+    assert.equal(await page.locator("#customer-contact-email").inputValue(), buyerContact.email);
+    assert.equal(await page.locator("#seller-contact-name").inputValue(), "Projektbüro");
+    await sellerMode.selectOption("none");
+    await page.locator('[data-mode="json"]').click();
+    assert.equal(JSON.parse(await jsonInput.inputValue()).seller_contact, "none");
+    await page.locator('[data-mode="form"]').click();
+    assert.equal(await sellerMode.inputValue(), "none");
+    await sellerMode.selectOption("profile");
+    assert.match(await page.locator("#seller-contact-profile").innerText(), /team@example.org/);
+    await saveAndExpectSuccess();
+    await page.reload();
+    assert.equal(await sellerMode.inputValue(), "profile");
     assert.equal(await customer.inputValue(), "Entwurfsfirma");
     assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf"]);
     await page.locator("#preview-button").click();
@@ -1168,6 +1231,9 @@ async function checkPlatform(context, server) {
     await page.locator("#issue-button").click();
     await page.locator('#issue-form button[type="submit"]').click();
     await page.waitForURL(/\/invoices\/[a-f0-9-]+$/, { timeout: 120000 });
+    assert.equal(await page.locator('.positions-panel td[data-label="Einheit"]').innerText(), "Tage");
+    assert.match(await page.locator("#seller-contact").innerText(), /Klara & Team/);
+    assert.match(await page.locator("#customer-contact").innerText(), /ria@example.org/);
     assert.equal(await page.locator(".stored-attachments strong").innerText(), "Reise.pdf");
     const downloaded = await page.locator(".stored-attachments a").evaluate(async link => {
       const result = await fetch(link.href);

@@ -1,0 +1,8 @@
+{
+  "id": "933f2422-85a1-486d-927f-8f8cfeca80a6",
+  "operation_digest": "0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5",
+  "request_hash": "033673193d061985070bbc6650db3743f7c95cd86053b193cf77d00702f88fd9",
+  "rules": "classic-1:04c08e6ef584d6e4070009ba4b938babb51a4444487e640410e81c1bd74edc2f / Factur-X 1.09.2 EN16931 / tax de-2",
+  "digest": "12b017fbd4509206ac17cf30573aa20818888eda9a3a6abf27d181d20af78fbd",
+  "snapshot": "{\"issuer\":{\"issuer_id\":\"00000000-0000-0000-0000-000000000001\",\"version\":1,\"profile\":{\"name\":\"Beispielstudio GmbH\",\"street\":\"Musterweg 1\",\"postal_code\":\"20095\",\"city\":\"Hamburg\",\"country\":\"DE\",\"invoice_prefix\":\"RE\",\"tax_number\":\"22/123/45678\",\"tax_category\":\"standard\",\"payment_terms_days\":14,\"iban\":null}},\"request\":{\"schema_version\":\"1\",\"external_reference\":\"example-2026-11\",\"customer\":{\"name\":\"Musterfirma GmbH\",\"street\":\"Beispielweg 5\",\"postal_code\":\"10115\",\"city\":\"Berlin\",\"country\":\"DE\",\"capacity\":\"business\"},\"currency\":\"EUR\",\"service_period\":{\"start\":\"2020-07-01\",\"end\":\"2020-07-31\"},\"lines\":[{\"description\":\"Softwareentwicklung\",\"quantity\":\"32\",\"unit\":\"HUR\",\"unit_net_cents\":10000,\"tax_category\":\"standard\"}],\"payment_terms_days\":14,\"template\":{\"id\":\"classic\"}},\"totals\":{\"line_net_cents\":[320000],\"net_cents\":320000,\"tax_cents\":51200,\"gross_cents\":371200,\"tax_rate_percent\":16},\"issue_date\":\"2026-12-21\",\"due_date\":\"2027-01-04\",\"number\":\"RE-2026-000001\",\"original\":null}"
+}

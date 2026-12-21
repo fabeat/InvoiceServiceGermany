@@ -1,6 +1,6 @@
 from subprocess import TimeoutExpired
 
-from invoices.contracts import AttachmentError, IssuanceSnapshot
+from invoices.contracts import MAX_INVOICE_BYTES, AttachmentError, IssuanceSnapshot
 from invoices.documents import UnsupportedGlyph, render_invoice, validation
 from invoices.documents.cii import build_xml
 
@@ -18,8 +18,8 @@ def validated_pdf(data: IssuanceSnapshot) -> bytes:
         source = render_invoice(data)
         xml = build_xml(data)
         pdf = validation.assemble(source, xml)
-        if data.request.attachments and len(pdf) > 12 * 1024 * 1024:
-            raise AttachmentError
+        if data.request.attachments and len(pdf) > MAX_INVOICE_BYTES:
+            raise AttachmentError(reason="output")
         validation.check_pdfa(pdf)
     except UnsupportedGlyph, AttachmentError:
         raise

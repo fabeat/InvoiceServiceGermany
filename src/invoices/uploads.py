@@ -10,8 +10,10 @@ from starlette.types import Scope
 from invoices.contracts import (
     ATTACHMENT_TYPES,
     MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENT_MIB,
     MAX_ATTACHMENTS,
     MAX_BODY_BYTES,
+    MAX_INVOICE_BYTES,
     AttachmentError,
     InvoiceRequest,
     Record,
@@ -57,13 +59,26 @@ class _MemoryForm(MultiPartParser):
         self.complete = True
 
 
-def invalid_upload() -> Problem:
-    return Problem(
-        422,
-        "invalid_attachment",
+def invalid_upload(error: AttachmentError | None = None) -> Problem:
+    reasons = {
+        "encrypted": "Die PDF ist verschlüsselt. Bitte verwenden Sie eine unverschlüsselte Kopie.",
+        "pages": "Die Anlagen dürfen zusammen höchstens 20 Seiten haben. Jedes Bild zählt als eine Seite.",
+        "forms": "Die PDF enthält Formularstrukturen. Bitte verwenden Sie eine statische PDF-Kopie ohne Formularfelder.",
+        "annotations": "Die PDF enthält Anmerkungen oder Verknüpfungen. Bitte verwenden Sie eine statische PDF-Kopie ohne Kommentare und Links.",
+        "active": "Die PDF enthält aktive oder eingebettete Inhalte. Bitte verwenden Sie eine statische PDF-Kopie.",
+        "pdf": "Die PDF konnte nicht sicher gelesen oder dargestellt werden. Bitte exportieren Sie eine neue statische Kopie.",
+        "output": f"Das Rechnungs-PDF mit Anlagen überschreitet {MAX_INVOICE_BYTES // 1048576} MiB. Bitte verkleinern Sie die Anlagen.",
+        "converted": f"Die Anlagen überschreiten nach der Umwandlung zusammen {MAX_ATTACHMENT_MIB} MiB.",
+    }
+    message = reasons.get(
+        error.reason if error else "",
         "Bitte prüfen Sie die PDF- oder Bildanlagen, Dateinamen und Größenbeschränkungen.",
-        "body.attachments",
     )
+    field = "body.attachments"
+    if error is not None and error.index is not None:
+        field += f".{error.index}"
+        message = f"Anlage {error.index + 1} · {message}"
+    return Problem(422, "invalid_attachment", message, field)
 
 
 async def unpack(scope: Scope, data: bytearray) -> bytes:

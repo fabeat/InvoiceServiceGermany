@@ -6,8 +6,8 @@ export function validRate(value) {
 }
 
 export function rateLabel(value) {
-  if (!value || value === "standard") return "Regelsatz (19 %, im 2. Halbjahr 2020 16 %)";
-  if (value === "reduced") return "Ermäßigter Satz (7 %, im 2. Halbjahr 2020 5 %)";
+  if (!value || value === "standard") return "Regelsatz (19 %)";
+  if (value === "reduced") return "Ermäßigter Satz (7 %)";
   return `${value.replace(".", ",")} %`;
 }
 
@@ -30,12 +30,9 @@ export function createTaxRate(root, inherit = false) {
       ? "Bitte geben Sie einen Satz von 0,01 bis 100 mit höchstens zwei Nachkommastellen ein." : "";
     custom.setCustomValidity(error);
     if (inherit) inherited.textContent = `Wie im Profil · ${rateLabel(defaultRate)}`;
-    const selected = mode.value === "" ? defaultRate : isCustom ? value : mode.value;
-    help.textContent = isCustom && !value
-      ? "Geben Sie einen festen Satz ein und prüfen Sie seine Gültigkeit für den Leistungszeitraum."
-      : !selected || selected === "standard" || selected === "reduced"
-      ? `${rateLabel(selected)}. Der Satz richtet sich nach dem Leistungszeitraum.`
-      : "Fester Steuersatz. Bitte prüfen Sie seine Gültigkeit für den Leistungszeitraum.";
+    help.textContent = isCustom
+      ? "Bitte prüfen Sie die Gültigkeit des eingegebenen Satzes für den Leistungszeitraum."
+      : "Der gewählte Satz gilt für den gesamten Leistungszeitraum.";
   }
 
   function set(value) {

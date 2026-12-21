@@ -287,6 +287,7 @@ und Testdatenbanken verwenden getrennte Umgebungsvariablen.
 
 | Variable | Verwendung |
 | --- | --- |
+| `MAX_ATTACHMENT_MIB` | Gesamtgröße aller Anlagen in MiB, ganze Zahl von 5 bis 20, Standard 10. Für große Datenbankpakete siehe [Installation](installation.md). |
 | `DATABASE_URL` | Standard `sqlite:///data/invoices.db`, alternativ `mariadb+pymysql://…` oder `mysql+pymysql://…` |
 | `ARCHIVE_S3_CONFIG` | [S3-Ziele und optionale Verschlüsselung](archiv.md#s3-einrichten) mit Verweisen auf separate Umgebungsvariablen |
 | `ARCHIVE_ROOT` | Standard `data/archive`. Privates POSIX-Verzeichnis des Dienstkontos, Modus 0700, keine symbolischen Links. |

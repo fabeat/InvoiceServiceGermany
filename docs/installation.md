@@ -2,9 +2,22 @@
 
 Für die Entwicklungsfassung nur synthetische Daten verwenden. Beide Wege
 liefern dieselbe REST-API und optional die eingebaute UI ohne Frontend-Build.
-Für [PDF- und Bildanlagen](anlagen.md) am Reverse Proxy mindestens 6 MiB je
-Upload zulassen. Arbeitsspeicher und temporären Speicher für die lokale
-Dokumentverarbeitung begrenzen und ausreichend dimensionieren.
+Für [PDF- und Bildanlagen](anlagen.md) gilt standardmäßig
+`MAX_ATTACHMENT_MIB=10` in der Containerumgebung. Möglich sind ganze Werte
+von 5 bis 20. Dasselbe Limit für alle Instanzen und die CLI verwenden.
+Am Reverse Proxy mindestens 11 MiB je Upload zulassen, bei einem höheren
+Anlagenlimit mindestens 1 MiB mehr als das Limit. Arbeitsspeicher und
+temporären Speicher für die lokale Dokumentverarbeitung dimensionieren.
+
+Die Migration `0011` erweitert unter MariaDB und MySQL die Spalten für
+Rechnungs-PDFs und Entwürfe auf `LONGBLOB`. Vor dem Update sichern, die
+Wartungszeit und freien Speicher für Tabellenänderungen einplanen und
+`max_allowed_packet` passend zu den größten Dokumenten einstellen.
+Beim Standardlimit von 10 MiB sind 64 MiB Paketgröße empfohlen, bei
+20 MiB Anlagen 128 MiB. Der Datenbanktreiber kann Binärwerte als Hextext
+übertragen. Eine 10-MiB-Anlage belegt im Entwurfs-INSERT dadurch rund
+27 MiB. Nach einer Änderung alle Datenbankverbindungen neu aufbauen. SQLite benötigt keine Spaltenänderung.
+Ein Rückbau wird bei inkompatiblen gespeicherten Daten abgebrochen.
 Die folgenden Befehle beginnen im Projektverzeichnis.
 
 ## Docker Compose
@@ -51,16 +64,16 @@ Ein Volume allein ersetzt weder Backups noch den Schutz vor Veränderungen.
 
 ## Update auf Gründungsmodus und Entwürfe
 
-Nach Sicherung und Stopp aller Instanzen mit `invoices migrate` auf `0010`
-aktualisieren und mit `invoices check-db` prüfen. Die Migration ergänzt
+Nach Sicherung und Stopp aller Instanzen mit `invoices migrate` auf `0011`
+aktualisieren und mit `invoices check-db` prüfen. Der Schritt `0010` ergänzt
 `invoice_drafts` und erweitert den Platz für Rechte in `api_keys`.
 Bestehende API-Schlüssel erhalten keine zusätzlichen Rechte. Die
 [Entwurfsverwaltung](vertraege.md#gründungsmodus-und-entwürfe) erfordert
 `draft:manage`. Bearbeiter in der Oberfläche können Entwürfe ihres
 Unternehmens verwalten. Die Datenbank enthält damit auch nicht ausgestellte
 Rechnungsdaten samt Anlagen. Bei Speicherung und Sicherung entsprechend
-schützen. Die bis zu 5 MiB großen Dateien eines Entwurfs benötigen durch
-Base64-Kodierung zusammen bis zu rund 6,7 MiB zuzüglich der Rechnungsdaten.
+schützen. Die standardmäßig bis zu 10 MiB großen Anlagen benötigen durch
+Base64-Kodierung zusammen bis zu rund 13,4 MiB zuzüglich der Rechnungsdaten.
 Gespeicherte Entwürfe ohne Anlagen bleiben lesbar.
 
 CLI und Dienst gemeinsam aktualisieren, offene Formulare neu laden.
@@ -91,12 +104,15 @@ Exportprogramme müssen Dateinamen mit abweichenden Präfixen unterstützen.
 
 ## Update auf Steuersätze je Position
 
-Für bestehende Profile ohne `default_tax_rate` bleibt der automatische
-Regelsatz bei Regelbesteuerung erhalten. Die Kleinunternehmerregelung
+Für bestehende Profile ohne `default_tax_rate` gilt bei Regelbesteuerung
+der Regelsatz von 19 %. Seit `de-3` ändert das Leistungsdatum weder den
+Regelsatz noch den ermäßigten Satz von 7 %. Frühere Originale werden bei
+der Exportprüfung nach ihrer ursprünglichen Regelversion geprüft. Die Kleinunternehmerregelung
 bleibt unverändert. Nach dem Update sind drei Punkte wichtig.
 
-1. **Offene Entwürfe neu erzeugen.** Mit der Steuerregelversion `de-2`
-   ändern sich die Fingerabdrücke. Vor einer Ausstellung die neue
+1. **Vorschauen erneuern.** Mit der Steuerregelversion `de-3`
+   ändern sich die Fingerabdrücke. Gespeicherte Entwürfe bleiben bestehen.
+   Bei historischen Leistungszeiträumen den passenden Satz manuell wählen. Vor einer Ausstellung die neue
    Vorschau prüfen. Bei unklarem Ausgang eines früheren Auftrags zuerst
    [den bestehenden Vorgang ermitteln](cli.md#nach-einer-unterbrechung). Vergebene Nummern und
    ausgestellte Originale bleiben erhalten.

@@ -353,3 +353,114 @@ def test_mixed_page_and_byte_limits(monkeypatch):
     monkeypatch.setattr("invoices.contracts.MAX_ATTACHMENT_PAGES", 1)
     with pytest.raises(AttachmentError):
         annex.render_pages([page, attachment(pdf())])
+
+
+def test_barrierefreie_tabellenzellen_sind_keine_pdf_aktionen():
+    from pypdf.generic import NumberObject
+
+    def tagged(writer):
+        cells = ArrayObject()
+        for tag in ("/TH", "/TD"):
+            attributes = ArrayObject(
+                [
+                    dictionary(O=NameObject("/Table"), RowSpan=NumberObject(1)),
+                    dictionary(O=NameObject("/Table"), ColSpan=NumberObject(2)),
+                    dictionary(O=NameObject("/Table"), Scope=NameObject("/Column"))
+                    if tag == "/TH"
+                    else dictionary(
+                        O=NameObject("/Table"), Headers=ArrayObject([TextStringObject("C1")])
+                    ),
+                ]
+            )
+            cells.append(
+                dictionary(Type=NameObject("/StructElem"), S=NameObject(tag), A=attributes)
+            )
+        writer.root_object[NameObject("/StructTreeRoot")] = dictionary(K=cells)
+
+    data = pdf(mutation=tagged)
+    assert annex._validate_pdf(data, 20) == 1
+    assert len(annex.render_pages([attachment(data)])[0]) == 1
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "action",
+        "additional",
+        "parent",
+        "headers",
+        "span",
+        "scope",
+        "empty",
+        "owner",
+        "value",
+        "stream",
+        "negative",
+        "leading",
+        "repeated",
+        "indirect_action",
+    ],
+)
+def test_tabellenattribute_erlauben_keine_aktionen_oder_fremden_daten(kind):
+    from pypdf.generic import DecodedStreamObject, NumberObject
+
+    def mutate(writer):
+        attr = dictionary(O=NameObject("/Table"), RowSpan=NumberObject(1))
+        cell = dictionary(Type=NameObject("/StructElem"), S=NameObject("/TD"), A=attr)
+        if kind == "action":
+            attr[NameObject("/S")] = NameObject("/URI")
+        elif kind == "additional":
+            cell[NameObject("/AA")] = DictionaryObject()
+        elif kind == "parent":
+            cell[NameObject("/S")] = NameObject("/Link")
+        elif kind == "headers":
+            attr[NameObject("/Headers")] = ArrayObject([dictionary(S=NameObject("/URI"))])
+        elif kind == "span":
+            attr[NameObject("/ColSpan")] = NumberObject(0)
+        elif kind == "scope":
+            attr[NameObject("/Scope")] = NameObject("/URI")
+        elif kind == "empty":
+            cell[NameObject("/A")] = ArrayObject()
+        elif kind == "owner":
+            attr[NameObject("/O")] = NameObject("/Other")
+        elif kind == "value":
+            cell[NameObject("/A")] = TextStringObject("not an attribute")
+        elif kind == "negative":
+            cell[NameObject("/A")] = ArrayObject([attr, NumberObject(-1)])
+        elif kind == "leading":
+            cell[NameObject("/A")] = ArrayObject([NumberObject(0), attr])
+        elif kind == "repeated":
+            cell[NameObject("/A")] = ArrayObject([attr, NumberObject(0), NumberObject(1)])
+        elif kind == "indirect_action":
+            attr[NameObject("/Headers")] = ArrayObject(
+                [writer._add_object(dictionary(S=NameObject("/URI")))]
+            )
+        elif kind == "stream":
+            stream = DecodedStreamObject()
+            stream.set_data(b"synthetic")
+            stream[NameObject("/O")] = NameObject("/Table")
+            cell[NameObject("/A")] = writer._add_object(stream)
+        writer.root_object[NameObject("/StructTreeRoot")] = dictionary(K=cell)
+
+    with pytest.raises(ValueError):
+        annex._validate_pdf(pdf(mutation=mutate), 20)
+
+
+def test_indirekte_tabellenattribute_mit_optionalem_revisionsstand():
+    from pypdf.generic import NumberObject
+
+    def tagged(writer):
+        ref = writer._add_object
+        attr = dictionary(
+            O=ref(NameObject("/Table")),
+            RowSpan=ref(NumberObject(1)),
+            Headers=ref(ArrayObject([ref(TextStringObject("C1"))])),
+        )
+        cell = dictionary(
+            Type=ref(NameObject("/StructElem")),
+            S=ref(NameObject("/TD")),
+            A=ref(ArrayObject([ref(attr), NumberObject(0), ref(attr), ref(NumberObject(2))])),
+        )
+        writer.root_object[NameObject("/StructTreeRoot")] = dictionary(K=cell)
+
+    assert annex._validate_pdf(pdf(mutation=tagged), 20) == 1

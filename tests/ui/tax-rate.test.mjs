@@ -35,7 +35,14 @@ test("Erlaubte Dezimaltexte und benannte Sätze", () => {
   for (const value of ["", "0", "0.00", "100.01", "1.234", "7,8", "01", "-1", "standard\n", 19]) {
     assert.equal(validRate(value), false, String(value));
   }
-  assert.match(rateLabel("reduced"), /7 %.*5 %/);
+  assert.equal(rateLabel("reduced"), "Ermäßigter Satz (7 %)");
+  assert.equal(rateLabel("standard"), "Regelsatz (19 %)");
+  for (const rate of ["16", "5"]) {
+    const { api, mode } = control(true);
+    api.set(rate);
+    assert.equal(mode.value, "custom");
+    assert.equal(api.read(), rate);
+  }
 });
 
 test("Vorgabe und Überschreibung bleiben bei einem Wechsel der Kategorie erhalten", () => {

@@ -11,7 +11,8 @@ from pathlib import Path
 from threading import BoundedSemaphore
 from typing import BinaryIO
 
-_MAX_FILE = 5 * 1024 * 1024
+from invoices.contracts import MAX_ATTACHMENT_BYTES as _MAX_FILE
+
 _MAX_PREVIEW = 12 * 1024 * 1024
 _MAX_OUTPUT = _MAX_FILE + _MAX_PREVIEW + 12
 _MAX_PIXELS = 50_000_000
@@ -542,7 +543,7 @@ def prepare_image(data: bytes, mime: str, strip_metadata: bool) -> tuple[bytes, 
                 input=data,
                 stdout=output,
                 stderr=subprocess.DEVNULL,
-                env={"PATH": os.defpath},
+                env={"PATH": os.defpath, "MAX_ATTACHMENT_MIB": str(_MAX_FILE // (1024 * 1024))},
                 timeout=_TIMEOUT,
                 check=False,
             )

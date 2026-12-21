@@ -13,6 +13,7 @@ from pypdf.generic import StreamObject
 from saxonche import PySaxonProcessor
 
 from invoices.documents.facturx_adapter import check_xsd, generate
+from invoices.documents.units import display_quantity, quantity_unit_label
 
 RULES = Path(facturx.__file__).parent / "xsd_and_schematron/facturx-en16931/FACTUR-X_EN16931.xslt"
 
@@ -93,8 +94,8 @@ def _visible_lines(document: ET.Element) -> str:
         net = line.findtext(".//{*}LineTotalAmount")
         if not name or quantity is None or not quantity.text or not price or not net or not rate:
             raise ValueError("Missing line item")
-        unit = {"HUR": "Std.", "C62": "Stk."}[quantity.attrib["unitCode"]]
-        count = quantity.text.replace(".", ",")
+        unit = quantity_unit_label(quantity.attrib["unitCode"], quantity.text)
+        count = display_quantity(quantity.attrib["unitCode"], quantity.text)
         rows.append(f"{name}{details}{count}{unit}{_amount(price)}€{_amount(net)}€")
         if mixed:
             rows.append(f"USt. {_rate(rate)} %")
@@ -120,8 +121,45 @@ def _visible_tax_identifiers(document: ET.Element) -> list[str]:
     return result
 
 
+def _visible_contacts(document: ET.Element) -> list[str]:
+    blocks = []
+    for party, label in (("SellerTradeParty", "Aussteller"), ("BuyerTradeParty", "Empfänger")):
+        contacts = document.findall(
+            "./{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeAgreement/"
+            "{*}" + party + "/{*}DefinedTradeContact"
+        )
+        if not contacts:
+            continue
+        if len(contacts) != 1:
+            raise ValueError("Invalid trade contact")
+        fields = []
+        for path, title in (
+            ("{*}PersonName", "Name"),
+            ("{*}EmailURIUniversalCommunication/{*}URIID", "E-Mail"),
+            ("{*}TelephoneUniversalCommunication/{*}CompleteNumber", "Telefon"),
+        ):
+            values = contacts[0].findall(path)
+            if len(values) > 1 or (values and not values[0].text):
+                raise ValueError("Invalid trade contact")
+            if values:
+                fields.append(f"{title} · {values[0].text}")
+        if not fields:
+            raise ValueError("Invalid trade contact")
+        blocks.append(f"Kontakt · {label}" + "".join(fields))
+    return blocks
+
+
 def _header_blocks(header: str, document: ET.Element) -> list[tuple[int, int]]:
     blocks = []
+    contacts = _visible_contacts(document)
+    suffix = compact("".join(contacts))
+    if suffix and header.endswith(suffix):
+        offset = len(header) - len(suffix)
+        for contact in contacts:
+            end = offset + len(compact(contact))
+            blocks.append((offset, end))
+            offset = end
+        header = header[: len(header) - len(suffix)]
     for party in ("SellerTradeParty", "BuyerTradeParty"):
         node = document.find(
             "./{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeAgreement/{*}" + party
@@ -171,12 +209,40 @@ def _header_blocks(header: str, document: ET.Element) -> list[tuple[int, int]]:
     return blocks
 
 
+def _check_contacts(header: str, document: ET.Element, lines: list[tuple[str, int, int]]) -> None:
+    contacts = _visible_contacts(document)
+    if contacts:
+        suffix = compact("".join(contacts))
+        if not header.endswith(suffix):
+            raise ValueError("Inconsistent visible invoice data")
+        offset = len(header) - len(suffix)
+        for contact in contacts:
+            label = (
+                "Kontakt · Aussteller"
+                if contact.startswith("Kontakt · Aussteller")
+                else "Kontakt · Empfänger"
+            )
+            # A reference or address can contain the same text as a contact block.
+            if not any(
+                first == offset and compact(line) == compact(label) for line, first, _ in lines
+            ):
+                raise ValueError("Inconsistent visible invoice data")
+            offset += len(compact(contact))
+    blocks = _header_blocks(header, document)
+    for label in ("Kontakt · Aussteller", "Kontakt · Empfänger"):
+        marker = compact(label)
+        start = header.find(marker)
+        while start >= 0:
+            if not any(start >= left and start + len(marker) <= right for left, right in blocks):
+                raise ValueError("Inconsistent visible invoice data")
+            start = header.find(marker, start + len(marker))
+
+
 def _check_tax_lines(
-    lines: list[tuple[str, int, int]], visible: str, table: str, document: ET.Element
+    lines: list[tuple[str, int, int]], visible: str, table: str, document: ET.Element, start: int
 ) -> None:
     table = compact(table)
-    start = visible.find(table)
-    if start < 0:
+    if not visible.startswith(table, start):
         raise ValueError("Inconsistent visible invoice data")
     end = start + len(table)
     header_blocks = _header_blocks(visible[:start], document)
@@ -223,19 +289,40 @@ def check_hybrid(pdf: bytes, xml: bytes) -> None:
     if not pages:
         raise ValueError("Missing pages")
     header = "LeistungMengeEinzelpreisNetto"
+    table = header + _visible_lines(document)
+    expected = compact(table)
+    texts = [compact(page) for page in pages]
+    continuations = [
+        text[len(header) :]
+        if next((compact(line) for line in page.splitlines() if compact(line)), "") == header
+        else text
+        for page, text in zip(pages, texts, strict=True)
+    ]
     visible = ""
     lines = []
-    seen_header = False
-    for page in pages:
-        text = compact(page)
+    table_start = None
+    for index, page in enumerate(pages):
+        text = texts[index]
         # A table can start on a later page when the first row is tall.
-        skip = len(header) if seen_header and text.startswith(header) else 0
-        if header in text:
-            seen_header = True
+        page_lines = page.splitlines()
+        skip = len(text) - len(continuations[index]) if table_start is not None else 0
         offset = 0
-        for line in page.splitlines():
+        for line in page_lines:
             length = len(compact(line))
             if offset + length > skip:
+                # A wrapped reference can occupy a whole line with a table heading.
+                # Require the XML rows, including continuations on later pages.
+                if (
+                    table_start is None
+                    and compact(line) == header
+                    and (text[offset:] + "".join(continuations[index + 1 :])).startswith(expected)
+                ):
+                    try:
+                        _check_contacts(visible + text[:offset], document, lines)
+                    except ValueError:
+                        pass
+                    else:
+                        table_start = len(visible) + offset
                 lines.append(
                     (
                         line,
@@ -247,9 +334,11 @@ def check_hybrid(pdf: bytes, xml: bytes) -> None:
         visible += text[skip:]
     required = ["ExchangedDocument/{*}ID", "SellerTradeParty/{*}Name", "BuyerTradeParty/{*}Name"]
     labels = [document.findtext(".//{*}" + field) for field in required]
-    table = header + _visible_lines(document)
     labels.append(table)
-    _check_tax_lines(lines, visible, table, document)
+    if table_start is None:
+        raise ValueError("Inconsistent visible invoice data")
+    _check_contacts(visible[:table_start], document, lines)
+    _check_tax_lines(lines, visible, table, document, table_start)
     groups = document.findall(".//{*}ApplicableHeaderTradeSettlement/{*}ApplicableTradeTax")
     if not groups:
         raise ValueError("Missing tax groups")

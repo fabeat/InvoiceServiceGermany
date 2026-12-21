@@ -35,6 +35,13 @@ prefix.addEventListener("input", showPrefixExample);
 
 function profileData() {
   const values = Object.fromEntries(new FormData(profile));
+  const contact = {};
+  for (const key of ["name", "email", "phone"]) {
+    const field = `contact_${key}`;
+    if (values[field].trim()) contact[key] = values[field].trim();
+    delete values[field];
+  }
+  values.contact = Object.keys(contact).length ? contact : null;
   delete values["issuer-template"];
   if (prefix.readOnly) delete values.invoice_prefix;
   values.default_template = design.read();
@@ -56,7 +63,10 @@ function saved(form, result) {
   document.getElementById("issuer-founding-notice").hidden = !result.founding_mode;
   if (form === profile) {
     for (const input of profile.querySelectorAll("[name]:not([data-design-id])")) {
-      input.value = result.profile[input.name] ?? "";
+      const value = input.name.startsWith("contact_")
+        ? result.profile.contact?.[input.name.slice("contact_".length)]
+        : result.profile[input.name];
+      input.value = value ?? "";
     }
     savedTaxNumber = result.profile.tax_number ?? "";
     design.set(result.profile.default_template);
@@ -102,7 +112,7 @@ async function save(event) {
       conflict.querySelector("a").focus();
     } else {
       showMessage(error, problem instanceof RequestError ? problem.message : "Bitte prüfen Sie den aktuellen Stand vor dem erneuten Speichern.");
-      const field = problem.field?.replace(/^body\./, "");
+      const field = problem.field?.replace(/^body\./, "").replace(/^contact\.(name|email|phone)$/, "contact_$1");
       if (field?.startsWith("default_template")) {
         profile.querySelector("[data-design-accent]").focus();
       } else if (field === "default_tax_rate") {

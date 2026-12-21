@@ -2,7 +2,7 @@ import base64
 from datetime import date
 from xml.etree import ElementTree as ET
 
-from invoices.contracts import Address, Attachment, IssuanceSnapshot
+from invoices.contracts import Address, Attachment, Contact, IssuanceSnapshot
 
 _RSM = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
 _RAM = "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"
@@ -29,10 +29,24 @@ def _money(cents: int) -> str:
     return f"{sign}{euros}.{remainder:02d}"
 
 
-def _party(parent: ET.Element, address: Address, *, identifier: str | None = None) -> ET.Element:
+def _party(
+    parent: ET.Element,
+    address: Address,
+    *,
+    identifier: str | None = None,
+    contact: Contact | None = None,
+) -> ET.Element:
     if identifier is not None:
         _ram(parent, "ID", identifier)
     _ram(parent, "Name", address.name)
+    if contact is not None:
+        detail = _ram(parent, "DefinedTradeContact")
+        if contact.name:
+            _ram(detail, "PersonName", contact.name)
+        if contact.phone:
+            _ram(_ram(detail, "TelephoneUniversalCommunication"), "CompleteNumber", contact.phone)
+        if contact.email:
+            _ram(_ram(detail, "EmailURIUniversalCommunication"), "URIID", contact.email)
     postal = _ram(parent, "PostalTradeAddress")
     _ram(postal, "PostcodeCode", address.postal_code)
     _ram(postal, "LineOne", address.street)
@@ -117,12 +131,15 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
     if request.external_reference:
         _ram(agreement, "BuyerReference", request.external_reference)
     seller = _party(
-        _ram(agreement, "SellerTradeParty"), issuer, identifier=str(snapshot.issuer.issuer_id)
+        _ram(agreement, "SellerTradeParty"),
+        issuer,
+        identifier=str(snapshot.issuer.issuer_id),
+        contact=snapshot.seller_contact,
     )
     for scheme, identifier in (("FC", issuer.tax_number), ("VA", issuer.vat_id)):
         if identifier:
             _ram(_ram(seller, "SpecifiedTaxRegistration"), "ID", identifier, schemeID=scheme)
-    _party(_ram(agreement, "BuyerTradeParty"), request.customer)
+    _party(_ram(agreement, "BuyerTradeParty"), request.customer, contact=request.customer.contact)
     for item in request.attachments:
         document = _ram(agreement, "AdditionalReferencedDocument")
         _ram(document, "IssuerAssignedID", item.id)

@@ -147,6 +147,12 @@ tbody tr:hover { background: #f8faf3; }
 .line-details label { display: block; }
 .line-details textarea { min-height: 65px; resize: vertical; }
 .field-help { color: var(--muted); font-size: 12px; }
+.contact-section { grid-column: 1 / -1; min-width: 0; }
+.contact-section h3 { margin: 0 0 10px; }
+.contact-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.seller-contact-section { padding: 20px 26px 0; }
+.seller-contact-section .contact-fields { margin-top: 12px; }
+.seller-contact-section p { margin: 6px 0; overflow-wrap: anywhere; }
 .tax-rate { gap: 7px; }
 .tax-rate-help { line-height: 1.45; }
 .tax-rate-custom { max-width: 22rem; }

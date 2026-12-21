@@ -56,6 +56,18 @@
           <span>{{ snapshot.request.customer.street }}</span>
           <span>{{ snapshot.request.customer.postal_code }} {{ snapshot.request.customer.city }}</span>
         </div>
+        {% if snapshot.request.customer.contact %}
+        <div class="address-block" id="customer-contact">
+          <p class="field-caption">Kontakt des Empfängers</p>
+          {% for value in [snapshot.request.customer.contact.name, snapshot.request.customer.contact.email, snapshot.request.customer.contact.phone] if value %}<span>{{ value }}</span>{% endfor %}
+        </div>
+        {% endif %}
+        {% if snapshot.seller_contact %}
+        <div class="address-block" id="seller-contact">
+          <p class="field-caption">Kontakt des Ausstellers</p>
+          {% for value in [snapshot.seller_contact.name, snapshot.seller_contact.email, snapshot.seller_contact.phone] if value %}<span>{{ value }}</span>{% endfor %}
+        </div>
+        {% endif %}
         <dl class="facts">
           <div><dt>Leistungszeitraum</dt><dd>{{ snapshot.request.service_period.start|datum }} – {{ snapshot.request.service_period.end|datum }}</dd></div>
           {% if not invoice.original_id and snapshot.due_date %}<div><dt>Fällig am</dt><dd>{{ snapshot.due_date|datum }}</dd></div>{% endif %}
@@ -105,7 +117,7 @@
         <tr>
           <td class="position-text"><strong>{{ line.description }}</strong>{% if line.details is defined and line.details %}<div class="position-details">{{ line.details }}</div>{% endif %}</td>
           <td data-label="Menge">{{ line.quantity }}</td>
-          <td data-label="Einheit">{% if line.unit == 'HUR' %}Stunden{% else %}Stück{% endif %}</td>
+          <td data-label="Einheit">{% if line.unit == 'HUR' %}Stunden{% elif line.unit == 'C62' %}Stück{% elif line.unit == 'DAY' %}{{ quantity_unit_label('DAY', line.quantity) }}{% elif line.unit == 'LS' %}Pauschale{% else %}Unbekannte Einheit{% endif %}</td>
           <td data-label="Steuersatz">{{ snapshot.totals.rates[loop.index0] | replace('.', ',') }} %</td>
           <td class="amount nowrap" data-label="Netto">{{ (0 - snapshot.totals.line_net_cents[loop.index0] if invoice.original_id else snapshot.totals.line_net_cents[loop.index0])|money }}</td>
         </tr>
