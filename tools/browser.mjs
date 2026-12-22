@@ -973,32 +973,14 @@ async function checkPlatform(context, server) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  let dropReplyFor = null;
   let simulateLargerOriginal = false;
-  // Preserve Chromium's full multipart body when forwarding through the test proxy.
-  let multipartBody;
-  await page.exposeFunction("captureDraftBody", bytes => { multipartBody = Buffer.from(bytes); });
-  await page.addInitScript(() => {
-    const original = window.fetch.bind(window);
-    window.fetch = async (url, options) => {
-      if (!(options?.body instanceof FormData)) return original(url, options);
-      const request = new Request(url, options);
-      await window.captureDraftBody(Array.from(new Uint8Array(await request.clone().arrayBuffer())));
-      return original(request);
-    };
-  });
   const platformProxy = async route => {
     const url = new URL(route.request().url());
     if (url.origin !== server.origin || !url.pathname.startsWith("/ui/")) return route.abort();
-    const response = await route.fetch({
-      headers: { ...route.request().headers(), "Remote-Sub": "admin", "X-UI-Proxy-Secret": server.secret },
-      ...(route.request().headers()["content-type"]?.startsWith("multipart/") ? { postData: multipartBody } : {}),
-      maxRedirects: 0
-    });
-    if (url.href === dropReplyFor && response.status() === 200) {
-      dropReplyFor = null;
-      return route.abort();
-    }
+    const headers = { ...route.request().headers(), "Remote-Sub": "admin", "X-UI-Proxy-Secret": server.secret };
+    // Let Chromium stream uploads without serializing every byte through Playwright.
+    if (headers["content-type"]?.startsWith("multipart/")) return route.continue({ headers });
+    const response = await route.fetch({ headers, maxRedirects: 0 });
     if (simulateLargerOriginal && url.searchParams.get("copy_mode") === "full") {
       simulateLargerOriginal = false;
       const body = (await response.text())
@@ -1194,7 +1176,17 @@ async function checkPlatform(context, server) {
     await expectUnsaved();
     await saveAndExpectSuccess();
     // The server commits the update, but the client never receives its reply.
-    dropReplyFor = `${root}/drafts/${new URL(draftUrl).searchParams.get("draft_id")}`;
+    await page.evaluate(target => {
+      const original = window.fetch;
+      window.fetch = async (url, options) => {
+        const response = await original(url, options);
+        if (response.url === target && response.status === 200) {
+          window.fetch = original;
+          throw new TypeError("Simulated lost draft response");
+        }
+        return response;
+      };
+    }, `${root}/drafts/${new URL(draftUrl).searchParams.get("draft_id")}`);
     await customer.fill("Entwurfsfirma");
     await page.locator("#draft-save").click();
     await page.locator("#draft-copy").waitFor();
