@@ -119,12 +119,25 @@ def check_export_values(document: ET.Element, entry: ExportEntry) -> None:
     lines = document.findall(f"{_TRANSACTION}/ram:IncludedSupplyChainTradeLineItem", _NS)
     if len(lines) != len(totals.line_net_cents):
         raise ValueError(mismatch)
-    for line, rate, cents in zip(lines, totals.rates, totals.line_net_cents, strict=True):
+    discounts = entry.discount_rates or (None,) * len(lines)
+    for line, rate, cents, percent, discount in zip(
+        lines, totals.rates, totals.line_net_cents, discounts, totals.discounts, strict=True
+    ):
         settlement = "ram:SpecifiedLineTradeSettlement"
         taxes = line.findall(f"{settlement}/ram:ApplicableTradeTax", _NS)
         if len(taxes) != 1:
             raise ValueError(mismatch)
         check_rate(taxes[0], rate)
+        allowances = line.findall(f"{settlement}/ram:SpecifiedTradeAllowanceCharge", _NS)
+        if len(allowances) != int(discount > 0) or (percent is None) != (discount == 0):
+            raise ValueError(mismatch)
+        if percent is not None:
+            allowance = allowances[0]
+            if value("ram:ChargeIndicator/udt:Indicator", allowance) != "false":
+                raise ValueError(mismatch)
+            decimal_value("ram:CalculationPercent", Decimal(percent), allowance)
+            amount_value("ram:BasisAmount", cents + discount, allowance)
+            amount_value("ram:ActualAmount", discount, allowance)
         amount_value(
             f"{settlement}/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount",
             cents,

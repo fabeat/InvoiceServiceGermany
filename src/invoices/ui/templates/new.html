@@ -17,9 +17,11 @@
   <noscript><div class="notice notice-error">Für die Eingabe und Vorschau muss JavaScript aktiviert sein.</div></noscript>
   <div id="recovery" class="notice notice-info" role="status" hidden></div>
   <div id="draft-load-error" class="notice notice-error" role="alert" hidden>Der Entwurf oder seine Anlagen konnten nicht vollständig geladen werden. Die Bearbeitung bleibt gesperrt. <a class="text-link" href="">Seite erneut laden</a> oder <a class="text-link" href="{{ root }}/">zur Übersicht zurückkehren</a>.</div>
+  <div id="copy-load-error" class="notice notice-error" role="alert" hidden>Die Rechnung oder ihre Anlagen konnten nicht vollständig übernommen werden. Die Bearbeitung bleibt gesperrt. <a class="text-link" href="">Seite erneut laden</a> oder <a class="text-link" href="{{ root }}/">zur Übersicht zurückkehren</a>.</div>
+  <div id="copy-source-notice" class="notice notice-info" role="status" hidden><span id="copy-source-label"></span> Es wird ein neuer Entwurf bearbeitet. Es werden keine Belegnummer oder externe Referenz übernommen und keine E-Mails versendet. <span id="copy-source-check"></span></div>
   <div id="editor-workspace" class="editor-workspace">
   {% set profile_contact = issuer.contact|default(none) %}
-  <form id="invoice-form" data-max-attachment-mib="{{ max_attachment_mib|default(10) }}" inert method="post" action="{{ root }}/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}" data-default-tax-rate='{{ default_tax_rate | tojson }}' data-profile-contact='{{ ({"name": profile_contact.name, "email": profile_contact.email, "phone": profile_contact.phone} if profile_contact else none)|tojson }}' data-founding-mode="{{ 'true' if issuer.founding_mode|default(false) else 'false' }}" data-draft='{{ draft|default(none)|tojson }}'>
+  <form id="invoice-form" data-max-attachment-mib="{{ max_attachment_mib|default(10) }}" inert method="post" action="{{ root }}/preview" novalidate data-scope="{{ scope }}" data-tax-category="{{ defaults.lines[0].tax_category }}" data-default-tax-rate='{{ default_tax_rate | tojson }}' data-profile-contact='{{ ({"name": profile_contact.name, "email": profile_contact.email, "phone": profile_contact.phone} if profile_contact else none)|tojson }}' data-founding-mode="{{ 'true' if issuer.founding_mode|default(false) else 'false' }}" data-draft='{{ draft|default(none)|tojson }}' data-copy-source='{{ copy_source|default(none)|tojson }}'>
     <div class="editor-toolbar">
       <div class="mode-switch" role="group" aria-label="Eingabemethode">
         <button type="button" class="mode-button active" data-mode="form" aria-pressed="true">Formular</button>
@@ -67,9 +69,10 @@
                 <textarea id="line-details" data-line="details" rows="2" placeholder="Ergänzende Angaben zur Leistung"></textarea>
                 <small class="field-help">Bis zu 500 Zeichen und 8 Zeilen.</small>
               </div>
-              <div class="field"><label>Menge<input data-line="quantity" required inputmode="decimal" value="1" maxlength="11"></label><small class="field-help" data-line-quantity-help hidden>Für Pauschalen gilt die Menge 1.</small></div>
-              <div class="field"><label>Einheit<select data-line="unit"><option value="HUR">Stunden</option><option value="C62">Stück</option><option value="DAY">Tage</option><option value="LS">Pauschale</option></select></label></div>
+              <div class="field"><label>Menge<input data-line="quantity" required inputmode="decimal" value="1" maxlength="11"></label><small class="field-help" data-line-quantity-help hidden>Ganze Anzahl von 1 bis 999.999 Pauschalen.</small></div>
+              <div class="field"><label>Einheit<select data-line="unit"><option value="HUR">Stunden</option><option value="C62">Stück</option><option value="DAY">Tage</option><option value="WEE">Wochen</option><option value="MON">Monate</option><option value="ANN">Jahre</option><option value="KMT">Kilometer</option><option value="MIN">Minuten</option><option value="LS">Pauschale</option></select></label></div>
               <div class="field"><label><span data-line-price-label>Einzelpreis netto (€)</span><input data-line="price" required inputmode="decimal" placeholder="0,00"></label></div>
+              <div class="field"><label><span>Rabatt (%) <span class="optional">optional</span></span><input data-line="discount_percent" inputmode="decimal" placeholder="z. B. 5,5"></label><small class="field-help">0,01 bis 99,99 %</small></div>
               {{ tax_rate() }}
             </div>
           </div>

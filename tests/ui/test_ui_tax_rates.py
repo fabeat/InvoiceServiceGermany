@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from invoices.api import create_app
 from invoices.contracts import InvoiceRequest, IssuanceSnapshot, Issuer, IssuerSnapshot
+from invoices.documents.units import quantity_unit_label
 from invoices.domain.calculation import calculate
 from invoices.persistence import create_issuer
 from invoices.ui import money
@@ -147,6 +148,7 @@ def test_detailansicht_zeigt_gespeicherte_saetze_und_gruppensummen(
     env = Environment(
         loader=FileSystemLoader(directory), autoescape=True, undefined=StrictUndefined
     )
+    env.globals["quantity_unit_label"] = quantity_unit_label
     env.filters.update(
         money=money,
         datum=lambda value: value.isoformat(),

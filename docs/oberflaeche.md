@@ -200,11 +200,17 @@ prüfen.
 - `editor` kann zusätzlich eine Rechnung eingeben, die Vorlage wählen,
   die Vorschau prüfen und die Ausstellung bestätigen. Im Nummernfeld steht
   „Rechnungsnummer · VORSCHAU“. Die Vorschau reserviert keine Nummer.
-- Wählen Sie je Position **Stunden**, **Stück**, **Tage** oder **Pauschale**. Für einen halben
-  Tag tragen Sie als Menge `0,5` und als Einzelpreis den vollen Tagessatz ein.
-  Für Reisekosten oder einen Festpreis wählen Sie **Pauschale** und tragen
-  den Nettobetrag ein. Die Menge wird auf 1 gesetzt. Belege fügen Sie unter
-  **Anlagen** hinzu.
+- Wählen Sie je Position Stück, Minuten, Stunden, Tage, Wochen, Monate,
+  Jahre, Kilometer oder eine Pauschale. Für einen halben Tag tragen Sie
+  als Menge `0,5` und als Einzelpreis den vollen Tagessatz ein.
+- Bei **Pauschale** geben Sie eine ganze Anzahl und den Nettopreis je
+  Pauschale ein. Zwei Anfahrten zu je 50 € ergeben 100 € netto. Bei
+  Menge 1 steht im PDF „Pauschale“, bei Menge 2 „2 Pauschalen“.
+  Belege fügen Sie unter **Anlagen** hinzu.
+- **Rabatt (%)** gilt für die jeweilige Position. Lassen Sie das Feld leer
+  oder geben Sie einen Wert zwischen `0,01` und `99,99` ein. Bei 600 € netto
+  und `12,5` zieht der Dienst 75 € vor der Steuer ab. In der Vorschau sehen
+  Sie den Rabatt unter der Leistung und rechts den verbleibenden Nettobetrag.
 - Unter **Ausstellerprofil → Kontakt für Rückfragen** können Sie Name,
   E-Mail und Telefon einzeln hinterlegen. In einer Rechnung können Sie den
   Profilkontakt übernehmen, ausblenden oder für diesen Beleg ersetzen.
@@ -217,9 +223,13 @@ prüfen.
   Der [Beispielauftrag](../examples/invoice.json) zeigt die Bezeichnung.
   Die [Schnittstellenbeschreibung](vertraege.md#positionen)
   erläutert die optionale Beschreibung.
-- Ein Vollstorno braucht eine Begründung und eine gesonderte Bestätigung.
-  Der ursprüngliche Beleg bleibt abrufbar. Solange das Storno in Prüfung
-  oder Archivierung ist, führt ein Link zum laufenden Vorgang.
+- Für ein Vollstorno öffnen Sie die ausgestellte Rechnung und wählen unten
+  **Stornieren**. Geben Sie den Grund ein und wählen Sie **Storno bestätigen**.
+  Sie erhalten einen eigenen Gegenbeleg. Das Original bleibt abrufbar.
+  Während der Prüfung oder Archivierung führt ein Link zum laufenden Vorgang.
+  Dieselbe Funktion gibt es mit dem Recht `invoice:cancel` für
+  [Unternehmensschlüssel](api.md#operation-14) und
+  [Plattformschlüssel](api.md#operation-45).
 
 **Wie im Profil** übernimmt für jede Position die aktuelle Vorgabe.
 Abweichende Sätze bleiben bei einem Wechsel der Vorgabe erhalten. Vor
@@ -269,6 +279,37 @@ In der Detailansicht stehen die kopierbare Beleg-ID, Referenz, Status und
 gegebenenfalls ein Verarbeitungshinweis. Für eine Fehlermeldung zu einer
 Anfrage den Fehlercode und die Vorgangs-ID angeben. Keine Belegdaten oder
 Zugangsdaten in Fehlermeldungen an Dritte übernehmen.
+
+## Eine Rechnung duplizieren
+
+Öffnen Sie als Bearbeiter eine ausgestellte Rechnung und wählen Sie unten
+**Duplizieren**. Das geht auch beim Original nach einem Storno. Der
+Stornobeleg selbst kann nicht als Vorlage dienen.
+
+- **Nur Empfängerdaten** übernimmt Name, Anschrift, Kundentyp und
+  Ansprechpartner. Sie beginnen mit einer leeren Position und dem heutigen
+  Datum als Leistungszeitraum. Für die übrigen Angaben gelten die aktuellen
+  Profilvorgaben.
+- **Komplette Rechnung** übernimmt zusätzlich Positionen mit Preisen und
+  Rabatten, Leistungszeitraum, Zahlungsziel in Tagen, Gestaltung, die Wahl
+  des Absenderkontakts und die archivierten Anlagen. Prüfen Sie vor der
+  Ausstellung besonders den Zeitraum und entfernen Sie überholte Anlagen.
+  Überschreiten die Anlagen die heutige Größenbegrenzung, entfernen Sie
+  vor der Vorschau oder dem Speichern einzelne Dateien aus der Kopie.
+  Sind die Dateien nicht vollständig abrufbar, können Sie stattdessen nur
+  die Empfängerdaten übernehmen.
+
+Die Kopie gehört immer zum selben Unternehmen. Es gilt dessen aktuelles
+Profil. **Wie im Profil** verwendet den heutigen Profilsteuersatz, auch
+wenn auf dem Original ein anderer Satz galt. Ausdrücklich gewählte
+Positionssätze bleiben erhalten, soweit das Profil einen Steuerausweis
+zulässt. Bei der Kleinunternehmerregelung entfallen sie.
+Prüfen Sie die neu berechneten Beträge in der Vorschau.
+
+Die Kopie hat keine Rechnungsnummer, externe Referenz oder Versandadresse.
+**Entwurf speichern** legt einen neuen Eintrag an. Beim Öffnen oder Verlassen
+der Kopie wird nichts gespeichert, versendet oder storniert. Das Original
+und bestehende Entwürfe bleiben unverändert.
 
 ## PDF- und Bildanlagen
 

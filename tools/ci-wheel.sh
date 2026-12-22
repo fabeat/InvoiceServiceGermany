@@ -29,6 +29,7 @@ required = {
     "invoices/documents/contacts.typ",
     "invoices/documents/units.py",
     "invoices/migrations/versions/0011_large_attachments.py",
+    "invoices/migrations/versions/0012_line_discounts.py",
     "invoices/ui/design.css",
     "invoices/ui/smtp.js",
     "invoices/ui/delivery.js",

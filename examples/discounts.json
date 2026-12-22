@@ -1,0 +1,31 @@
+{
+  "schema_version": "1",
+  "external_reference": "example-support-2026",
+  "customer": {
+    "name": "Musterfirma GmbH",
+    "street": "Beispielweg 5",
+    "postal_code": "10115",
+    "city": "Berlin",
+    "country": "DE",
+    "capacity": "business"
+  },
+  "currency": "EUR",
+  "service_period": {"start": "2026-10-01", "end": "2026-12-31"},
+  "lines": [
+    {
+      "description": "Monatliche Betreuung",
+      "quantity": "3",
+      "unit": "MON",
+      "unit_net_cents": 20000,
+      "discount_percent": "12.5",
+      "tax_category": "standard"
+    },
+    {
+      "description": "Anfahrt",
+      "quantity": "2",
+      "unit": "LS",
+      "unit_net_cents": 5000,
+      "tax_category": "standard"
+    }
+  ]
+}

@@ -211,6 +211,11 @@ def create_app(engine: Engine | None = None, *, archive_root: Path | None = None
             )
         elif exc.field == "tax_rate":
             message = "Bei der Kleinunternehmerregelung darf kein Steuersatz angegeben werden."
+        elif exc.field == "discount_percent":
+            message = (
+                "Der Rabatt und der verbleibende Nettobetrag müssen gerundet "
+                "jeweils mindestens einen Cent betragen."
+            )
         return error_response(Problem(422, "invalid_lines", message, field))
 
     @app.exception_handler(UnsupportedGlyph)

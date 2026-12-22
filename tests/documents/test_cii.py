@@ -2,12 +2,14 @@
 
 from datetime import date
 from io import BytesIO
+from typing import Any
 from uuid import UUID
 from xml.etree import ElementTree as ET
 
 import pytest
 from pypdf import PdfReader
 
+import invoices.documents as documents
 from invoices.contracts import (
     Attachment,
     Customer,
@@ -22,13 +24,17 @@ from invoices.contracts import (
     TaxCategory,
     Template,
 )
+from invoices.document_check import _check_pdf
 from invoices.documents import DocumentRenderError, assert_supported, render_invoice, render_preview
 from invoices.documents.cii import build_xml
-from invoices.documents.units import quantity_unit_label
+from invoices.documents.facturx_adapter import generate
+from invoices.documents.units import display_quantity, quantity_unit_label
 from invoices.documents.validation import (
     _header_blocks,
+    _visible_lines,
     _visible_tax_identifiers,
     assemble,
+    check_hybrid,
     check_xml,
     compact,
     embedded_xml,
@@ -169,14 +175,107 @@ def test_pauschale_bleibt_im_cii_erhalten_und_erscheint_im_pdf(
     assert billed is not None and (billed.text, billed.get("unitCode")) == (quantity, "LS")
     pdf = assemble(render_invoice(snapshot), xml)
     assert embedded_xml(pdf) == xml
-    visible = compact("".join(page.extract_text() for page in PdfReader(BytesIO(pdf)).pages))
     amount = "100,00" if price == 10000 else "9.999.999,99"
-    assert compact(f"Pauschalberatung 1 Pauschale {amount} € {amount} €") in visible
+    # Layout extraction preserves visual rows, including a wrapped quantity cell.
+    layout = PdfReader(BytesIO(pdf)).pages[0].extract_text(extraction_mode="layout")
+    row = next(line for line in layout.splitlines() if "Pauschalberatung" in line)
+    assert row.split() == ["Pauschalberatung", "Pauschale", amount, "€", amount, "€"]
 
 
-def test_pauschale_mit_anderer_menge_wird_im_abgleich_abgewiesen() -> None:
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+def test_alte_pauschalenanzeige_wird_fuer_neue_belege_abgewiesen(
+    template: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    line = InvoiceLine(
+        description="Pauschalberatung",
+        quantity="1",
+        unit="LS",
+        unit_net_cents=10000,
+        tax_category="standard",
+    )
+    request = snapshot.request.model_copy(
+        update={"lines": [line], "template": Template.model_validate({"id": template})}
+    )
+    snapshot = snapshot.model_copy(
+        update={"request": request, "totals": calculate(request, snapshot.issuer.profile)}
+    )
+    payload = documents._payload
+
+    def legacy_payload(preview: Preview) -> dict[str, Any]:
+        data = payload(preview)
+        data["lines"][0]["quantity"] = "1 Pauschale"
+        return data
+
+    monkeypatch.setattr(documents, "_payload", legacy_payload)
+    xml = build_xml(snapshot)
+    pdf = generate(render_invoice(snapshot), xml)
+    text = PdfReader(BytesIO(pdf)).pages[0].extract_text()
+    assert "1 Pauschale" in " ".join(text.split())
+    with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+        check_hybrid(pdf, xml)
+    # Previously issued PDFs remain readable by the archive integrity check.
+    assert _check_pdf(pdf, preview=False) == xml
+
+
+@pytest.mark.parametrize(
+    "quantity", ["0", "0.00", "1.5", "2.01", "1000000", "-1", "02", "2\n", "NaN"]
+)
+def test_pauschale_mit_ungueltiger_menge_wird_im_abgleich_abgewiesen(quantity: str) -> None:
     with pytest.raises(ValueError, match="Invalid lump sum quantity"):
-        quantity_unit_label("LS", "2")
+        quantity_unit_label("LS", quantity)
+
+
+@pytest.mark.parametrize(
+    ("unit", "quantity", "expected"),
+    [
+        ("LS", "1", "Pauschale"),
+        ("LS", "1.0000", "Pauschale"),
+        ("LS", "2.00", "2 Pauschalen"),
+        ("LS", "999999", "999999 Pauschalen"),
+        ("WEE", "1.00", "1,00 Woche"),
+        ("WEE", "2", "2 Wochen"),
+        ("MON", "1", "1 Monat"),
+        ("MON", "0.5", "0,5 Monate"),
+        ("ANN", "1", "1 Jahr"),
+        ("ANN", "2", "2 Jahre"),
+        ("KMT", "2.5", "2,5 km"),
+        ("MIN", "2", "2 Min."),
+    ],
+)
+def test_mengeneinheiten_werden_deutsch_angezeigt(unit: str, quantity: str, expected: str) -> None:
+    assert display_quantity(unit, quantity) == expected
+    assert quantity_unit_label(unit, quantity) == expected.rsplit(" ", 1)[-1]
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+@pytest.mark.parametrize("quantity", ["0.25", "999999.9999"])
+def test_menge_und_einheit_bleiben_zusammen_auch_ohne_pauschale(
+    template: str, quantity: str
+) -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    units = ["WEE", "MON", "ANN", "KMT", "MIN"]
+    lines = [
+        snapshot.request.lines[0].model_copy(
+            update={"unit": unit, "description": unit, "quantity": quantity}
+        )
+        for unit in units
+    ]
+    request = snapshot.request.model_copy(
+        update={"lines": lines, "template": Template.model_validate({"id": template})}
+    )
+    preview = Preview(
+        issuer=snapshot.issuer,
+        request=request,
+        totals=calculate(request, snapshot.issuer.profile),
+        issue_date=snapshot.issue_date,
+        due_date=snapshot.due_date,
+    )
+    page = PdfReader(BytesIO(render_preview(preview))).pages[0]
+    rows = page.extract_text(extraction_mode="layout").splitlines()
+    for unit in units:
+        row = next(row for row in rows if row.strip().startswith(unit))
+        assert row.split()[1:3] == display_quantity(unit, quantity).split()
 
 
 @pytest.mark.parametrize("other_unit", ["HUR", "C62"])
@@ -200,6 +299,163 @@ def test_hybridpruefung_erkennt_falsche_tagesseinheit(other_unit: str) -> None:
 def test_unbekannte_einheit_hat_keine_pdf_bezeichnung() -> None:
     with pytest.raises(ValueError, match="Unsupported invoice unit"):
         quantity_unit_label("KGM", "1")
+
+
+@pytest.mark.parametrize("template", ["classic", "modern", "minimal", "plain"])
+@pytest.mark.parametrize("kind", ["preview", "invoice", "cancellation"])
+def test_einheiten_und_rabatte_in_vorschau_rechnung_und_storno(template: str, kind: str) -> None:
+    snapshot = _snapshot("standard", cancellation=kind == "cancellation", iban=None)
+    lines = [
+        InvoiceLine(
+            description="Pauschalberatung",
+            quantity="2.00",
+            unit="LS",
+            unit_net_cents=10000,
+            discount_percent="12.5",
+            tax_category="standard",
+        ),
+        InvoiceLine(
+            description="Rabatt · 3 % · −1,00 €",
+            details="Rabatt · 12,5 % · −25,00 €",
+            quantity="1",
+            unit="WEE",
+            unit_net_cents=10000,
+            tax_category="standard",
+            tax_rate="reduced",
+        ),
+    ] + [
+        InvoiceLine(
+            description=name,
+            quantity=quantity,
+            unit=unit,
+            unit_net_cents=999999999 if unit == "LS" else 10000,
+            discount_percent=percent,
+            tax_category="standard",
+        )
+        for name, quantity, unit, percent in [
+            ("Laufzeit", "2", "MON", None),
+            ("Vertragsdauer", "1", "ANN", None),
+            ("Fahrt", "2.5", "KMT", None),
+            ("Wartezeit", "2", "MIN", None),
+            ("Grenzpauschale", "999999", "LS", "0.01"),
+        ]
+    ]
+    request = snapshot.request.model_copy(
+        update={"lines": lines, "template": Template.model_validate({"id": template})}
+    )
+    snapshot = snapshot.model_copy(
+        update={"request": request, "totals": calculate(request, snapshot.issuer.profile)}
+    )
+    xml = build_xml(snapshot)
+    assert check_xml(xml) == []
+    root = ET.fromstring(xml)
+    items = root.findall(".//{*}IncludedSupplyChainTradeLineItem")
+    assert [item.findtext(".//{*}BilledQuantity") for item in items] == [
+        "2.00",
+        "1",
+        "2",
+        "1",
+        "2.5",
+        "2",
+        "999999",
+    ]
+    assert [item.findtext(".//{*}NetPriceProductTradePrice/{*}ChargeAmount") for item in items] == [
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00",
+        "100.00",
+        "9999999.99",
+    ]
+    allowances = [item.find(".//{*}SpecifiedTradeAllowanceCharge") for item in items]
+    assert [index for index, value in enumerate(allowances) if value is not None] == [0, 6]
+    first = allowances[0]
+    assert first is not None
+    assert first.findtext("{*}ChargeIndicator/{*}Indicator") == "false"
+    assert first.findtext("{*}CalculationPercent") == "12.5"
+    assert first.findtext("{*}BasisAmount") == "200.00"
+    assert first.findtext("{*}ActualAmount") == "25.00"
+    assert first.findtext("{*}Reason") == "Rabatt"
+    if kind == "preview":
+        source = render_preview(snapshot)
+    else:
+        source = render_invoice(snapshot)
+        assert embedded_xml(assemble(source, xml)) == xml
+    reader = PdfReader(BytesIO(source))
+    visible = compact("".join(page.extract_text() for page in reader.pages))
+    for label in (
+        "2 Pauschalen",
+        "1 Woche",
+        "2 Monate",
+        "1 Jahr",
+        "2,5 km",
+        "2 Min.",
+        "999999 Pauschalen",
+        "Rabatt · 12,5 % · −25,00 €",
+    ):
+        assert compact(label) in visible
+    layout = "".join(page.extract_text(extraction_mode="layout") for page in reader.pages)
+    assert any("2 Pauschalen" in row for row in layout.splitlines())
+    assert any("999999 Pauschalen" in row for row in layout.splitlines())
+
+
+@pytest.mark.parametrize("change", ["missing", "percent", "amount"])
+def test_hybridpruefung_erkennt_abweichenden_positionsrabatt(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    line = snapshot.request.lines[0].model_copy(update={"discount_percent": "10"})
+    request = snapshot.request.model_copy(update={"lines": [line]})
+    snapshot = snapshot.model_copy(
+        update={"request": request, "totals": calculate(request, snapshot.issuer.profile)}
+    )
+    xml = build_xml(snapshot)
+    assert check_xml(xml) == []
+    payload = documents._payload
+
+    def altered_payload(preview: Preview) -> dict[str, Any]:
+        data = payload(preview)
+        if change == "missing":
+            data["lines"][0]["discount"] = None
+        elif change == "percent":
+            data["lines"][0]["discount"] = "Rabatt · 11 % · −0,15 €"
+        else:
+            data["lines"][0]["discount"] = "Rabatt · 10 % · −0,16 €"
+        return data
+
+    monkeypatch.setattr(documents, "_payload", altered_payload)
+    pdf = generate(render_invoice(snapshot), xml)
+    with pytest.raises(ValueError, match="Inconsistent visible invoice data"):
+        check_hybrid(pdf, xml)
+
+
+@pytest.mark.parametrize("change", ["basis", "indicator", "reason", "duplicate"])
+def test_hybridpruefung_verwirft_ungueltige_rabattstruktur(change: str) -> None:
+    snapshot = _snapshot("standard", cancellation=False, iban=None)
+    line = snapshot.request.lines[0].model_copy(update={"discount_percent": "10"})
+    request = snapshot.request.model_copy(update={"lines": [line]})
+    snapshot = snapshot.model_copy(
+        update={"request": request, "totals": calculate(request, snapshot.issuer.profile)}
+    )
+    root = ET.fromstring(build_xml(snapshot))
+    allowance = root.find(".//{*}SpecifiedTradeAllowanceCharge")
+    assert allowance is not None
+    if change == "duplicate":
+        settlement = root.find(".//{*}SpecifiedLineTradeSettlement")
+        assert settlement is not None
+        settlement.append(allowance)
+    else:
+        path, value = {
+            "basis": ("{*}BasisAmount", "1.53"),
+            "indicator": ("{*}ChargeIndicator/{*}Indicator", "true"),
+            "reason": ("{*}Reason", "Zuschlag"),
+        }[change]
+        node = allowance.find(path)
+        assert node is not None
+        node.text = value
+    with pytest.raises(ValueError, match="Invalid line allowance"):
+        _visible_lines(root)
 
 
 @pytest.mark.parametrize("category", ["standard", "small_business"])

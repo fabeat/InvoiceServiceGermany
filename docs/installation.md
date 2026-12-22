@@ -62,9 +62,20 @@ den Dienst stoppen, Datenbank und Archiv konsistent sichern und die
 [Upgrade-Hinweise](entwicklung.md) beachten. Nur eine Instanz migrieren lassen.
 Ein Volume allein ersetzt weder Backups noch den Schutz vor Veränderungen.
 
+## Update auf weitere Einheiten und Positionsrabatte
+
+Nach einer Sicherung alle Instanzen zusammen aktualisieren. Die Migration
+`0012` kennzeichnet die erweiterte Struktur der gespeicherten Positionen.
+Sie schreibt weder Entwürfe noch Originale um. Bei einem Rückbau auf
+`0011` prüft der Dienst Rechnungen und Entwürfe einschließlich derer mit
+Anlagen. Enthalten sie neue Einheiten, mehrere Pauschalen oder Rabatte,
+bricht der Rückbau ab. Ältere Clients und Dienstversionen können solche
+Aufträge nicht lesen. Vor der ersten Nutzung auch die CLI aktualisieren
+und geöffnete Eingabeformulare neu laden.
+
 ## Update auf Gründungsmodus und Entwürfe
 
-Nach Sicherung und Stopp aller Instanzen mit `invoices migrate` auf `0011`
+Nach Sicherung und Stopp aller Instanzen mit `invoices migrate` auf `0012`
 aktualisieren und mit `invoices check-db` prüfen. Der Schritt `0010` ergänzt
 `invoice_drafts` und erweitert den Platz für Rechte in `api_keys`.
 Bestehende API-Schlüssel erhalten keine zusätzlichen Rechte. Die

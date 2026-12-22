@@ -13,7 +13,7 @@ import typst
 from invoices.contracts import Contact, IssuanceSnapshot, Preview
 from invoices.documents.annex import render_pages
 from invoices.documents.fonts import plain_fonts
-from invoices.documents.units import display_quantity, quantity_unit_label
+from invoices.documents.units import display_quantity
 
 __all__ = [
     "DocumentRenderError",
@@ -173,17 +173,21 @@ def _payload(preview: Preview) -> dict[str, Any]:
             {
                 "description": _position_text(line.description),
                 "details": _position_text(line.details) if line.details is not None else None,
-                "quantity": display_quantity(line.unit, line.quantity)
-                + " "
-                + quantity_unit_label(line.unit, line.quantity),
+                "quantity": display_quantity(line.unit, line.quantity),
                 "unit_price": _money(line.unit_net_cents),
                 "net": _money(net),
                 "rate": rate.replace(".", ","),
+                "discount": (
+                    f"Rabatt · {line.discount_percent.replace('.', ',')} % · {_money(-discount)}"
+                    if line.discount_percent is not None
+                    else None
+                ),
             }
-            for line, net, rate in zip(
+            for line, net, rate, discount in zip(
                 preview.request.lines,
                 preview.totals.line_net_cents,
                 preview.totals.rates,
+                preview.totals.discounts,
                 strict=True,
             )
         ],

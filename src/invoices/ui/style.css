@@ -239,10 +239,13 @@ tbody tr:hover { background: #f8faf3; }
 .dialog p { margin-bottom: 16px; color: var(--muted); }
 .dialog textarea { margin-top: 5px; resize: vertical; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 19px; }
+.copy-choices { display: grid; gap: 8px; }
+.copy-choices .button { justify-self: start; }
+.copy-choices p { margin-bottom: 5px; }
 @media (min-width: 760px) {
   .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .form-grid .span-all { grid-column: span 2; }
-  .line-item .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .line-item .form-grid { grid-template-columns: 0.8fr 1fr 1.4fr 1fr; }
   .line-item .form-grid .span-all { grid-column: 1 / -1; }
 }
 @media (min-width: 1050px) {

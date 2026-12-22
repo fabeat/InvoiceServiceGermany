@@ -84,8 +84,9 @@
 #v(5mm)
 
 #let wide-values = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)
+#let long-quantity = data.lines.any(item => item.quantity.len() > 9)
 #let value-size = if wide-values { 8pt } else { 10.5pt }
-#let label-width = position-width(wide-values)
+#let label-width = position-width(wide-values, long-quantity: long-quantity)
 #let cells = data.lines.map(item => (
   table.cell(breakable: false)[
     #position-text(item.description, label-width)
@@ -93,8 +94,12 @@
       #linebreak()
       #text(size: 9pt, fill: muted)[#position-text(item.details, label-width)]
     ]
+    #if item.discount != none [
+      #linebreak()
+      #text(size: 9pt, fill: muted, item.discount)
+    ]
   ],
-  [#text(size: value-size, item.quantity)],
+  [#box(text(size: value-size, item.quantity))],
   [#text(size: value-size, item.unit_price)],
   [
     #text(size: value-size, item.net)
@@ -105,7 +110,7 @@
   ],
 )).flatten()
 #table(
-  columns: position-columns(wide-values),
+  columns: position-columns(wide-values, long-quantity: long-quantity),
   align: (left, right, right, right),
   inset: (x: 4pt, y: 7pt),
   stroke: (x, y) => (bottom: 0.4pt + rgb("#c9d6d7")),

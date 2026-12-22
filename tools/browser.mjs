@@ -757,6 +757,7 @@ async function checkFlow(page, origin, observations) {
   await page.waitForURL(url => url.pathname.startsWith("/ui/invoices/") &&
     !url.pathname.endsWith(observations.savedId), { timeout: 120000 });
   assert.ok((await page.locator("main").innerText()).includes("3.808,00"));
+  assert.equal(await page.locator('[data-open-dialog="copy-dialog"]').count(), 0);
   await page.locator("a.brand").click();
   assert.equal(await page.locator("tbody tr").count(), 2);
   await checkWidth(page, 390, 844);
@@ -972,30 +973,20 @@ async function checkPlatform(context, server) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  let dropReplyFor = null;
-  // Preserve Chromium's full multipart body when forwarding through the test proxy.
-  let multipartBody;
-  await page.exposeFunction("captureDraftBody", bytes => { multipartBody = Buffer.from(bytes); });
-  await page.addInitScript(() => {
-    const original = window.fetch.bind(window);
-    window.fetch = async (url, options) => {
-      if (!(options?.body instanceof FormData)) return original(url, options);
-      const request = new Request(url, options);
-      await window.captureDraftBody(Array.from(new Uint8Array(await request.clone().arrayBuffer())));
-      return original(request);
-    };
-  });
+  let simulateLargerOriginal = false;
   const platformProxy = async route => {
     const url = new URL(route.request().url());
     if (url.origin !== server.origin || !url.pathname.startsWith("/ui/")) return route.abort();
-    const response = await route.fetch({
-      headers: { ...route.request().headers(), "Remote-Sub": "admin", "X-UI-Proxy-Secret": server.secret },
-      ...(route.request().headers()["content-type"]?.startsWith("multipart/") ? { postData: multipartBody } : {}),
-      maxRedirects: 0
-    });
-    if (url.href === dropReplyFor && response.status() === 200) {
-      dropReplyFor = null;
-      return route.abort();
+    const headers = { ...route.request().headers(), "Remote-Sub": "admin", "X-UI-Proxy-Secret": server.secret };
+    // Let Chromium stream uploads without serializing every byte through Playwright.
+    if (headers["content-type"]?.startsWith("multipart/")) return route.continue({ headers });
+    const response = await route.fetch({ headers, maxRedirects: 0 });
+    if (simulateLargerOriginal && url.searchParams.get("copy_mode") === "full") {
+      simulateLargerOriginal = false;
+      const body = (await response.text())
+        .replace(/data-max-attachment-mib="[0-9]+"/, 'data-max-attachment-mib="5"')
+        .replace(syntheticPdf("Reise").toString("base64"), syntheticPdf("Reise", 320000).toString("base64"));
+      return route.fulfill({ response, body });
     }
     await route.fulfill({ response });
   };
@@ -1089,12 +1080,50 @@ async function checkPlatform(context, server) {
     await unit.selectOption({ label: "Tage" });
     await expectUnsaved();
     const amount = page.locator('[data-line="quantity"]');
+    for (const [code, unfinished] of [["DAY", ""], ["DAY", "0,"], ["LS", ""], ["LS", "0,5"]]) {
+      await unit.selectOption(code);
+      await amount.fill(unfinished);
+      await page.locator('[data-mode="json"]').click();
+      await page.locator("#json-input").waitFor();
+      await page.locator('[data-mode="form"]').click();
+      await amount.waitFor();
+      assert.equal(await amount.inputValue(), unfinished);
+      assert.equal(await unit.inputValue(), code);
+    }
+    await unit.selectOption("DAY");
     await amount.fill("0,5");
     await unit.selectOption("LS");
-    assert.equal(await amount.inputValue(), "1");
-    assert.ok(await amount.evaluate(input => input.readOnly || input.disabled));
+    assert.ok(await amount.isEditable());
+    await page.locator("#preview-button").click();
+    await page.locator('[data-line="quantity"]:focus').waitFor();
+    await amount.fill("2");
+    const discount = page.locator('[data-line="discount_percent"]');
+    await discount.fill("12,");
+    await page.locator('[data-mode="json"]').click();
+    assert.equal(JSON.parse(await page.locator("#json-input").inputValue()).lines[0].discount_percent, "12.");
+    await page.locator('[data-mode="form"]').click();
+    assert.equal(await discount.inputValue(), "12,");
+    await page.locator("#draft-save").click();
+    await page.locator('[data-line="discount_percent"]:focus').waitFor();
+    await discount.fill("12,345");
+    await page.locator("#preview-button").click();
+    await page.locator('[data-line="discount_percent"]:focus').waitFor();
+    assert.equal(await discount.inputValue(), "12,345");
+    await discount.fill("12,5");
+    await page.locator('[data-mode="json"]').click();
+    const [flatRate] = JSON.parse(await page.locator("#json-input").inputValue()).lines;
+    assert.equal(flatRate.unit, "LS");
+    assert.equal(flatRate.quantity, "2");
+    assert.equal(flatRate.discount_percent, "12.5");
+    await page.locator('[data-mode="form"]').click();
+    assert.equal(await amount.inputValue(), "2");
+    assert.equal(await discount.inputValue(), "12,5");
+    for (const code of ["WEE", "MON", "ANN", "KMT", "MIN"]) {
+      await unit.selectOption(code);
+      assert.equal(await unit.inputValue(), code);
+    }
     await unit.selectOption("DAY");
-    assert.equal(await amount.inputValue(), "0,5");
+    await amount.fill("0,5");
     await page.locator("#attachment-input").setInputFiles({ ...draftFile, name: "Zweiter.pdf" });
     await expectUnsaved();
     await page.getByRole("button", { name: "Zweiter.pdf entfernen", exact: true }).click();
@@ -1113,6 +1142,7 @@ async function checkPlatform(context, server) {
     const dayLine = dayDraft.lines[0];
     assert.equal(dayLine.unit, "DAY");
     assert.equal(dayLine.quantity, "0.5");
+    assert.equal(dayLine.discount_percent, "12.5");
     await page.locator('[data-mode="form"]').click();
     assert.equal(await unit.inputValue(), "DAY");
     await page.locator("#preview-button").click();
@@ -1146,7 +1176,17 @@ async function checkPlatform(context, server) {
     await expectUnsaved();
     await saveAndExpectSuccess();
     // The server commits the update, but the client never receives its reply.
-    dropReplyFor = `${root}/drafts/${new URL(draftUrl).searchParams.get("draft_id")}`;
+    await page.evaluate(target => {
+      const original = window.fetch;
+      window.fetch = async (url, options) => {
+        const response = await original(url, options);
+        if (response.url === target && response.status === 200) {
+          window.fetch = original;
+          throw new TypeError("Simulated lost draft response");
+        }
+        return response;
+      };
+    }, `${root}/drafts/${new URL(draftUrl).searchParams.get("draft_id")}`);
     await customer.fill("Entwurfsfirma");
     await page.locator("#draft-save").click();
     await page.locator("#draft-copy").waitFor();
@@ -1184,6 +1224,8 @@ async function checkPlatform(context, server) {
     assert.equal(await page.locator("#issuer-contact-phone").inputValue(), "+49 30 123456");
     await page.goto(draftUrl);
     assert.equal(await unit.inputValue(), "DAY");
+    assert.equal(await amount.inputValue(), "0,5");
+    assert.equal(await discount.inputValue(), "12,5");
     assert.equal(await page.locator("#customer-contact-email").inputValue(), buyerContact.email);
     assert.equal(await page.locator("#seller-contact-name").inputValue(), "Projektbüro");
     await sellerMode.selectOption("none");
@@ -1240,12 +1282,65 @@ async function checkPlatform(context, server) {
       return Array.from(new Uint8Array(await result.arrayBuffer()));
     });
     assert.deepEqual(Buffer.from(downloaded), draftFile.buffer);
+    const sourceUrl = page.url();
+    for (const mode of ["customer", "full"]) {
+      await page.goto(sourceUrl);
+      await page.locator('[data-open-dialog="copy-dialog"]').click();
+      await page.locator("#copy-dialog").waitFor();
+      await checkWidth(page, 360, 800);
+      await page.locator(`#copy-${mode}`).click();
+      await page.locator("#invoice-form:not([inert])").waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("copy_mode"), mode);
+      assert.ok(page.url().startsWith(`${root}/new?`));
+      assert.equal(await customer.inputValue(), "Entwurfsfirma");
+      assert.equal(await page.locator("#customer-contact-email").inputValue(), buyerContact.email);
+      assert.equal(await page.locator("#reference").inputValue(), "");
+      assert.equal(await page.locator("#draft-save").innerText(), "Entwurf speichern");
+      assert.equal(await page.locator("#copy-source-notice").isVisible(), true);
+      if (mode === "customer") {
+        assert.equal(await page.locator('[data-line="description"]').inputValue(), "");
+        assert.equal(await page.locator(".attachment-name").count(), 0);
+        assert.equal(await discount.inputValue(), "");
+      } else {
+        assert.equal(await unit.inputValue(), "DAY");
+        assert.equal(await amount.inputValue(), "0,5");
+        assert.equal(await discount.inputValue(), "12,5");
+        assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf"]);
+      }
+    }
+    simulateLargerOriginal = true;
+    await page.reload();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    await page.locator("#attachment-error").filter({ hasText: "5 MiB" }).waitFor();
+    for (const button of ["#draft-save", "#preview-button"]) {
+      await page.locator(button).click();
+      await page.locator("#editor-error").filter({ hasText: "5 MiB" }).waitFor();
+    }
+    await page.locator(".remove-attachment").click();
+    assert.ok(await page.locator("#attachment-error").isHidden());
+    await page.locator("#preview-button").click();
+    await page.locator("#issue-button").waitFor();
     await page.goto(`${root}/`);
     await page.getByText(/KM-.*-000001/).first().waitFor();
     assert.equal(await page.locator(".draft-list a").count(), 1);
     await page.locator("[data-draft-delete]").click();
     await page.locator("#draft-delete-confirm").click();
     await page.locator(".draft-list").waitFor({ state: "detached" });
+    await page.goto(sourceUrl);
+    await page.locator('[data-open-dialog="copy-dialog"]').click();
+    await page.locator("#copy-full").click();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    await saveAndExpectSuccess();
+    assert.ok(new URL(page.url()).searchParams.has("draft_id"));
+    assert.ok(!new URL(page.url()).searchParams.has("source_id"));
+    assert.ok(await page.locator("#copy-source-notice").isHidden());
+    await page.reload();
+    await page.locator("#invoice-form:not([inert])").waitFor();
+    assert.equal(await discount.inputValue(), "12,5");
+    assert.deepEqual(await page.locator(".attachment-name").allTextContents(), ["Reise.pdf"]);
+    await page.goto(`${root}/`);
+    assert.equal(await page.locator(".draft-list a").count(), 1);
+    assert.equal(await page.locator("tbody tr").count(), 1);
     await page.goto(`${root}/issuer`);
     await page.locator("#issuer-vat").fill("");
     await page.locator('#issuer-form button[type="submit"]').click();

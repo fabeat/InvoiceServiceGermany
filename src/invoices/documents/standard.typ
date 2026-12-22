@@ -177,8 +177,9 @@
 
 #let positions(data, modern, plain: false) = {
   let wide = data.lines.any(item => item.net.len() > 15 or item.quantity.len() > 12)
+  let long-quantity = data.lines.any(item => item.quantity.len() > 9)
   let value-size = if wide { 8pt } else { 10.5pt }
-  let label-width = position-width(wide)
+  let label-width = position-width(wide, long-quantity: long-quantity)
   let cells = data.lines.map(item => (
     table.cell(breakable: false)[
       #position-text(item.description, label-width)
@@ -186,8 +187,12 @@
         #linebreak()
         #text(size: if plain { 10.5pt } else { 9pt }, fill: gray)[#position-text(item.details, label-width)]
       ]
+      #if item.discount != none [
+        #linebreak()
+        #text(size: if plain { 10.5pt } else { 9pt }, fill: gray, item.discount)
+      ]
     ],
-    [#text(size: value-size, item.quantity)],
+    [#box(text(size: value-size, item.quantity))],
     [#text(size: value-size, item.unit_price)],
     [
       #text(size: value-size, item.net)
@@ -198,7 +203,7 @@
     ],
   )).flatten()
   table(
-    columns: position-columns(wide),
+    columns: position-columns(wide, long-quantity: long-quantity),
     align: (left, right, right, right),
     inset: (x: 4pt, y: if modern { 7pt } else { 5pt }),
     stroke: (x, y) => if modern { (bottom: 0.4pt + rule) } else if y == 0 { (bottom: 0.6pt + if data.accent != none { colors(data).decoration } else { black }) } else { none },
