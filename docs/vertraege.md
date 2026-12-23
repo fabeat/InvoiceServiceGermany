@@ -9,6 +9,30 @@ Die folgenden Hinweise erklären die Übergaben und den fachlichen Ablauf.
 Die CLI verlangt für die Ausstellung eine bestätigte Vorschau und übergibt den
 Fingerabdruck mit `X-Preview-Fingerprint`.
 
+## Zahlungsdaten des Ausstellers
+
+Das [Beispielprofil mit Bankverbindung](../examples/issuer-payment.json)
+zeigt die optionalen Angaben. Sie gelten für genau ein Unternehmen.
+Bei `PATCH /v1/issuer` oder `PATCH /v1/issuers/{external_id}` bleiben
+ausgelassene Felder erhalten. Die Version des Profils steht im Header
+`X-Issuer-Version`. Das Zahlungsziel `payment_terms_days` lässt sich
+unabhängig von der Bankverbindung festlegen.
+
+Eine deutsche `iban` kann allein stehen. `bic` und `bank_name` sind
+unabhängig voneinander optional und setzen eine IBAN im gespeicherten
+Profil voraus. Der Dienst prüft die IBAN-Prüfziffer und das Format der
+[BIC](https://www.swift.com/standards/data-standards/bic-business-identifier-code).
+Er fragt kein Bankenverzeichnis ab. Die BIC wird in Großbuchstaben
+gespeichert. Im ZUGFeRD-XML steht die IBAN in BT-84 und die BIC in BT-86.
+Das verwendete EN-16931-Profil hat kein Feld für den Banknamen. Er erscheint
+deshalb ausschließlich im PDF.
+
+Zum Entfernen der gesamten Bankverbindung gemeinsam
+`{"iban":null,"bic":null,"bank_name":null}` senden.
+Die Änderung gilt für neue Rechnungen. Vor der Bestätigung eine neue
+Vorschau abrufen. Ausgestellte Belege und ihre archivierten Dateien
+bleiben unverändert.
+
 ## Gründungsmodus und Entwürfe
 
 Ein [Profil ohne Steuerkennung](../examples/founding-issuer.json) ist zulässig.

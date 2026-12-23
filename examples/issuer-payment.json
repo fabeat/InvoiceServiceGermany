@@ -1,0 +1,13 @@
+{
+  "name": "Beispielstudio GmbH",
+  "street": "Musterweg 1",
+  "postal_code": "20095",
+  "city": "Hamburg",
+  "country": "DE",
+  "tax_number": "22/123/45678",
+  "tax_category": "standard",
+  "payment_terms_days": 14,
+  "iban": "DE36000000000000000000",
+  "bic": "TESTDEFFXXX",
+  "bank_name": "Beispielbank"
+}

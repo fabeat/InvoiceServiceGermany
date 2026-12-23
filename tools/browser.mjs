@@ -486,7 +486,10 @@ async function checkIssuer(page, origin) {
     const error = page.locator('#issuer-form [role="alert"]');
     await error.waitFor();
     assert.match(await error.innerText(), /IBAN .*invalid_issuer .*Vorgangs-ID/);
+    await page.getByRole("heading", { name: "Zahlungsdaten", exact: true }).waitFor();
     await page.locator("#issuer-iban").fill("DE36 0000 0000 0000 0000 00");
+    await page.locator("#issuer-bic").fill("testdeffxxx");
+    await page.locator("#issuer-bank-name").fill("  Beispielbank  ");
     await page.locator("#issuer-name").fill("Büro Nord & Süd");
     const prefix = page.locator("#issuer-prefix");
     assert.equal(await prefix.inputValue(), "RE");
@@ -536,6 +539,8 @@ async function checkIssuer(page, origin) {
   assert.ok(await page.locator("#issuer-template-minimal").isChecked());
   assert.equal(await page.locator("#issuer-template-color").inputValue(), "#3652ac");
   assert.equal(await page.locator("#issuer-iban").inputValue(), "DE36000000000000000000");
+  assert.equal(await page.locator("#issuer-bic").inputValue(), "TESTDEFFXXX");
+  assert.equal(await page.locator("#issuer-bank-name").inputValue(), "Beispielbank");
   assert.equal(await page.locator("#logo-status").innerText(), "Logo hinterlegt");
   assert.equal(await page.evaluate(() => sessionStorage.length + localStorage.length), 0);
 }

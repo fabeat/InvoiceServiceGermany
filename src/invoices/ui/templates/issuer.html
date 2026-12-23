@@ -44,7 +44,7 @@
         </div>
         {% endfor %}
       </div>
-      <div class="panel-heading"><h2>Steuern und Zahlung</h2></div>
+      <div class="panel-heading"><h2>Steuern und Nummerierung</h2></div>
       <div class="form-grid">
         <div class="field"><label for="issuer-tax">Steuernummer <span class="optional">optional</span></label><input id="issuer-tax" name="tax_number" value="{{ issuer.tax_number or '' }}" maxlength="18" aria-describedby="issuer-tax-help"><small id="issuer-tax-help" class="field-help">Steuernummer des Unternehmens im Format des Finanzamts, z. B. 22/123/45678. Ohne Schrägstriche sind 10 oder 13 Ziffern möglich. Keine persönliche Steuer-ID.</small></div>
         <div class="field"><label for="issuer-vat">Umsatzsteuer-Identifikationsnummer <span class="optional">optional</span></label><input id="issuer-vat" name="vat_id" value="{{ issuer.vat_id|default('', true) }}" maxlength="11" placeholder="DE123456789" autocapitalize="characters" spellcheck="false" aria-describedby="issuer-vat-help"><small id="issuer-vat-help" class="field-help">Deutschland: DE und 9 Ziffern.</small></div>
@@ -65,8 +65,13 @@
           <p class="field-help" id="issuer-prefix-warning">Das Rechnungspräfix kann nach Vergabe der ersten Rechnungsnummer nicht mehr geändert werden.</p>
           <p id="issuer-prefix-lock" class="field-help" {% if not invoice_prefix_locked %}hidden{% endif %}>Das Präfix ist gesperrt. Die übrigen Profildaten können Sie weiterhin ändern.</p>
         </div>
+      </div>
+      <div class="panel-heading"><div><h2>Zahlungsdaten</h2><p>Diese Angaben gelten für neue Rechnungen. Bereits ausgestellte Belege bleiben unverändert.</p></div></div>
+      <div class="form-grid issuer-payments">
         <div class="field"><label for="issuer-terms">Zahlungsziel in Tagen</label><input id="issuer-terms" name="payment_terms_days" type="number" min="0" max="365" step="1" value="{{ issuer.payment_terms_days }}" required></div>
-        <div class="field"><label for="issuer-iban">IBAN (optional)</label><input id="issuer-iban" name="iban" value="{{ issuer.iban or '' }}" placeholder="DE…" spellcheck="false"></div>
+        <div class="field"><label for="issuer-iban">IBAN <span class="optional">optional</span></label><input id="issuer-iban" name="iban" value="{{ issuer.iban or '' }}" placeholder="DE…" spellcheck="false" autocapitalize="characters" aria-describedby="issuer-iban-help"><small id="issuer-iban-help" class="field-help">Deutsche IBAN. BIC und Bankname können Sie mit einer IBAN ergänzen.</small></div>
+        <div class="field"><label for="issuer-bic">BIC <span class="optional">optional</span></label><input id="issuer-bic" name="bic" value="{{ issuer.bic|default('', true) }}" placeholder="AAAADE00XXX" spellcheck="false" autocapitalize="characters" aria-describedby="issuer-bic-help"><small id="issuer-bic-help" class="field-help">8 oder 11 Zeichen.</small></div>
+        <div class="field"><label for="issuer-bank-name">Bankname <span class="optional">optional</span></label><input id="issuer-bank-name" name="bank_name" value="{{ issuer.bank_name|default('', true) }}" aria-describedby="issuer-bank-name-help"><small id="issuer-bank-name-help" class="field-help">Höchstens 160 Zeichen.</small></div>
       </div>
       <div class="panel-heading" id="issuer-design"><div><h2>Gestaltung</h2><p>Vorgabe für neue Rechnungen</p></div></div>
       {{ design("issuer-template", issuer.invoice_template.model_dump()) }}

@@ -140,7 +140,7 @@ Der UI-Host veröffentlicht keine API-Routen. Für Docker Compose siehe
 
 ## Ausstellerprofil freischalten
 
-Für Zugriff auf Anschrift, Steuerdaten, Zahlungsziel, IBAN und Logo
+Für Zugriff auf Anschrift, Steuerdaten, Zahlungsdaten und Logo
 in `UI_ACCESS` nur bei ausgewählten Editoren `manage_issuer` setzen.
 Beispiel für den ersten Benutzer oben
 
@@ -157,17 +157,31 @@ Je nach Berechtigung stehen **Ausstellerprofil**, **Archivierung** und
 **E-Mail-Versand** zur Verfügung. Der erste zugelassene Bereich öffnet sich
 direkt. Ohne Einstellungsrechte ist der Firmenname kein Link.
 
-Unter **Ausstellerprofil → Steuern und Zahlung** lässt sich das
+Unter **Ausstellerprofil → Steuern und Nummerierung** lässt sich das
 **Rechnungspräfix** bis zur ersten Nummernvergabe ändern. Das Feld zeigt
 eine Beispielnummer, etwa `FG-RE-2026-000001`. **Profil speichern** übernimmt
 den Wert. Eine Vorschau lässt das Feld offen. Sobald der Dienst die erste
 Nummer gespeichert hat, bleibt das Präfix auch nach einem Storno und im
 nächsten Kalenderjahr gesperrt. Die übrigen Profildaten bleiben bearbeitbar.
 
-Unter **Ausstellerprofil → Steuern und Zahlung** den **Standardsteuersatz**
+Unter **Ausstellerprofil → Steuern und Nummerierung** den **Standardsteuersatz**
 auswählen. **Keine Vorgabe** verwendet bei ausgewiesener Umsatzsteuer
 den Regelsatz. **Eigener Satz** akzeptiert Komma oder Punkt und bis zu
 zwei Nachkommastellen. Bei der Kleinunternehmerregelung entfällt die Auswahl.
+
+Unter **Ausstellerprofil → Zahlungsdaten** das Zahlungsziel in Tagen
+festlegen. Für Überweisungen die deutsche **IBAN** eintragen. Dazu lassen
+sich **BIC** und **Bankname** unabhängig voneinander ergänzen. Die Oberfläche
+entfernt Leerzeichen aus der IBAN und wandelt Kleinbuchstaben der BIC in
+Großbuchstaben um. Die BIC muss 8 oder 11 Zeichen haben. Die Zuordnung von
+Bank und BIC zur IBAN bitte selbst prüfen.
+
+Mit **Profil speichern** übernehmen Sie die Angaben für neue Rechnungen
+dieses Unternehmens. Erstellen Sie bei offenen Entwürfen eine neue Vorschau.
+Das PDF zeigt die Bankverbindung beim Zahlungsziel. Das eingebettete XML
+enthält die IBAN und bei Angabe die BIC. Der Bankname steht nur im PDF.
+Zum Entfernen der gesamten Bankverbindung alle drei Felder leeren und
+speichern. Bereits ausgestellte Originale bleiben unverändert.
 
 Unter **Ausstellerprofil** (`/ui/issuer`) im Abschnitt **Gestaltung** eine
 Vorlage auswählen. Für die Akzentfarbe das Farbfeld öffnen oder einen
@@ -184,8 +198,7 @@ der Anschrift prüfen, besonders bei langen Firmennamen.
 
 Profil und Logo separat speichern. Das Logo muss ein einzelnes PNG mit
 höchstens 1024 × 1024 Pixeln und 256 KiB Eingabegröße sein. Nach der
-Normalisierung sind höchstens 60 KiB erlaubt. Ein leeres IBAN-Feld entfernt
-die Bankverbindung. Ausgestellte Rechnungen behalten ihren Datenstand.
+Normalisierung sind höchstens 60 KiB erlaubt. Ausgestellte Rechnungen behalten ihren Datenstand.
 
 Beide Aktionen schreiben nur mit der angezeigten Versionsnummer. Bei einem
 Konflikt bleiben die eigenen Eingaben sichtbar. Den aktuellen Stand über den

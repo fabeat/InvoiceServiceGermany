@@ -1,5 +1,5 @@
 import { createDesign } from "./design.js";
-import { normalizeTaxIdentifiers, postJson, postPng, RequestError, showMessage } from "./http.js";
+import { normalizePaymentDetails, normalizeTaxIdentifiers, postJson, postPng, RequestError, showMessage } from "./http.js";
 import { createTaxRate } from "./tax-rate.js";
 
 const settings = document.querySelector(".issuer-settings");
@@ -47,7 +47,7 @@ function profileData() {
   values.default_template = design.read();
   values.default_tax_rate = taxRate.read();
   values.payment_terms_days = Number(values.payment_terms_days);
-  values.iban = values.iban.replace(/\s/g, "").toUpperCase() || null;
+  normalizePaymentDetails(values);
   return normalizeTaxIdentifiers(values, true, savedTaxNumber);
 }
 

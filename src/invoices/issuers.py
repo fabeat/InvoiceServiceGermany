@@ -5,6 +5,8 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from invoices.contracts import (
+    BIC,
+    BankName,
     Contact,
     InvoicePrefix,
     Issuer,
@@ -60,6 +62,8 @@ def _patch_schema(schema: dict[str, Any]) -> None:
             "tax_number",
             "vat_id",
             "iban",
+            "bic",
+            "bank_name",
             "default_template",
             "default_tax_rate",
         }:
@@ -124,6 +128,16 @@ class IssuerPatch(Record):
     iban: str | None = Field(
         default=None,
         description="Neue deutsche IBAN ohne Leerzeichen oder null zum Entfernen. Die Prüfziffer wird geprüft.",
+    )
+    bic: BIC | None = Field(
+        default=None,
+        description="BIC zur IBAN mit 8 oder 11 Zeichen. null entfernt die BIC.",
+        examples=["TESTDEFFXXX"],
+    )
+    bank_name: BankName | None = Field(
+        default=None,
+        description="Bankname zur IBAN im PDF mit 1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern. null entfernt den Namen.",
+        examples=["Beispielbank"],
     )
     default_template: Template | None = Field(
         default=None,
@@ -196,17 +210,23 @@ def change_profile(
 ) -> IssuerView:
     if not changes.model_fields_set:
         raise Problem(422, "empty_patch", "Bitte geben Sie Änderungen an.")
+    values = current.profile.model_dump() | changes.model_dump(exclude_unset=True)
     try:
         changed = (
             "tax_number" in changes.model_fields_set
             and changes.tax_number != current.profile.tax_number
         )
         model = NewIssuer if changed else Issuer
-        profile = model.model_validate(
-            current.profile.model_dump() | changes.model_dump(exclude_unset=True)
-        )
+        profile = model.model_validate(values)
     except ValidationError as exc:
         field = exc.errors(include_input=False)[0]["loc"][0]
+        if field in {"bic", "bank_name"} and not values.get("iban"):
+            raise Problem(
+                422,
+                "invalid_issuer",
+                "Bitte geben Sie eine IBAN an oder entfernen Sie BIC und Bankname.",
+                "body.iban",
+            ) from None
         raise Problem(
             422, "invalid_issuer", "Bitte prüfen Sie die Ausstellerdaten.", f"body.{field}"
         ) from None

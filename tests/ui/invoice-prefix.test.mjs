@@ -23,6 +23,7 @@ async function setup(locked = false, initialTaxNumber = "22/123/45678") {
   const category = new Element({ name: "tax_category", value: "standard" });
   const taxNumber = new Element({ name: "tax_number", value: initialTaxNumber });
   const vatId = new Element({ name: "vat_id", value: "" });
+  const payment = Object.fromEntries(["iban", "bic", "bank_name"].map(name => [name, new Element({ name })]));
   const number = new Element({ dataset: { year: "2031" } });
   const lock = new Element({ hidden: !locked });
   const alert = new Element({ hidden: true });
@@ -47,14 +48,14 @@ async function setup(locked = false, initialTaxNumber = "22/123/45678") {
   };
   const profile = new Element({
     action: "/ui/issuer", dataset: { defaultTaxRate: "null" },
-    elements: { invoice_prefix: prefix, name, tax_category: category, tax_number: taxNumber, vat_id: vatId }
+    elements: { invoice_prefix: prefix, name, tax_category: category, tax_number: taxNumber, vat_id: vatId, ...payment }
   });
   for (const contact of contacts) profile.elements[contact.name] = contact;
   profile.elements.namedItem = key => profile.elements[key];
   profile.querySelector = selector => selector === ".design-editor" ? design
     : selector === "[data-tax-rate]" ? tax : selector.includes('role="alert"') ? alert : status;
   profile.querySelectorAll = selector => selector.startsWith("[name]")
-    ? [prefix, name, category, taxNumber, vatId, ...contacts] : [];
+    ? [prefix, name, category, taxNumber, vatId, ...contacts, ...Object.values(payment)] : [];
   const logo = new Element({ action: "/ui/issuer/logo", elements: { logo: { files: [{}] } } });
   logo.querySelector = () => new Element();
   logo.reset = () => {};
@@ -75,7 +76,7 @@ async function setup(locked = false, initialTaxNumber = "22/123/45678") {
       for (const contact of contacts) yield [contact.name, contact.value];
       yield ["tax_category", category.value];
       yield ["payment_terms_days", "14"];
-      yield ["iban", ""];
+      for (const field of Object.values(payment)) yield [field.name, field.value];
       yield ["tax_number", taxNumber.value];
       yield ["vat_id", vatId.value];
     }
@@ -89,7 +90,7 @@ async function setup(locked = false, initialTaxNumber = "22/123/45678") {
   await import(`../../src/invoices/ui/issuer.js?instance=${++instance}`);
   const submit = form => form.listeners.submit({ preventDefault() {}, currentTarget: form });
   return {
-    prefix, name, number, lock, alert, profile, logo, requests, submit, taxNumber, vatId, contacts,
+    prefix, name, number, lock, alert, profile, logo, requests, submit, taxNumber, vatId, contacts, payment,
     respond(value) { response = value; }
   };
 }
@@ -247,4 +248,82 @@ test("Fehler im Kontakt fokussiert das betroffene Profilfeld", async () => {
   await ui.submit(ui.profile);
   assert.equal(email.focused, true);
   assert.equal(email.value, "team@intranet");
+});
+
+test("Zahlungsdaten werden normalisiert, übernommen und einzeln entfernt", async () => {
+  const ui = await setup();
+  ui.payment.iban.value = "de00 0000 0000 0000 0000 00";
+  ui.payment.bic.value = "  abcdde00xxx  ";
+  ui.payment.bank_name.value = "  Beispielbank  ";
+  const payment = { iban: "DE00000000000000000000", bic: "ABCDDE00XXX", bank_name: "Beispielbank" };
+  ui.respond({ ok: true, body: { version: 2, profile: { invoice_prefix: "RE", ...payment } } });
+  await ui.submit(ui.profile);
+  const payload = JSON.parse(ui.requests[0].options.body);
+  for (const [name, value] of Object.entries(payment)) {
+    assert.equal(payload[name], value);
+    assert.equal(ui.payment[name].value, value);
+  }
+  ui.payment.bic.value = "";
+  ui.payment.bank_name.value = "";
+  ui.respond({ ok: true, body: { version: 3, profile: { invoice_prefix: "RE", iban: payment.iban } } });
+  await ui.submit(ui.profile);
+  const cleared = JSON.parse(ui.requests[1].options.body);
+  assert.equal(cleared.bic, null);
+  assert.equal(cleared.bank_name, null);
+  assert.equal(ui.payment.bic.value, "");
+  assert.equal(ui.payment.bank_name.value, "");
+});
+
+test("Profile ohne Bankdaten bleiben speicherbar", async () => {
+  const ui = await setup();
+  ui.respond({ ok: true, body: { version: 2, profile: { invoice_prefix: "RE", name: ui.name.value } } });
+  await ui.submit(ui.profile);
+  const payload = JSON.parse(ui.requests[0].options.body);
+  assert.deepEqual([payload.iban, payload.bic, payload.bank_name], [null, null, null]);
+  assert.equal(ui.payment.bic.value, "");
+  assert.equal(ui.payment.bank_name.value, "");
+});
+
+test("Ungültige Zahlungsdaten fokussieren das betroffene Feld", async () => {
+  const ui = await setup();
+  ui.payment.bic.value = "ABCD12ZZ";
+  await ui.submit(ui.profile);
+  assert.equal(ui.requests.length, 0);
+  assert.equal(ui.payment.bic.focused, true);
+  assert.match(ui.alert.textContent, /BIC/);
+  ui.payment.bic.value = "ABCDDE00";
+  await ui.submit(ui.profile);
+  assert.equal(ui.requests.length, 0);
+  assert.equal(ui.payment.iban.focused, true);
+  assert.match(ui.alert.textContent, /IBAN/);
+  ui.payment.iban.value = "DE00000000000000000000";
+  ui.payment.bank_name.value = "Beispiel\tBank";
+  await ui.submit(ui.profile);
+  assert.equal(ui.requests.length, 0);
+  assert.equal(ui.payment.bank_name.focused, true);
+  assert.match(ui.alert.textContent, /Banknamen/);
+  ui.payment.bank_name.value = "x".repeat(161);
+  await ui.submit(ui.profile);
+  assert.equal(ui.requests.length, 0);
+});
+
+test("BIC akzeptiert nur ASCII und Banknamen zählen Unicode-Zeichen", async () => {
+  await setup();
+  const { normalizePaymentDetails, fieldLabel } = await import("../../src/invoices/ui/http.js");
+  const iban = "DE00000000000000000000";
+  assert.equal(normalizePaymentDetails({ iban, bic: "abcdde00" }).bic, "ABCDDE00");
+  const padded = normalizePaymentDetails({ iban, bic: "\u0085testdeff\t", bank_name: "\tBeispielbank\u0085" });
+  assert.equal(padded.bic, "TESTDEFF");
+  assert.equal(padded.bank_name, "Beispielbank");
+  assert.throws(() => normalizePaymentDetails({ iban, bank_name: "\ufeffBank" }), error => error.field === "bank_name");
+  for (const bic of ["ABßDDE00", "ABCDDE0", "ABCDDE000", "ABCDDE00XX", "ABCDDE00XXX!", "ABCD1E00"]) {
+    assert.throws(() => normalizePaymentDetails({ iban, bic }), error => error.field === "bic");
+  }
+  assert.equal(normalizePaymentDetails({ iban, bank_name: "😀".repeat(160) }).bank_name.length, 320);
+  for (const character of ["\u0000", "\t", "\u00ad", "\u200b", "\u200c", "\u200d", "\u2060", "\u2028", "\u2029", "\u202a", "\u202e", "\u2066", "\u2069", "\ufeff"]) {
+    assert.throws(() => normalizePaymentDetails({ iban, bank_name: `Bank${character}Name` }), error => error.field === "bank_name");
+  }
+  assert.throws(() => normalizePaymentDetails({ bank_name: "Beispielbank" }), error => error.field === "iban");
+  assert.equal(fieldLabel("body.bank_name"), "Bankname");
+  assert.equal(fieldLabel("body.bic"), "BIC");
 });

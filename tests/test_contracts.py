@@ -403,3 +403,44 @@ def test_calculated_discounts_require_a_complete_nonnegative_breakdown(discounts
             tax_cents=19,
             gross_cents=119,
         )
+
+
+def test_zahlungsdaten_im_profil_und_in_der_registrierung(examples: Path) -> None:
+    from invoices.platform_contracts import Registration
+
+    data = json.loads((examples / "issuer-payment.json").read_text())
+    schema = Draft202012Validator(Issuer.model_json_schema())
+    schema.validate(data)
+    profile = Issuer.model_validate(data)
+    assert profile.bic == "TESTDEFFXXX"
+    assert profile.bank_name == "Beispielbank"
+    assert Registration.model_validate(data | {"external_id": "test"}).profile() == profile
+    for field in ("bank_name", "bic"):
+        partial = data | {field: None}
+        schema.validate(partial)
+        assert field not in Issuer.model_validate(partial).model_dump()
+        for iban in ({}, {"iban": None}):
+            incomplete = {key: value for key, value in partial.items() if key != "iban"} | iban
+            assert not schema.is_valid(incomplete)
+            with pytest.raises(ValidationError):
+                Issuer.model_validate(incomplete)
+
+
+def test_zahlungsdaten_aendern_die_freigabe_ohne_alte_profile_umzuschreiben(examples: Path) -> None:
+    from datetime import date
+    from uuid import uuid4
+
+    from invoices.contracts import IssuerSnapshot
+    from invoices.service import fingerprint, prepare_preview
+
+    request = InvoiceRequest.model_validate_json((examples / "invoice.json").read_bytes())
+    profile = Issuer.model_validate_json((examples / "issuer.json").read_bytes())
+    legacy = profile.model_dump()
+    assert "bank_name" not in legacy and "bic" not in legacy
+    initial = IssuerSnapshot(issuer_id=uuid4(), version=1, profile=profile)
+    payment = json.loads((examples / "issuer-payment.json").read_text())
+    fingerprints = set()
+    for data in (legacy, payment, payment | {"bic": "TESTDEFF"}, payment | {"bank_name": "Bank B"}):
+        updated = initial.model_copy(update={"profile": Issuer.model_validate(data)})
+        fingerprints.add(fingerprint(prepare_preview(request, updated, date(2026, 12, 17))))
+    assert len(fingerprints) == 4

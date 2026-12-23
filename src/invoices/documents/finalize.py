@@ -17,7 +17,7 @@ def validated_pdf(data: IssuanceSnapshot) -> bytes:
     try:
         source = render_invoice(data)
         xml = build_xml(data)
-        pdf = validation.assemble(source, xml)
+        pdf = validation.assemble(source, xml, bank_name=data.issuer.profile.bank_name)
         if data.request.attachments and len(pdf) > MAX_INVOICE_BYTES:
             raise AttachmentError(reason="output")
         validation.check_pdfa(pdf)

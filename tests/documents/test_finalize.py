@@ -41,7 +41,7 @@ def test_endprodukt_wird_einmal_erstellt_und_geprueft(
     assert pipeline.mock_calls == [
         call.render(snapshot),
         call.xml(snapshot),
-        call.assemble(b"source", b"xml"),
+        call.assemble(b"source", b"xml", bank_name=snapshot.issuer.profile.bank_name),
         call.check(b"pdf"),
     ]
 

@@ -1,6 +1,7 @@
 // Invoice values are passed to text() as data and are never evaluated.
 #import "standard.typ": letterhead, invoice-heading, positions
 #import "tax.typ": issuer-tax, tax-summary
+#import "payment.typ": payment-account
 #import "contacts.typ": contacts
 #import "annex.typ": annexes
 
@@ -44,10 +45,7 @@
     #text[Die angegebenen Beträge vermindern die Forderung aus der Originalrechnung. Es ist keine Zahlung erforderlich.]
   ] else [
     #text[Zahlbar bis #text(data.due_date).]
-    #if data.issuer.iban != none [
-      #linebreak()
-      #text[IBAN · #text(data.issuer.iban)]
-    ]
+    #payment-account(data.issuer)
   ]
   #linebreak()
   #issuer-tax(data.issuer, muted)
