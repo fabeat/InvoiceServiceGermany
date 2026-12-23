@@ -3,6 +3,7 @@
 #import "palette.typ": accent-colors, accent-rule
 #import "position.typ": position-columns, position-text, position-width
 #import "tax.typ": issuer-tax, tax-summary
+#import "payment.typ": payment-account
 #import "contacts.typ": contacts
 #import "annex.typ": annexes
 #let ink = rgb("#19364a")
@@ -138,10 +139,7 @@
   #text[Die angegebenen Beträge vermindern die Forderung aus der Originalrechnung. Es ist keine Zahlung erforderlich.]
 ] else [
   #text[Zahlbar bis #text(data.due_date).]
-  #if data.issuer.iban != none [
-    #linebreak()
-    #text[IBAN · #text(data.issuer.iban)]
-  ]
+  #payment-account(data.issuer)
 ]
 #linebreak()
 #issuer-tax(data.issuer, muted)

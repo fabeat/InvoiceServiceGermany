@@ -26,6 +26,7 @@ required = {
     "invoices/ui/tax-rate.js",
     "invoices/ui/templates/tax-rate.html",
     "invoices/documents/tax.typ",
+    "invoices/documents/payment.typ",
     "invoices/documents/contacts.typ",
     "invoices/documents/units.py",
     "invoices/migrations/versions/0011_large_attachments.py",

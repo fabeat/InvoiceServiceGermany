@@ -102,7 +102,7 @@ Zum Ausprobieren ein separates Testunternehmen verwenden.
   - [GET /v1/issuers/{external_id}/smtp](#operation-51) · SMTP-Einstellungen lesen
   - [PUT /v1/issuers/{external_id}/smtp](#operation-52) · SMTP-Einstellungen ändern
 - **Modelle**
-  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Contact`](#modell-Contact) · [`ContactLabel`](#modell-ContactLabel) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`DiscountPercent`](#modell-DiscountPercent) · [`DraftInput`](#modell-DraftInput) · [`DraftPage`](#modell-DraftPage) · [`DraftSummary`](#modell-DraftSummary) · [`DraftUpdate`](#modell-DraftUpdate) · [`DraftVersion`](#modell-DraftVersion) · [`DraftView`](#modell-DraftView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template) · [`Version`](#modell-Version)
+  - [`Accent`](#modell-Accent) · [`ArchiveChange`](#modell-ArchiveChange) · [`ArchiveMode`](#modell-ArchiveMode) · [`ArchiveView`](#modell-ArchiveView) · [`Attachment`](#modell-Attachment) · [`AttemptView`](#modell-AttemptView) · [`BIC`](#modell-BIC) · [`BankName`](#modell-BankName) · [`Cancellation`](#modell-Cancellation) · [`Company`](#modell-Company) · [`Contact`](#modell-Contact) · [`ContactLabel`](#modell-ContactLabel) · [`Customer`](#modell-Customer) · [`DeliveryStatus`](#modell-DeliveryStatus) · [`DeliveryView`](#modell-DeliveryView) · [`DiscountPercent`](#modell-DiscountPercent) · [`DraftInput`](#modell-DraftInput) · [`DraftPage`](#modell-DraftPage) · [`DraftSummary`](#modell-DraftSummary) · [`DraftUpdate`](#modell-DraftUpdate) · [`DraftVersion`](#modell-DraftVersion) · [`DraftView`](#modell-DraftView) · [`Error`](#modell-Error) · [`ExportError`](#modell-ExportError) · [`ExportHistory`](#modell-ExportHistory) · [`ExportHistoryItem`](#modell-ExportHistoryItem) · [`ExportIssue`](#modell-ExportIssue) · [`ExportSummary`](#modell-ExportSummary) · [`InvoiceLine`](#modell-InvoiceLine) · [`InvoicePage`](#modell-InvoicePage) · [`InvoiceRequest`](#modell-InvoiceRequest) · [`InvoiceView`](#modell-InvoiceView) · [`IssueRequest`](#modell-IssueRequest) · [`Issuer`](#modell-Issuer) · [`IssuerPatch`](#modell-IssuerPatch) · [`IssuerView`](#modell-IssuerView) · [`Label`](#modell-Label) · [`LineDetails`](#modell-LineDetails) · [`MailMode`](#modell-MailMode) · [`Mailbox`](#modell-Mailbox) · [`Registration`](#modell-Registration) · [`SMTPChange`](#modell-SMTPChange) · [`SMTPServer`](#modell-SMTPServer) · [`SMTPView`](#modell-SMTPView) · [`SendRequest`](#modell-SendRequest) · [`ServicePeriod`](#modell-ServicePeriod) · [`TaxCategory`](#modell-TaxCategory) · [`TaxRate`](#modell-TaxRate) · [`Template`](#modell-Template) · [`Version`](#modell-Version)
 
 ## Archivierung
 
@@ -278,7 +278,7 @@ Liefert das Profil des ausgewählten Unternehmens, die Versionsnummer, die Präf
 
 **Berechtigung** `issuer:write`
 
-Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
+Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr., IBAN, BIC und Bankname entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, BIC, Bankname, Standardsteuersatz und Gestaltungsvorgabe entfernen. BIC und Bankname erfordern eine IBAN im resultierenden Profil. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -396,7 +396,7 @@ Liefert das Profil des ausgewählten Unternehmens, die Versionsnummer, die Präf
 
 **Berechtigung** `issuer:write`
 
-Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
+Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr., IBAN, BIC und Bankname entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, BIC, Bankname, Standardsteuersatz und Gestaltungsvorgabe entfernen. BIC und Bankname erfordern eine IBAN im resultierenden Profil. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.
 
 **Anmeldung** `X-API-Key` (Header)
 
@@ -2737,6 +2737,22 @@ Weitere Felder sind nicht erlaubt.
 
 Weitere Felder sind nicht erlaubt.
 
+<a id="modell-BIC"></a>
+
+### `BIC`
+
+Typ `string`
+
+Vorgaben Muster im OpenAPI-Vertrag
+
+<a id="modell-BankName"></a>
+
+### `BankName`
+
+Typ `string`
+
+Vorgaben Muster im OpenAPI-Vertrag
+
 <a id="modell-Cancellation"></a>
 
 ### `Cancellation`
@@ -3083,6 +3099,8 @@ Weitere Felder sind nicht erlaubt.
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
+| `bank_name` | [`BankName`](#modell-BankName) | Nein | Ja | Optionaler Bankname zur IBAN im PDF. 1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern. | Beispiel `"Beispielbank"` |
+| `bic` | [`BIC`](#modell-BIC) | Nein | Ja | Optionale BIC zur IBAN mit 8 oder 11 Zeichen. Ausgabe in Großbuchstaben in PDF und XML. | Beispiel `"TESTDEFFXXX"` |
 | `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
 | `contact` | [`Contact`](#modell-Contact) | Nein | Ja | Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse. | – |
 | `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |
@@ -3106,6 +3124,8 @@ Weitere Felder sind nicht erlaubt.
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
+| `bank_name` | [`BankName`](#modell-BankName) | Nein | Ja | Bankname zur IBAN im PDF mit 1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern. null entfernt den Namen. | Beispiel `"Beispielbank"` |
+| `bic` | [`BIC`](#modell-BIC) | Nein | Ja | BIC zur IBAN mit 8 oder 11 Zeichen. null entfernt die BIC. | Beispiel `"TESTDEFFXXX"` |
 | `city` | `string` | Nein | Nein | Neuer Ort des Ausstellers. Nach Entfernen von Leerraum an den Rändern sind 1 bis 160 Zeichen erlaubt. | Mindestlänge `1` · Muster im OpenAPI-Vertrag · Beispiel `"Hamburg"` |
 | `contact` | [`Contact`](#modell-Contact) | Nein | Ja | Profilkontakt vollständig ersetzen oder mit null entfernen. | – |
 | `default_tax_rate` | [`TaxRate`](#modell-TaxRate) | Nein | Ja | Vorgabe für neue Positionen bei Regelbesteuerung. standard, reduced oder fester Prozentsatz als Dezimaltext. null entfernt die Vorgabe. | Beispiel `"7.8"` |
@@ -3176,6 +3196,8 @@ Vorgaben Höchstlänge `254` · Muster im OpenAPI-Vertrag
 
 | Feld | Typ | Pflicht | Null | Beschreibung | Vorgaben |
 | --- | --- | --- | --- | --- | --- |
+| `bank_name` | [`BankName`](#modell-BankName) | Nein | Ja | Optionaler Bankname zur IBAN im PDF. 1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern. | Beispiel `"Beispielbank"` |
+| `bic` | [`BIC`](#modell-BIC) | Nein | Ja | Optionale BIC zur IBAN mit 8 oder 11 Zeichen. Ausgabe in Großbuchstaben in PDF und XML. | Beispiel `"TESTDEFFXXX"` |
 | `city` | [`Label`](#modell-Label) | Ja | Nein | Ort der Anschrift. | Beispiel `"Berlin"` |
 | `contact` | [`Contact`](#modell-Contact) | Nein | Ja | Optionaler Kontakt für Rückfragen, getrennt von Firmenname und Versandadresse. | – |
 | `country` | `string` | Ja | Nein | Länderkürzel der Anschrift. Der Dienst unterstützt hier ausschließlich Deutschland. | Festwert `"DE"` · Beispiel `"DE"` |

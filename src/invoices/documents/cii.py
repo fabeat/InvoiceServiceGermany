@@ -171,6 +171,8 @@ def build_xml(snapshot: IssuanceSnapshot) -> bytes:
         payment = _ram(settlement, "SpecifiedTradeSettlementPaymentMeans")
         _ram(payment, "TypeCode", "58")
         _ram(_ram(payment, "PayeePartyCreditorFinancialAccount"), "IBANID", issuer.iban)
+        if issuer.bic:
+            _ram(_ram(payment, "PayeeSpecifiedCreditorFinancialInstitution"), "BICID", issuer.bic)
     for group in totals.groups:
         tax = _ram(settlement, "ApplicableTradeTax")
         _ram(tax, "CalculatedAmount", _money(group.tax_cents))

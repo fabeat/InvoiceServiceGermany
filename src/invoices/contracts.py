@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from invoices.schema_patterns import label_pattern
+from invoices.schema_patterns import label_pattern, trimmed_pattern
 
 
 def attachment_limit_mib(value: str) -> int:
@@ -209,7 +209,44 @@ InvoicePrefix = Annotated[
 ]
 
 
+_BIC_PATTERN = r"[A-Za-z0-9]{4}[A-Za-z]{2}[A-Za-z0-9]{2}(?:[A-Za-z0-9]{3})?"
+type BIC = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=rf"^{_BIC_PATTERN}$"),
+    AfterValidator(str.upper),
+    WithJsonSchema({"type": "string", "pattern": trimmed_pattern(_BIC_PATTERN)}),
+]
+_BANK_LABEL = StringConstraints(
+    strip_whitespace=True,
+    min_length=1,
+    max_length=160,
+    pattern=r"^[^\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]+$",
+)
+type BankName = Annotated[
+    str,
+    _BANK_LABEL,
+    WithJsonSchema(
+        {
+            "type": "string",
+            "pattern": label_pattern(TypeAdapter(Annotated[str, _BANK_LABEL]).json_schema()),
+        }
+    ),
+]
+
+
 class Issuer(Address):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "if": {
+                "anyOf": [
+                    {"required": [key], "properties": {key: {"type": "string"}}}
+                    for key in ("bic", "bank_name")
+                ]
+            },
+            "then": {"required": ["iban"], "properties": {"iban": {"type": "string"}}},
+        }
+    )
+
     invoice_prefix: InvoicePrefix = Field(
         default="RE",
         description="Präfix der Rechnungsnummer, 1 bis 12 Zeichen. Beginnt mit A–Z, danach auch Ziffern und einzelne Bindestriche zwischen Zeichen. Ab der ersten Nummernvergabe dauerhaft gesperrt.",
@@ -252,6 +289,18 @@ class Issuer(Address):
         default=None,
         pattern=r"^DE[0-9]{20}$",
     )
+    bic: BIC | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Optionale BIC zur IBAN mit 8 oder 11 Zeichen. Ausgabe in Großbuchstaben in PDF und XML.",
+        examples=["TESTDEFFXXX"],
+    )
+    bank_name: BankName | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Optionaler Bankname zur IBAN im PDF. 1 bis 160 Zeichen nach Entfernen von Leerraum an den Rändern.",
+        examples=["Beispielbank"],
+    )
     default_template: Template | None = Field(
         description="Vorgabe für Vorlage und Akzentfarbe neuer Rechnungen. Ohne Vorgabe gilt die klassische Vorlage.",
         default=None,
@@ -281,6 +330,13 @@ class Issuer(Address):
     @property
     def founding_mode(self) -> bool:
         return not (self.tax_number or self.vat_id)
+
+    @field_validator("bic", "bank_name")
+    @classmethod
+    def require_account(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is not None and not info.data.get("iban"):
+            raise ValueError("Bank details require an IBAN")
+        return value
 
     @field_validator("iban")
     @classmethod

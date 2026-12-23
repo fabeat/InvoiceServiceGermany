@@ -577,7 +577,7 @@ def profile_routes(
             "issuer:write",
             "Aussteller",
             "Ausstellerprofil ändern",
-            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr. und IBAN entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, Standardsteuersatz und Gestaltungsvorgabe entfernen. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
+            "Mindestens ein Feld angeben. Fehlende Felder bleiben unverändert. Bei Name, Straße, Ort, Postleitzahl, Steuernummer, USt-IdNr., IBAN, BIC und Bankname entfernt der Dienst umgebenden Leerraum vor der Prüfung. Mit null lassen sich Steuernummer, USt-IdNr., IBAN, BIC, Bankname, Standardsteuersatz und Gestaltungsvorgabe entfernen. BIC und Bankname erfordern eine IBAN im resultierenden Profil. invoice_prefix lässt sich nur vor der ersten Nummernvergabe ändern. default_template ersetzt die gesamte Gestaltungsvorgabe. Bereits ausgestellte Belege bleiben unverändert.",
             example={
                 "invoice_prefix": "FG-RE",
                 "payment_terms_days": 14,

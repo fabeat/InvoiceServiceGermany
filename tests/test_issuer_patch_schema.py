@@ -68,6 +68,9 @@ def _patch(client: TestClient, token: str, changes: dict[str, Any]):
         {"payment_terms_days": 365},
         {"iban": "DE36" + "0" * 18},
         {"iban": None},
+        {"bic": None, "bank_name": None},
+        {"iban": "DE36" + "0" * 18, "bic": "TESTDEFF"},
+        {"iban": "DE36" + "0" * 18, "bank_name": "Ä" * 160},
         {"tax_number": None},
         {"tax_number": "123/1234/5678"},
         {"tax_number": "123/123/45678"},
@@ -113,6 +116,16 @@ def test_gueltige_aenderungen_passen_zu_schema_und_api(patch_api, changes) -> No
                 "A" * 13,
             )
         ],
+        ({"bic": "TESTDEFFXX"}, "invalid_input"),
+        ({"bic": "TEST99FF"}, "invalid_input"),
+        ({"bic": "TEßTDEFF"}, "invalid_input"),
+        ({"bank_name": "Bank\nBeispiel"}, "invalid_input"),
+        ({"bank_name": "\u200b"}, "invalid_input"),
+        ({"bank_name": "\u00ad"}, "invalid_input"),
+        ({"bank_name": "Muster\u2060bank"}, "invalid_input"),
+        ({"bank_name": "Muster\u200cbank"}, "invalid_input"),
+        ({"bank_name": "Muster\u200dbank"}, "invalid_input"),
+        ({"bank_name": "A" * 161}, "invalid_input"),
         ({"name": None}, "invalid_issuer"),
         ({"street": None}, "invalid_issuer"),
         ({"city": None}, "invalid_issuer"),
@@ -167,6 +180,10 @@ def test_fachliche_pruefung_erfolgt_nach_schema(patch_api, changes) -> None:
 @pytest.mark.parametrize(
     ("changes", "normalized"),
     [
+        (
+            {"iban": "DE36" + "0" * 18, "bic": " testdeffxxx ", "bank_name": " Beispielbank "},
+            {"bic": "TESTDEFFXXX", "bank_name": "Beispielbank"},
+        ),
         ({"postal_code": " 20095 "}, {"postal_code": "20095"}),
         ({"tax_number": " 22/123/45678 "}, {"tax_number": "22/123/45678"}),
         ({"tax_number": "2 2/1 23/45 678"}, {"tax_number": "22/123/45678"}),

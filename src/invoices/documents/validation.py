@@ -263,14 +263,19 @@ def _check_contacts(header: str, document: ET.Element, lines: list[tuple[str, in
 
 
 def _check_tax_lines(
-    lines: list[tuple[str, int, int]], visible: str, table: str, document: ET.Element, start: int
+    lines: list[tuple[str, int, int]],
+    visible: str,
+    table: str,
+    document: ET.Element,
+    start: int,
+    bank_block: tuple[int, int] | None,
 ) -> None:
     table = compact(table)
     if not visible.startswith(table, start):
         raise ValueError("Inconsistent visible invoice data")
     end = start + len(table)
     header_blocks = _header_blocks(visible[:start], document)
-    annex = visible.find("Anlagenverzeichnis", end)
+    annex = visible.find("Anlagenverzeichnis", bank_block[1] if bank_block else end)
     if annex < 0 or document.find(".//{*}AdditionalReferencedDocument") is None:
         annex = len(visible)
     identifiers = []
@@ -281,6 +286,9 @@ def _check_tax_lines(
         # A wrapped line may look like a tax ID inside a complete, XML-backed header field.
         if last <= start and any(first >= left and last <= right for left, right in header_blocks):
             continue
+        # A bank name can wrap onto a line that resembles a tax identifier.
+        if bank_block and first >= bank_block[0] and last <= bank_block[1]:
+            continue
         line = normalize("NFKC", line.replace("\u200b", "").replace("\xad", "")).strip()
         label, separator, value = line.partition("·")
         if separator and label.strip() in {"Steuernummer", "USt-IdNr."}:
@@ -290,7 +298,72 @@ def _check_tax_lines(
         raise ValueError("Inconsistent visible invoice data")
 
 
-def check_hybrid(pdf: bytes, xml: bytes) -> None:
+def _payment_start(visible: str, start: int) -> int:
+    # Only the totals block follows the XML-backed table. Searching for the
+    # expected payment text anywhere could match a bank name or an attachment.
+    total = visible.find("Gesamtbetrag", start)
+    end = visible.find("€", total)
+    if total < 0 or end < 0:
+        raise ValueError("Inconsistent visible invoice data")
+    offset = end + 1
+    exemption = compact("Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.")
+    return offset + len(exemption) if visible.startswith(exemption, offset) else offset
+
+
+def _check_payment(
+    visible: str, document: ET.Element, start: int, bank_name: str | None
+) -> tuple[int, int] | None:
+    offset = _payment_start(visible, start)
+    tax_labels = ("Steuernummer·", "USt-IdNr.·")
+    if document.findtext("./{*}ExchangedDocument/{*}TypeCode") == "381":
+        notice = compact(
+            "Die angegebenen Beträge vermindern die Forderung aus der Originalrechnung. "
+            "Es ist keine Zahlung erforderlich."
+        )
+        if (
+            compact("Belegart · Stornorechnung (381)") not in visible[:start]
+            or not visible.startswith(notice, offset)
+            or not visible.startswith(tax_labels, offset + len(notice))
+        ):
+            raise ValueError("Inconsistent visible invoice data")
+        return None
+    settlement = document.find(
+        "./{*}SupplyChainTradeTransaction/{*}ApplicableHeaderTradeSettlement"
+    )
+    if settlement is None:
+        raise ValueError("Missing payment details")
+    iban = settlement.findtext(
+        "./{*}SpecifiedTradeSettlementPaymentMeans/{*}PayeePartyCreditorFinancialAccount/{*}IBANID"
+    )
+    bic = settlement.findtext(
+        "./{*}SpecifiedTradeSettlementPaymentMeans/{*}PayeeSpecifiedCreditorFinancialInstitution/{*}BICID"
+    )
+    due = settlement.findtext(
+        "./{*}SpecifiedTradePaymentTerms/{*}DueDateDateTime/{*}DateTimeString"
+    )
+    if not due or len(due) != 8 or ((bic or bank_name) and not iban):
+        raise ValueError("Missing payment details")
+    date = f"{due[6:8]}.{due[4:6]}.{due[:4]}"
+    terms = compact(f"Zahlbar bis {date}.")
+    if not iban:
+        # The standalone reference document ends with the full XML terms.
+        description = settlement.findtext("./{*}SpecifiedTradePaymentTerms/{*}Description")
+        if description and visible[offset:] == compact(f"{description.rstrip('.')} bis {date}."):
+            return None
+    prefix = terms + (compact(f"IBAN · {iban}") if iban else "")
+    bank = compact(f"Bank · {bank_name}") if bank_name else ""
+    payment = prefix + bank + (compact(f"BIC · {bic}") if bic else "")
+    # Check the transition to the tax line too. An 8-character BIC can be
+    # a prefix of a different 11-character BIC.
+    if not visible.startswith(payment, offset) or not visible.startswith(
+        tax_labels, offset + len(payment)
+    ):
+        raise ValueError("Inconsistent visible invoice data")
+    left = offset + len(prefix)
+    return (left, left + len(bank)) if bank else None
+
+
+def check_hybrid(pdf: bytes, xml: bytes, *, bank_name: str | None = None) -> None:
     reader = PdfReader(BytesIO(pdf))
     if dict(reader.attachments) != {"factur-x.xml": [xml]}:
         raise ValueError("Unexpected embedded file")
@@ -362,7 +435,8 @@ def check_hybrid(pdf: bytes, xml: bytes) -> None:
     if table_start is None:
         raise ValueError("Inconsistent visible invoice data")
     _check_contacts(visible[:table_start], document, lines)
-    _check_tax_lines(lines, visible, table, document, table_start)
+    bank_block = _check_payment(visible, document, table_start + len(expected), bank_name)
+    _check_tax_lines(lines, visible, table, document, table_start, bank_block)
     groups = document.findall(".//{*}ApplicableHeaderTradeSettlement/{*}ApplicableTradeTax")
     if not groups:
         raise ValueError("Missing tax groups")
@@ -404,7 +478,7 @@ def check_pdfa(pdf: bytes) -> None:
             raise OSError("PDF/A validator unavailable")
 
 
-def assemble(source: bytes, xml: bytes) -> bytes:
+def assemble(source: bytes, xml: bytes, *, bank_name: str | None = None) -> bytes:
     result = generate(source, xml)
-    check_hybrid(result, xml)
+    check_hybrid(result, xml, bank_name=bank_name)
     return result

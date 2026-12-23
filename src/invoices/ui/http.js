@@ -49,6 +49,30 @@ export class RequestError extends Error {
   }
 }
 
+// Match the API's Unicode whitespace set, including U+0085 but excluding U+FEFF.
+function trimPaymentField(value) {
+  return (value ?? "").replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+}
+
+export function normalizePaymentDetails(values) {
+  const iban = (values.iban ?? "").replace(/\s/g, "").toUpperCase();
+  const bic = trimPaymentField(values.bic);
+  const bankName = trimPaymentField(values.bank_name);
+  if (bic && !/^[A-Za-z0-9]{4}[A-Za-z]{2}[A-Za-z0-9]{2}([A-Za-z0-9]{3})?$/.test(bic)) {
+    throw new RequestError("Bitte geben Sie eine BIC mit 8 oder 11 Zeichen ein. Die Länderkennung muss aus zwei Buchstaben bestehen.", 422, "invalid_input", "bic");
+  }
+  if (/[\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u.test(bankName) || [...bankName].length > 160) {
+    throw new RequestError("Bitte geben Sie einen Banknamen mit höchstens 160 Zeichen ohne Steuer- oder unsichtbare Formatzeichen ein.", 422, "invalid_input", "bank_name");
+  }
+  if (!iban && (bic || bankName)) {
+    throw new RequestError("Bitte geben Sie eine IBAN ein, wenn Sie eine BIC oder einen Banknamen hinterlegen.", 422, "invalid_input", "iban");
+  }
+  values.iban = iban || null;
+  values.bic = bic.toUpperCase() || null;
+  values.bank_name = bankName || null;
+  return values;
+}
+
 export function normalizeTaxIdentifiers(values, partial, originalTaxNumber) {
   const tax = (values.tax_number ?? "").trim();
   const vat = (values.vat_id ?? "").trim().toUpperCase();
@@ -103,6 +127,7 @@ export function fieldLabel(path) {
     schema_version: "Schemaversion", currency: "Währung", reason: "Stornogrund", attachments: "Anlagen",
     name: "Name", street: "Straße", postal_code: "Postleitzahl", city: "Ort",
     tax_number: "Steuernummer", vat_id: "Umsatzsteuer-Identifikationsnummer", tax_category: "Steuerkategorie", default_tax_rate: "Standardsteuersatz", iban: "IBAN",
+    bic: "BIC", bank_name: "Bankname",
     invoice_prefix: "Rechnungspräfix",
     logo: "Logo", recipient: "E-Mail-Adresse des Empfängers", mode: "Versandart",
     password: "SMTP-Passwort", "server.host": "SMTP-Server", "server.port": "Verbindung",
