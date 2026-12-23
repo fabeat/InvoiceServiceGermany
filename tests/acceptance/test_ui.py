@@ -6,7 +6,6 @@ from hashlib import sha256
 from html import unescape
 from io import BytesIO
 from pathlib import Path
-from time import time
 from typing import Any
 from uuid import UUID, uuid4
 from xml.etree import ElementTree as ET
@@ -210,15 +209,21 @@ def test_csrf_ist_an_identitaet_gebunden_und_laeuft_ab(
     ui, invoice, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _ = ui
+    now = 1_700_000_000
+    monkeypatch.setattr("invoices.ui.access.time", lambda: now)
     auth = post_headers(client)
-    now = int(time())
     for subject in ("editor-456", "other-123"):
         crossed = {**auth, **proxy(subject)}
         response = client.post("/ui/preview", json=invoice, headers=crossed)
         assert response.status_code == 403
         assert response.json()["code"] == "ui_expired"
 
-    # Move the authorization clock around the token's actual issuance time.
+    # Check both inclusive validity boundaries before testing expired and future tokens.
+    for timestamp in (now, now + 3600):
+        monkeypatch.setattr("invoices.ui.access.time", lambda timestamp=timestamp: timestamp)
+        response = client.post("/ui/preview", json=invoice, headers=auth)
+        assert response.status_code == 200
+
     for timestamp in (now + 3601, now - 1):
         monkeypatch.setattr("invoices.ui.access.time", lambda timestamp=timestamp: timestamp)
         response = client.post("/ui/preview", json=invoice, headers=auth)
